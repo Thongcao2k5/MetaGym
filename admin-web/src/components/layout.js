@@ -19,7 +19,6 @@ export const NAV_GROUPS = [
     label: 'Quầy & Hội viên',
     items: [
       { id: 'payments', href: '#/admin/payments', label: 'Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
-      { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR điểm danh.' },
       { id: 'members', href: '#/admin/members', label: 'Hội viên', icon: 'users', permission: 'members:read', desc: 'Quản lý hồ sơ hội viên, ảnh đại diện WebP và khóa/mở D4.' },
       { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hạn gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Theo dõi gói Gym hiệu lực, sắp hết hạn, xếp lịch hoặc hết hạn.' },
     ],
@@ -63,6 +62,7 @@ export const NAV_GROUPS = [
   {
     label: 'Hệ thống',
     items: [
+      { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR điểm danh.' },
       { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, icon 3D, thanh toán & thiết bị.' },
       { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký Audit', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị (Audit Log) bảo vệ quyền riêng tư.' },
       { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu token màu sắc, nút bấm, thẻ và thư viện thiết kế.' },

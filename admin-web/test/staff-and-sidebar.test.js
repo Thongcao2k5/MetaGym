@@ -23,6 +23,8 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
   assert.equal(NAV_GROUPS[0].items[0].id, 'dashboard');
   assert.equal(NAV_GROUPS[1].items[0].id, 'payments');
   assert.equal(NAV_GROUPS[2].items[0].id, 'staff');
+  const systemGroup = NAV_GROUPS.find((g) => g.label === 'Hệ thống');
+  assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Phòng gym & QR must belong to Hệ thống group');
   assert.equal(parseHash('#/admin/nhansu').section, 'staff');
   for (const group of NAV_GROUPS) {
     assert.ok(group.label.length <= 20, `Group label too long: ${group.label}`);
