@@ -16,6 +16,8 @@ class MetaGymRealtime {
   final _messages = StreamController<String>.broadcast();
   final _calls = StreamController<void>.broadcast();
   final _notifications = StreamController<Map<String, dynamic>>.broadcast();
+  final _membershipPlansUpdated =
+      StreamController<Map<String, dynamic>>.broadcast();
   SupabaseClient? _client;
   Timer? _renewal;
   String? _userId;
@@ -24,6 +26,8 @@ class MetaGymRealtime {
   Stream<String> get messages => _messages.stream;
   Stream<void> get calls => _calls.stream;
   Stream<Map<String, dynamic>> get notifications => _notifications.stream;
+  Stream<Map<String, dynamic>> get membershipPlansUpdated =>
+      _membershipPlansUpdated.stream;
 
   void _syncSession() {
     final user = _session.user;
@@ -95,6 +99,16 @@ class MetaGymRealtime {
                 }
               },
             )
+            .onBroadcast(
+              event: 'membership_plans_updated',
+              callback: (payload) {
+                if (generation == _generation) {
+                  _membershipPlansUpdated.add(
+                    Map<String, dynamic>.from(payload),
+                  );
+                }
+              },
+            )
             .subscribe();
       }
       if (generation == _generation) {
@@ -118,5 +132,6 @@ class MetaGymRealtime {
     unawaited(_messages.close());
     unawaited(_calls.close());
     unawaited(_notifications.close());
+    unawaited(_membershipPlansUpdated.close());
   }
 }

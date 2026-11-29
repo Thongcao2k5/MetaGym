@@ -172,7 +172,7 @@ export function createApp({
   app.use('/api/v1/admin', createCoachCalendarRouter({ database, jwtSecret }));
   app.use('/api/v1/admin', createAdminUsersRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createAdminAuditRouter({ database, jwtSecret }));
-  app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage }));
+  app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage, realtime }));
   app.use('/api/v1', createCoachPackagesRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachScheduleRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret }));

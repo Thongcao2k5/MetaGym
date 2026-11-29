@@ -304,6 +304,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
         : (rawAmount - discount).clamp(0, rawAmount);
     final tierInfo = plan != null
         ? resolveMembershipTierInfo(
+            cardTier: plan.cardTier,
             planName: plan.name,
             durationDays: plan.durationDays,
           )

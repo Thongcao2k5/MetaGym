@@ -6,17 +6,41 @@ class MembershipPlan {
     required this.durationDays,
     required this.status,
     this.description,
+    this.cardTier,
+    this.frontImageUrl,
+    this.backImageUrl,
+    this.frontThumbnailUrl,
+    this.backThumbnailUrl,
+    this.cardHighlights = const [],
+    this.isOnSale = true,
+    this.salePhase,
   });
 
   factory MembershipPlan.fromJson(Object? value) {
     final json = Map<String, dynamic>.from(value as Map);
+    final status = json['status'] as String;
+    final rawHighlights = json['cardHighlights'];
+    final highlights = rawHighlights is List
+        ? rawHighlights
+              .map((item) => item?.toString().trim() ?? '')
+              .where((item) => item.isNotEmpty)
+              .toList(growable: false)
+        : const <String>[];
     return MembershipPlan(
       id: json['id'] as String,
       name: json['name'] as String,
       price: json['price'] as num,
       durationDays: json['durationDays'] as int,
-      status: json['status'] as String,
+      status: status,
       description: json['description'] as String?,
+      cardTier: (json['cardTier'] as String?)?.trim(),
+      frontImageUrl: (json['frontImageUrl'] as String?)?.trim(),
+      backImageUrl: (json['backImageUrl'] as String?)?.trim(),
+      frontThumbnailUrl: (json['frontThumbnailUrl'] as String?)?.trim(),
+      backThumbnailUrl: (json['backThumbnailUrl'] as String?)?.trim(),
+      cardHighlights: highlights,
+      isOnSale: json['isOnSale'] as bool? ?? (status == 'ACTIVE'),
+      salePhase: (json['salePhase'] as String?)?.trim(),
     );
   }
 
@@ -26,6 +50,16 @@ class MembershipPlan {
   final int durationDays;
   final String status;
   final String? description;
+  final String? cardTier;
+  final String? frontImageUrl;
+  final String? backImageUrl;
+  final String? frontThumbnailUrl;
+  final String? backThumbnailUrl;
+  final List<String> cardHighlights;
+  final bool isOnSale;
+  final String? salePhase;
+
+  bool get isCurrentlyAvailable => status == 'ACTIVE' && isOnSale;
 }
 
 class MembershipQuote {

@@ -127,6 +127,45 @@ class ApiClient {
     _cacheStatus?.reset();
   }
 
+  /// Đọc nhanh dữ liệu GET đã lưu trong cache cục bộ (phục vụ hiển thị tức thì trước khi mạng trả về).
+  Future<T?> readCachedGet<T>(
+    String path, {
+    required ApiDecoder<T> decode,
+    Map<String, dynamic>? queryParameters,
+    Map<String, dynamic>? headers,
+  }) async {
+    final store = _cacheStore;
+    if (store == null || isLocalDemoMode) return null;
+    final interceptor = _dio.interceptors
+        .whereType<ApiCacheInterceptor>()
+        .firstOrNull;
+    if (interceptor == null) return null;
+    try {
+      final requestHeaders = await _buildRequestHeaders(headers);
+      String? authHeader;
+      for (final entry in requestHeaders.entries) {
+        if (entry.key.toLowerCase() == 'authorization') {
+          final raw = entry.value?.toString().trim();
+          if (raw != null && raw.isNotEmpty) {
+            authHeader = raw;
+          }
+          break;
+        }
+      }
+      final key = interceptor.buildCacheKeyFor(
+        baseUrl: _dio.options.baseUrl,
+        path: path,
+        queryParameters: queryParameters ?? const <String, dynamic>{},
+        authorizationHeader: authHeader,
+      );
+      final cached = await store.read(key);
+      if (cached == null) return null;
+      return _decodeResult(cached.body, decode).data;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Phát lại một thao tác ghi từ hàng đợi ngoại tuyến lên máy chủ bằng token phiên hiện tại.
   Future<void> replayQueuedMutation(QueuedApiMutation mutation) async {
     final method = mutation.method.toUpperCase();

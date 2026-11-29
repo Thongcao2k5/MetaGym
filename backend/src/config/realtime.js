@@ -32,6 +32,26 @@ export function createRealtimeFromEnv(env = process.env, send = fetch) {
         console.warn('Supabase Realtime broadcast unavailable');
       }
     },
+    async publishMany(userIds, event, payload) {
+      const uniqueIds = [...new Set((userIds ?? []).filter((id) => typeof id === 'string' && id.trim().length > 0))];
+      if (!uniqueIds.length) return;
+      for (let i = 0; i < uniqueIds.length; i += 100) {
+        const chunk = uniqueIds.slice(i, i + 100);
+        try {
+          const result = await send(new URL('/realtime/v1/api/broadcast', url), {
+            method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
+            headers: { apikey: SUPABASE_SECRET_KEY, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              messages: chunk.map((id) => ({ topic: topic(id), private: true, event, payload })),
+            }),
+          });
+          await result.body?.cancel();
+          if (!result.ok) console.warn('Supabase Realtime batch broadcast failed', result.status);
+        } catch {
+          console.warn('Supabase Realtime broadcast unavailable');
+        }
+      }
+    },
   };
 }
 

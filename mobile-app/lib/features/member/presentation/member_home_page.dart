@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/member/presentation/member_dashboard_view.dart';
+import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/messaging/presentation/conversations_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_hub_page.dart';
@@ -51,6 +54,13 @@ class _MemberHomePageState extends State<MemberHomePage> {
           onTap: (value) {
             if (value == _index) return;
             setState(() => _index = value);
+            if (value == 0) {
+              try {
+                unawaited(
+                  context.read<MembershipController>().refreshPlansSilently(),
+                );
+              } catch (_) {}
+            }
           },
         ),
       ),

@@ -27,9 +27,7 @@ import 'package:meta_gym_app/features/training/data/member_self_training_api.dar
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/data/self_training_icon_store.dart';
 import 'package:meta_gym_app/features/training/domain/member_self_training_day.dart';
-import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/gym_visits_page.dart';
-import 'package:meta_gym_app/features/training/presentation/member_day_plan_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_self_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_page.dart';
 import 'package:provider/provider.dart';
@@ -65,8 +63,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
   Future<void>? _loadInFlight;
   bool _hasLoadedOnce = false;
   MemberCoachRelationship? _relationship;
-  TrainingPlan? _activePlan;
-  TrainingDay? _todayPlanDay;
   MemberSelfTrainingDay? _todaySelfPlan;
   String? _todaySelfIconKey;
   String? _coachName;
@@ -117,10 +113,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
 
   Future<void> _performLoad({required bool silent}) async {
     final apiClient = _tryRead<ApiClient>();
-    final trainingService =
-        widget.trainingService ??
-        _tryRead<MemberTrainingService>() ??
-        (apiClient != null ? MemberTrainingApi(apiClient) : null);
     MemberSelfTrainingApi? selfApi = widget.selfTrainingApi;
     if (selfApi == null && apiClient != null) {
       selfApi = MemberSelfTrainingApi(apiClient);
@@ -139,8 +131,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
       Object? loadError;
       MemberCoachRelationship? relationship;
       String? coachName;
-      TrainingPlan? activePlan;
-      TrainingDay? todayPlanDay;
       MemberSelfTrainingDay? todaySelfPlan;
       String? todaySelfIconKey;
 
@@ -160,30 +150,17 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
             relationship = await _coaching!.getCurrentRelationship();
             if (relationship != null) {
               final rel = relationship!;
-              await Future.wait<void>([
-                () async {
-                  try {
-                    coachName = (await _coaching!.getCoachNames())[rel.coachId];
-                  } catch (_) {
-                    // The relationship is still useful if the public Coach list is offline.
-                  }
-                  final relCoachName = rel.coachName?.trim();
-                  coachName = coachName?.trim().isNotEmpty == true
-                      ? coachName!.trim()
-                      : (relCoachName != null && relCoachName.isNotEmpty
-                            ? relCoachName
-                            : null);
-                }(),
-                if (rel.status == 'ACTIVE' && trainingService != null)
-                  () async {
-                    try {
-                      activePlan = await trainingService.getActive();
-                      todayPlanDay = activePlan?.dayForDate(vnNow);
-                    } catch (_) {
-                      // Optional summary enhancement; hub remains usable without plan API.
-                    }
-                  }(),
-              ]);
+              try {
+                coachName = (await _coaching!.getCoachNames())[rel.coachId];
+              } catch (_) {
+                // The relationship is still useful if the public Coach list is offline.
+              }
+              final relCoachName = rel.coachName?.trim();
+              coachName = coachName?.trim().isNotEmpty == true
+                  ? coachName!.trim()
+                  : (relCoachName != null && relCoachName.isNotEmpty
+                        ? relCoachName
+                        : null);
             }
           } catch (error) {
             loadError ??= error;
@@ -227,8 +204,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
         _hasLoadedOnce = true;
         _error = null;
         _relationship = relationship;
-        _activePlan = activePlan;
-        _todayPlanDay = todayPlanDay;
         _todaySelfPlan = todaySelfPlan;
         _todaySelfIconKey = todaySelfIconKey;
         _coachName = coachName;
@@ -253,9 +228,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
 
   bool get _hadGym =>
       _membership!.history.isNotEmpty || _membership!.memberships.isNotEmpty;
-
-  bool get _hasCoach =>
-      _relationship != null && _relationship!.status == 'ACTIVE';
 
   void _open(Widget page) {
     MetaGymNavigation.pushOnce<void>(
@@ -355,49 +327,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
     }
   }
 
-  void _startTodayWorkout() {
-    if (_loading) return;
-    if (_error != null) {
-      _load();
-      return;
-    }
-    if (_currentGym == null) {
-      _requirePackage(coach: false, feature: 'buổi tập hôm nay');
-    } else if (!_hasCoach) {
-      if (_todaySelfPlan != null) {
-        _open(const MemberSelfTrainingPage());
-      } else {
-        _requirePackage(coach: true, feature: 'giáo trình của Coach');
-      }
-    } else if (_todayPlanDay != null) {
-      _open(
-        MemberDayPlanPage(
-          day: _todayPlanDay!,
-          planTitle: _activePlan?.title,
-        ),
-      );
-    } else if (_todaySelfPlan != null) {
-      _open(const MemberSelfTrainingPage());
-    } else {
-      _open(const MemberTrainingPage());
-    }
-  }
-
-  void _openPlan() {
-    if (_loading) return;
-    if (_error != null) {
-      _load();
-      return;
-    }
-    if (_currentGym == null) {
-      _requirePackage(coach: false, feature: 'giáo trình của Coach');
-    } else if (!_hasCoach) {
-      _requirePackage(coach: true, feature: 'giáo trình của Coach');
-    } else {
-      _open(const MemberTrainingPage());
-    }
-  }
-
   void _openJournal() {
     if (_loading) return;
     if (_error != null) {
@@ -418,7 +347,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
     final gym = _membership == null ? null : _currentGym;
     final relationship = _relationship;
     final hasGym = gym != null;
-    final hasCoach = _hasCoach;
     final end = gym == null ? null : DateTime.tryParse(gym.endDate);
     final daysLeft = end == null
         ? null
@@ -433,8 +361,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
                   .inDays +
               1;
     final coachInitials = _extractInitials(_coachName);
-    final lockedCurriculum =
-        !_loading && _error == null && (!hasGym || !hasCoach);
 
     final palette = MetaGymTheme.paletteOf(context);
     final colors = MetaGymColors.of(context);
@@ -467,18 +393,6 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
                     _TrainingHeader(
                       onOpenLibrary: () => _open(const ExerciseLibraryPage()),
                       onOpenHistory: () => _open(const GymVisitsPage()),
-                    ),
-                    const SizedBox(height: 12),
-                    _TodayWorkoutHeroCard(
-                      locked: lockedCurriculum,
-                      hasGym: hasGym,
-                      coachName: _coachName,
-                      coachInitials: coachInitials,
-                      todayPlanDay: _todayPlanDay,
-                      planTitle: _activePlan?.title,
-                      todaySelfPlan: _todaySelfPlan,
-                      onStartWorkout: _startTodayWorkout,
-                      onOpenCurriculum: _openPlan,
                     ),
                     const SizedBox(height: 12),
                     _buildServiceBento(
@@ -911,361 +825,6 @@ class _WarmGlassShell extends StatelessWidget {
                 borderRadius: borderRadius,
                 child: content,
               ),
-      ),
-    );
-  }
-}
-
-/// Hero Card: Buổi tập hôm nay (Warm coral-tinted Smoked Glass).
-class _TodayWorkoutHeroCard extends StatelessWidget {
-  const _TodayWorkoutHeroCard({
-    required this.locked,
-    required this.hasGym,
-    required this.coachName,
-    required this.coachInitials,
-    required this.todayPlanDay,
-    required this.planTitle,
-    required this.todaySelfPlan,
-    required this.onStartWorkout,
-    required this.onOpenCurriculum,
-  });
-
-  final bool locked;
-  final bool hasGym;
-  final String? coachName;
-  final String? coachInitials;
-  final TrainingDay? todayPlanDay;
-  final String? planTitle;
-  final MemberSelfTrainingDay? todaySelfPlan;
-  final VoidCallback onStartWorkout;
-  final VoidCallback onOpenCurriculum;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    final hasCoachPlanDay = !locked && todayPlanDay != null;
-    final isRestDay = hasCoachPlanDay && todayPlanDay!.isRestOrRecovery;
-    final timeBadge = todaySelfPlan?.startTime != null
-        ? '● Hôm nay · ${todaySelfPlan!.startTime}'
-        : hasCoachPlanDay
-        ? (isRestDay ? '● Hôm nay · Nghỉ phục hồi' : '● Hôm nay · Theo tuần')
-        : '● Hôm nay · 18:00';
-    final headline = locked
-        ? 'Giáo trình của Coach'
-        : hasCoachPlanDay
-        ? todayPlanDay!.title
-        : (todaySelfPlan?.title ?? 'Ngực & Tay sau · Chest & Triceps');
-    final exerciseCount = hasCoachPlanDay
-        ? '${todayPlanDay!.exercises.length}'
-        : todaySelfPlan != null && todaySelfPlan!.exercises.isNotEmpty
-        ? '${todaySelfPlan!.exercises.length}'
-        : '6';
-    final totalSets = hasCoachPlanDay
-        ? '${todayPlanDay!.exercises.fold<int>(0, (sum, ex) => sum + (ex.sets ?? 0))}'
-        : todaySelfPlan != null && todaySelfPlan!.exercises.isNotEmpty
-        ? '${todaySelfPlan!.exercises.fold<int>(0, (sum, ex) => sum + (ex.sets ?? 0))}'
-        : '22';
-    final thirdMetricValue = hasCoachPlanDay
-        ? '${todayPlanDay!.meals.length}'
-        : '~540';
-    final thirdMetricLabel = hasCoachPlanDay ? 'Bữa ăn' : 'Kcal';
-    final badgePillRight = locked
-        ? 'Chưa kích hoạt'
-        : isRestDay
-        ? 'Phục hồi · Chủ nhật'
-        : hasCoachPlanDay
-        ? 'Giáo trình Coach'
-        : (todaySelfPlan != null ? 'Lịch tự tập' : '90 phút · Push Day');
-    final primaryCtaLabel = locked
-        ? 'Đăng ký'
-        : isRestDay
-        ? 'Xem ngày nghỉ'
-        : 'Bắt đầu tập →';
-    final displayCoach = coachName ?? 'Lê Hoàng Nam';
-    final displayInitials = coachInitials ?? 'LN';
-
-    return _WarmGlassShell(
-      padding: const EdgeInsets.all(15),
-      radius: 22,
-      borderColor: isLight
-          ? const Color(0x66D9431E)
-          : const Color(0x85FF8A5B),
-      gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: isLight
-            ? const [Color(0xFFFFF6F2), Color(0xFFFFFFFF), Color(0xFFF8FAFC)]
-            : const [Color(0xE0422C23), Color(0xD22B2622), Color(0xDC201C19)],
-        stops: const [0.0, 0.55, 1.0],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.chipActiveBg,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: MetaGymTheme.primary.withValues(alpha: 0.42),
-                      width: 0.9,
-                    ),
-                  ),
-                  child: Text(
-                    timeBadge,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: isLight
-                          ? palette.primaryText
-                          : const Color(0xFFFF9B73),
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.metricPanelBg,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: palette.metricPanelBorder,
-                      width: 0.9,
-                    ),
-                  ),
-                  child: Text(
-                    badgePillRight,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Text(
-            headline,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 16.5,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.3,
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: MetaGymTheme.coachAvatarBackground,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  locked ? 'MG' : displayInitials,
-                  style: const TextStyle(
-                    color: MetaGymTheme.coachAvatarForeground,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  locked
-                      ? (!hasGym
-                            ? 'Cần gói tập và gói Coach để mở giáo trình'
-                            : 'Cần gói Coach để mở giáo trình 1:1')
-                      : 'Giáo trình tuần 4 · HLV $displayCoach',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _HeroMetricBox(
-                  value: exerciseCount,
-                  label: 'Bài tập',
-                  valueColor: palette.textPrimary,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: _HeroMetricBox(
-                  value: totalSets,
-                  label: 'Tổng hiệp',
-                  valueColor: palette.primaryText,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: _HeroMetricBox(
-                  value: thirdMetricValue,
-                  label: thirdMetricLabel,
-                  valueColor: palette.success,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 42,
-                  child: FilledButton(
-                    onPressed: onStartWorkout,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.primary,
-                      foregroundColor: MetaGymTheme.onPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        primaryCtaLabel,
-                        maxLines: 1,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 42,
-                  child: OutlinedButton(
-                    onPressed: onOpenCurriculum,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.textPrimary,
-                      backgroundColor: isLight
-                          ? palette.surfaceRaised
-                          : const Color(0x55181513),
-                      side: BorderSide(
-                        color: isLight
-                            ? palette.borderSolid
-                            : const Color(0x70B3A99D),
-                        width: 1,
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                    ),
-                    child: const FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        'Xem giáo trình',
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroMetricBox extends StatelessWidget {
-  const _HeroMetricBox({
-    required this.value,
-    required this.label,
-    required this.valueColor,
-  });
-
-  final String value;
-  final String label;
-  final Color valueColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MetaGymTheme.paletteOf(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      decoration: BoxDecoration(
-        color: palette.metricPanelBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.metricPanelBorder, width: 0.9),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              value,
-              maxLines: 1,
-              style: TextStyle(
-                color: valueColor,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                fontFeatures: MetaGymTheme.tabularFigures,
-              ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }

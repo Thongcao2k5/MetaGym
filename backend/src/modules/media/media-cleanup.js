@@ -1,4 +1,5 @@
 import { resolveThumbKeys } from '../../storage/storage-key.js';
+import { evictPublicMediaCache } from './public-media-cache.js';
 import { resetSupabaseSyncCache } from './supabase-sync.js';
 
 /**
@@ -41,7 +42,10 @@ export async function prepareMediaAssetCleanup(client, mediaId, { purpose, refCh
       } catch {
         await client.query('ROLLBACK TO SAVEPOINT sp_delete_old_media').catch(() => {});
       }
-      if (deletedFromDb) resetSupabaseSyncCache();
+      if (deletedFromDb) {
+        evictPublicMediaCache(asset.id);
+        resetSupabaseSyncCache();
+      }
     },
     async removeStorageObjects(imageStorage) {
       if (!deletedFromDb || !asset.storage_key || !imageStorage || typeof imageStorage.remove !== 'function') {

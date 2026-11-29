@@ -137,7 +137,25 @@ async function isPackageMediaReferencedElsewhere(client, mediaId) {
   return res.rows.length > 0;
 }
 
-export function createMembershipPlansRouter({ database, jwtSecret, imageStorage }) {
+async function broadcastMembershipPlansUpdated(database, realtime, payload) {
+  if (!realtime) return;
+  try {
+    const res = await database.query(
+      `SELECT id FROM users WHERE role = 'MEMBER' AND status = 'ACTIVE' LIMIT 500`,
+    );
+    const ids = res.rows.map((row) => row.id).filter((id) => typeof id === 'string' && id.length > 0);
+    if (!ids.length) return;
+    if (typeof realtime.publishMany === 'function') {
+      await realtime.publishMany(ids, 'membership_plans_updated', payload);
+    } else if (typeof realtime.publish === 'function') {
+      await Promise.all(ids.map((id) => realtime.publish(id, 'membership_plans_updated', payload)));
+    }
+  } catch {
+    // Non-fatal: mobile foreground sync keeps plans consistent even if realtime fails.
+  }
+}
+
+export function createMembershipPlansRouter({ database, jwtSecret, imageStorage, realtime }) {
   const router = Router();
   router.get('/membership-plans', async (request, response) => {
     const parsed = z.strictObject({
@@ -291,6 +309,11 @@ export function createMembershipPlansRouter({ database, jwtSecret, imageStorage 
       );
       const plan = await planById(client, id);
       await client.query('COMMIT');
+      void broadcastMembershipPlansUpdated(database, realtime, {
+        planId: plan.id,
+        status: plan.status,
+        action: 'CREATED',
+      });
       return response.status(201).json({ data: publicPlan(plan) });
     } catch {
       await client.query('ROLLBACK').catch(() => {});
@@ -386,6 +409,11 @@ export function createMembershipPlansRouter({ database, jwtSecret, imageStorage 
       );
       await client.query('COMMIT');
       await Promise.all(cleanups.map((cleanup) => cleanup.removeStorageObjects(imageStorage)));
+      void broadcastMembershipPlansUpdated(database, realtime, {
+        planId: after.id,
+        status: after.status,
+        action: 'UPDATED',
+      });
       return response.json({ data: publicPlan(after) });
     } catch {
       await client.query('ROLLBACK').catch(() => {});

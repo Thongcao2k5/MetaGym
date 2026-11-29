@@ -73,6 +73,80 @@ void main() {
       expect(service.idempotencyKeys.toSet(), hasLength(1));
     },
   );
+
+  test(
+    'refreshPlansSilently updates active plans without setting isLoading and notifies only when changed',
+    () async {
+      final service = _FakeMembershipService(
+        plansQueue: [
+          const [
+            MembershipPlan(
+              id: 'p-gold',
+              name: 'Hạng Vàng',
+              price: 4490000,
+              durationDays: 180,
+              status: 'ACTIVE',
+              cardTier: 'GOLD',
+            ),
+            MembershipPlan(
+              id: 'p-diamond',
+              name: 'Kim Cương VIP',
+              price: 8490000,
+              durationDays: 365,
+              status: 'ACTIVE',
+              cardTier: 'DIAMOND',
+            ),
+          ],
+          const [
+            MembershipPlan(
+              id: 'p-gold',
+              name: 'Hạng Vàng',
+              price: 4490000,
+              durationDays: 180,
+              status: 'ACTIVE',
+              cardTier: 'GOLD',
+            ),
+            MembershipPlan(
+              id: 'p-diamond',
+              name: 'Kim Cương VIP',
+              price: 8490000,
+              durationDays: 365,
+              status: 'ACTIVE',
+              cardTier: 'DIAMOND',
+            ),
+          ],
+          const [
+            MembershipPlan(
+              id: 'p-gold',
+              name: 'Hạng Vàng',
+              price: 4490000,
+              durationDays: 180,
+              status: 'ACTIVE',
+              cardTier: 'GOLD',
+            ),
+          ],
+        ],
+      );
+      final controller = MembershipController(service);
+      var notifications = 0;
+      controller.addListener(() => notifications += 1);
+
+      await controller.load();
+      expect(controller.plans.map((p) => p.id), ['p-gold', 'p-diamond']);
+      notifications = 0;
+
+      // Unchanged refresh -> should NOT notify listeners or flip isLoading.
+      await controller.refreshPlansSilently();
+      expect(notifications, 0);
+      expect(controller.isLoading, isFalse);
+
+      // Changed refresh (Diamond deactivated) -> notifies once and removes Diamond.
+      await controller.refreshPlansSilently();
+      expect(notifications, 1);
+      expect(controller.isLoading, isFalse);
+      expect(controller.plans.map((p) => p.id), ['p-gold']);
+    },
+  );
 }
 
 class _FakeMembershipService implements MembershipService {
@@ -80,10 +154,16 @@ class _FakeMembershipService implements MembershipService {
   Future<MembershipQuote> getQuote(String planId) async =>
       throw UnimplementedError();
 
-  _FakeMembershipService({this.confirmFuture, this.failFirstPurchase = false});
+  _FakeMembershipService({
+    this.confirmFuture,
+    this.failFirstPurchase = false,
+    List<List<MembershipPlan>>? plansQueue,
+  }) : _plansQueue = plansQueue ?? const [];
 
   final Future<PurchaseResult>? confirmFuture;
   final bool failFirstPurchase;
+  final List<List<MembershipPlan>> _plansQueue;
+  int _planCalls = 0;
   int confirmCalls = 0;
   int createCalls = 0;
   final List<String> idempotencyKeys = [];
@@ -132,20 +212,29 @@ class _FakeMembershipService implements MembershipService {
   Future<List<Membership>> getMembershipHistory() async => const [];
 
   @override
-  Future<List<MembershipPlan>> getPlans() async => const [
-    MembershipPlan(
-      id: 'plan-1',
-      name: 'Gói tháng',
-      price: 500000,
-      durationDays: 30,
-      status: 'ACTIVE',
-    ),
-    MembershipPlan(
-      id: 'plan-2',
-      name: 'Gói ẩn',
-      price: 1,
-      durationDays: 1,
-      status: 'INACTIVE',
-    ),
-  ];
+  Future<List<MembershipPlan>> getPlans() async {
+    if (_plansQueue.isNotEmpty) {
+      final index = _planCalls < _plansQueue.length
+          ? _planCalls
+          : _plansQueue.length - 1;
+      _planCalls += 1;
+      return _plansQueue[index];
+    }
+    return const [
+      MembershipPlan(
+        id: 'plan-1',
+        name: 'Gói tháng',
+        price: 500000,
+        durationDays: 30,
+        status: 'ACTIVE',
+      ),
+      MembershipPlan(
+        id: 'plan-2',
+        name: 'Gói ẩn',
+        price: 1,
+        durationDays: 1,
+        status: 'INACTIVE',
+      ),
+    ];
+  }
 }

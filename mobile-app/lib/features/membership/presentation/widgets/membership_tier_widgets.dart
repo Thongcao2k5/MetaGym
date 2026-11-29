@@ -3,12 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
+import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
+import 'package:provider/provider.dart';
 
 enum MembershipTierKind { bronze, silver, gold, diamond }
 
@@ -42,87 +45,329 @@ class MembershipTierInfo {
   final int nextTierTargetPoints;
 }
 
+const MembershipTierInfo _kDiamondTierInfo = MembershipTierInfo(
+  kind: MembershipTierKind.diamond,
+  tierLabel: 'Hạng Kim Cương',
+  verticalCardAsset: 'assets/images/membership/card_diamond.jpg',
+  horizontalCardAsset: 'assets/images/membership/card_diamond_horizontal.jpg',
+  borderColor: Color(0x8C70AEE8),
+  accentColor: MetaGymTheme.reflectionBlue,
+  summaryPerks:
+      'Quẹt thẻ Kim Cương NFC · InBody không giới hạn · Tặng 6 buổi PT 1:1',
+  coachDiscountLabel: '-10%',
+  inBodyLabel: 'Không giới hạn',
+  pointsMultiplierLabel: '×2.0 điểm',
+  nextTierLabel: null,
+  nextTierTargetPoints: 2000,
+);
+
+const MembershipTierInfo _kGoldTierInfo = MembershipTierInfo(
+  kind: MembershipTierKind.gold,
+  tierLabel: 'Hạng Vàng',
+  verticalCardAsset: 'assets/images/membership/card_gold.jpg',
+  horizontalCardAsset: 'assets/images/membership/card_gold_horizontal.jpg',
+  borderColor: Color(0x8CDAB066),
+  accentColor: Color(0xFFF5B041),
+  summaryPerks:
+      'Quẹt thẻ NFC vào phòng tập · InBody hàng tháng · Tặng 2 buổi PT 1:1',
+  coachDiscountLabel: '-5%',
+  inBodyLabel: 'Miễn phí / tháng',
+  pointsMultiplierLabel: '×1.5 điểm',
+  nextTierLabel: 'Hạng Kim Cương',
+  nextTierTargetPoints: 2000,
+);
+
+const MembershipTierInfo _kSilverTierInfo = MembershipTierInfo(
+  kind: MembershipTierKind.silver,
+  tierLabel: 'Hạng Bạc',
+  verticalCardAsset: 'assets/images/membership/card_silver.jpg',
+  horizontalCardAsset: 'assets/images/membership/card_silver_horizontal.jpg',
+  borderColor: Color(0x6BC4CCDA),
+  accentColor: Color(0xFFC4CCDA),
+  summaryPerks:
+      'Quẹt thẻ Bạc NFC · Tập full khung giờ · 1 lần đo InBody & tư vấn lộ trình',
+  coachDiscountLabel: '-3%',
+  inBodyLabel: '1 lần / quý',
+  pointsMultiplierLabel: '×1.2 điểm',
+  nextTierLabel: 'Hạng Vàng',
+  nextTierTargetPoints: 1500,
+);
+
+const MembershipTierInfo _kBronzeTierInfo = MembershipTierInfo(
+  kind: MembershipTierKind.bronze,
+  tierLabel: 'Hạng Đồng',
+  verticalCardAsset: 'assets/images/membership/card_bronze.jpg',
+  horizontalCardAsset: 'assets/images/membership/card_bronze_horizontal.jpg',
+  borderColor: Color(0x73D29162),
+  accentColor: Color(0xFFD29162),
+  summaryPerks:
+      'Quẹt thẻ Đồng NFC · Tập không giới hạn khu máy, Cardio & tủ Locker cá nhân',
+  coachDiscountLabel: '0%',
+  inBodyLabel: 'Trả phí lẻ',
+  pointsMultiplierLabel: '×1.0 điểm',
+  nextTierLabel: 'Hạng Bạc',
+  nextTierTargetPoints: 800,
+);
+
 MembershipTierInfo resolveMembershipTierInfo({
+  String? cardTier,
   String? planName,
   int? durationDays,
 }) {
+  final normalizedTier = cardTier?.trim().toUpperCase();
+  switch (normalizedTier) {
+    case 'DIAMOND':
+      return _kDiamondTierInfo;
+    case 'GOLD':
+      return _kGoldTierInfo;
+    case 'SILVER':
+      return _kSilverTierInfo;
+    case 'BRONZE':
+      return _kBronzeTierInfo;
+  }
+
   final lower = (planName ?? '').toLowerCase();
   if (lower.contains('kim cương') ||
       lower.contains('diamond') ||
       (durationDays != null && durationDays >= 300)) {
-    return const MembershipTierInfo(
-      kind: MembershipTierKind.diamond,
-      tierLabel: 'Hạng Kim Cương',
-      verticalCardAsset: 'assets/images/membership/card_diamond.jpg',
-      horizontalCardAsset:
-          'assets/images/membership/card_diamond_horizontal.jpg',
-      borderColor: Color(0x8C70AEE8),
-      accentColor: MetaGymTheme.reflectionBlue,
-      summaryPerks:
-          'Quẹt thẻ Kim Cương NFC · InBody không giới hạn · Tặng 6 buổi PT 1:1',
-      coachDiscountLabel: '-10%',
-      inBodyLabel: 'Không giới hạn',
-      pointsMultiplierLabel: '×2.0 điểm',
-      nextTierLabel: null,
-      nextTierTargetPoints: 2000,
-    );
+    return _kDiamondTierInfo;
   }
   if (lower.contains('vàng') ||
       lower.contains('gold') ||
       lower.contains('pro') ||
       (durationDays != null && durationDays >= 150)) {
-    return const MembershipTierInfo(
-      kind: MembershipTierKind.gold,
-      tierLabel: 'Hạng Vàng',
-      verticalCardAsset: 'assets/images/membership/card_gold.jpg',
-      horizontalCardAsset: 'assets/images/membership/card_gold_horizontal.jpg',
-      borderColor: Color(0x8CDAB066),
-      accentColor: Color(0xFFF5B041),
-      summaryPerks:
-          'Quẹt thẻ NFC vào phòng tập · InBody hàng tháng · Tặng 2 buổi PT 1:1',
-      coachDiscountLabel: '-5%',
-      inBodyLabel: 'Miễn phí / tháng',
-      pointsMultiplierLabel: '×1.5 điểm',
-      nextTierLabel: 'Hạng Kim Cương',
-      nextTierTargetPoints: 2000,
-    );
+    return _kGoldTierInfo;
   }
   if (lower.contains('bạc') ||
       lower.contains('silver') ||
       lower.contains('plus') ||
       (durationDays != null && durationDays >= 60)) {
-    return const MembershipTierInfo(
-      kind: MembershipTierKind.silver,
-      tierLabel: 'Hạng Bạc',
-      verticalCardAsset: 'assets/images/membership/card_silver.jpg',
-      horizontalCardAsset:
-          'assets/images/membership/card_silver_horizontal.jpg',
-      borderColor: Color(0x6BC4CCDA),
-      accentColor: Color(0xFFC4CCDA),
-      summaryPerks:
-          'Quẹt thẻ Bạc NFC · Tập full khung giờ · 1 lần đo InBody & tư vấn lộ trình',
-      coachDiscountLabel: '-3%',
-      inBodyLabel: '1 lần / quý',
-      pointsMultiplierLabel: '×1.2 điểm',
-      nextTierLabel: 'Hạng Vàng',
-      nextTierTargetPoints: 1500,
+    return _kSilverTierInfo;
+  }
+  return _kBronzeTierInfo;
+}
+
+int membershipTierSortRank(MembershipTierKind kind) => switch (kind) {
+  MembershipTierKind.bronze => 0,
+  MembershipTierKind.silver => 1,
+  MembershipTierKind.gold => 2,
+  MembershipTierKind.diamond => 3,
+};
+
+List<MembershipPlan> sortMembershipPlansForDeck(List<MembershipPlan> plans) {
+  final active = plans.where((p) => p.isCurrentlyAvailable).toList();
+  active.sort((a, b) {
+    final tierA = membershipTierSortRank(
+      resolveMembershipTierInfo(
+        cardTier: a.cardTier,
+        planName: a.name,
+        durationDays: a.durationDays,
+      ).kind,
+    );
+    final tierB = membershipTierSortRank(
+      resolveMembershipTierInfo(
+        cardTier: b.cardTier,
+        planName: b.name,
+        durationDays: b.durationDays,
+      ).kind,
+    );
+    final byTier = tierA.compareTo(tierB);
+    if (byTier != 0) return byTier;
+    final byDays = a.durationDays.compareTo(b.durationDays);
+    if (byDays != 0) return byDays;
+    final byPrice = a.price.compareTo(b.price);
+    if (byPrice != 0) return byPrice;
+    return a.name.compareTo(b.name);
+  });
+  return active;
+}
+
+int defaultMembershipDeckIndex(List<MembershipPlan> sortedPlans) {
+  if (sortedPlans.length <= 1) return 0;
+  final goldIdx = sortedPlans.indexWhere(
+    (p) =>
+        resolveMembershipTierInfo(
+          cardTier: p.cardTier,
+          planName: p.name,
+          durationDays: p.durationDays,
+        ).kind ==
+        MembershipTierKind.gold,
+  );
+  if (goldIdx >= 0) return goldIdx;
+  if (sortedPlans.length >= 3) return sortedPlans.length ~/ 2;
+  return (sortedPlans.length - 1).clamp(0, sortedPlans.length - 1);
+}
+
+String formatMembershipPeriodSuffix(int durationDays) => switch (durationDays) {
+  >= 300 => '/ năm',
+  >= 150 => '/ 6 tháng',
+  >= 60 => '/ 3 tháng',
+  >= 28 => '/ tháng',
+  _ => '/ $durationDays ngày',
+};
+
+String formatMembershipDurationTag(int durationDays) => switch (durationDays) {
+  >= 300 => '12 Tháng',
+  >= 150 => '6 Tháng',
+  >= 60 => '3 Tháng',
+  >= 28 => '1 Tháng',
+  _ => '$durationDays ngày',
+};
+
+String resolveMembershipPlanSubtitle(
+  MembershipPlan plan,
+  MembershipTierInfo tier,
+) {
+  if (plan.cardHighlights.isNotEmpty) {
+    return plan.cardHighlights.join(' · ');
+  }
+  final desc = (plan.description ?? '').trim();
+  if (desc.isNotEmpty) return desc;
+  return tier.summaryPerks;
+}
+
+String? resolveMembershipMediaUrl(BuildContext context, String? rawUrl) {
+  final trimmed = rawUrl?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  if (!trimmed.startsWith('/')) return null;
+  ApiClient? client;
+  try {
+    client = Provider.of<ApiClient>(context, listen: false);
+  } catch (_) {
+    client = null;
+  }
+  if (client == null) return null;
+  return client.resolveServerPath(trimmed).toString();
+}
+
+/// Hiển thị ảnh mặt thẻ từ URL cấu hình ở Admin qua bộ đệm RAM + đĩa,
+/// giữ ảnh asset nội bộ trong lúc tải hoặc khi lỗi mạng.
+class MembershipPlanCardImage extends StatefulWidget {
+  const MembershipPlanCardImage({
+    required this.fallbackAsset,
+    this.imageUrl,
+    this.errorBuilder,
+    this.fit = BoxFit.cover,
+    this.cacheWidth = 640,
+    super.key,
+  });
+
+  final String? imageUrl;
+  final String fallbackAsset;
+  final WidgetBuilder? errorBuilder;
+  final BoxFit fit;
+  final int? cacheWidth;
+
+  @override
+  State<MembershipPlanCardImage> createState() =>
+      _MembershipPlanCardImageState();
+}
+
+class _MembershipPlanCardImageState extends State<MembershipPlanCardImage> {
+  String? _resolvedUrl;
+  Uint8List? _bytes;
+  bool _hasApiClient = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant MembershipPlanCardImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _syncImage();
+    }
+  }
+
+  void _syncImage() {
+    final nextUrl = resolveMembershipMediaUrl(context, widget.imageUrl);
+    if (nextUrl == _resolvedUrl && (_bytes != null || nextUrl == null)) {
+      return;
+    }
+    _resolvedUrl = nextUrl;
+    _bytes = null;
+    if (nextUrl == null) {
+      _hasApiClient = false;
+      return;
+    }
+
+    final memHit = PlanCardImageCache.getMemory(nextUrl);
+    if (memHit != null) {
+      _bytes = memHit;
+      _hasApiClient = true;
+      return;
+    }
+
+    ApiClient? client;
+    try {
+      client = Provider.of<ApiClient>(context, listen: false);
+    } catch (_) {
+      client = null;
+    }
+    _hasApiClient = client != null;
+    if (client == null) return;
+
+    final api = client;
+    PlanCardImageCache.load(nextUrl, fetcher: () => api.getBytes(nextUrl)).then((
+      loaded,
+    ) {
+      if (!mounted || _resolvedUrl != nextUrl || loaded == null) return;
+      setState(() => _bytes = loaded);
+    });
+  }
+
+  Widget _buildAssetFallback(BuildContext context) {
+    return Image.asset(
+      widget.fallbackAsset,
+      fit: widget.fit,
+      cacheWidth: widget.cacheWidth,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: widget.errorBuilder != null
+          ? (ctx, _, _) => widget.errorBuilder!(ctx)
+          : null,
     );
   }
-  return const MembershipTierInfo(
-    kind: MembershipTierKind.bronze,
-    tierLabel: 'Hạng Đồng',
-    verticalCardAsset: 'assets/images/membership/card_bronze.jpg',
-    horizontalCardAsset: 'assets/images/membership/card_bronze_horizontal.jpg',
-    borderColor: Color(0x73D29162),
-    accentColor: Color(0xFFD29162),
-    summaryPerks:
-        'Quẹt thẻ Đồng NFC · Tập không giới hạn khu máy, Cardio & tủ Locker cá nhân',
-    coachDiscountLabel: '0%',
-    inBodyLabel: 'Trả phí lẻ',
-    pointsMultiplierLabel: '×1.0 điểm',
-    nextTierLabel: 'Hạng Bạc',
-    nextTierTargetPoints: 800,
-  );
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedUrl = _resolvedUrl;
+    if (resolvedUrl == null) {
+      return _buildAssetFallback(context);
+    }
+    final bytes = _bytes ?? PlanCardImageCache.getMemory(resolvedUrl);
+    if (bytes != null && bytes.isNotEmpty) {
+      return Image.memory(
+        bytes,
+        fit: widget.fit,
+        cacheWidth: widget.cacheWidth,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (ctx, _, _) => _buildAssetFallback(ctx),
+      );
+    }
+    if (_hasApiClient) {
+      return _buildAssetFallback(context);
+    }
+    return Image.network(
+      resolvedUrl,
+      fit: widget.fit,
+      cacheWidth: widget.cacheWidth,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.medium,
+      frameBuilder: (ctx, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded || frame != null) return child;
+        return _buildAssetFallback(ctx);
+      },
+      errorBuilder: (ctx, _, _) => _buildAssetFallback(ctx),
+    );
+  }
 }
 
 /// Khối 1: Thẻ kim loại ngang CR80 lật 3D vật lý (Mặt sau <-> Mặt trước 1426:900) + thẻ thông tin gói.
@@ -134,6 +379,7 @@ class ActiveMembershipNfcSection extends StatelessWidget {
     required this.busy,
     required this.onRenew,
     required this.onRedeemPoints,
+    this.matchedPlan,
     super.key,
   });
 
@@ -143,12 +389,17 @@ class ActiveMembershipNfcSection extends StatelessWidget {
   final bool busy;
   final VoidCallback? onRenew;
   final VoidCallback onRedeemPoints;
+  final MembershipPlan? matchedPlan;
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final tier = resolveMembershipTierInfo(planName: membership.planName);
+    final tier = resolveMembershipTierInfo(
+      cardTier: matchedPlan?.cardTier,
+      planName: membership.planName,
+      durationDays: matchedPlan?.durationDays,
+    );
     final remaining = membership.remainingDays(now);
     final dateRange =
         '${formatMembershipDate(membership.startDate)} → '
@@ -157,7 +408,11 @@ class ActiveMembershipNfcSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _FlippableActiveMembershipCard(tier: tier),
+        _FlippableActiveMembershipCard(
+          tier: tier,
+          frontImageUrl: matchedPlan?.frontImageUrl,
+          backImageUrl: matchedPlan?.backImageUrl,
+        ),
 
         // Thẻ tóm tắt quyền lợi & 2 nút hành động
         MetaGymGlassCard(
@@ -569,9 +824,15 @@ String _formatPts(int points) {
 }
 
 class _FlippableActiveMembershipCard extends StatefulWidget {
-  const _FlippableActiveMembershipCard({required this.tier});
+  const _FlippableActiveMembershipCard({
+    required this.tier,
+    this.frontImageUrl,
+    this.backImageUrl,
+  });
 
   final MembershipTierInfo tier;
+  final String? frontImageUrl;
+  final String? backImageUrl;
 
   @override
   State<_FlippableActiveMembershipCard> createState() =>
@@ -732,20 +993,18 @@ class _FlippableActiveMembershipCardState
               final faceImage = isFrontFace
                   ? RotatedBox(
                       quarterTurns: 3,
-                      child: Image.asset(
-                        tier.verticalCardAsset,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        filterQuality: FilterQuality.medium,
-                        errorBuilder: (_, _, _) => _cardFallback(),
+                      child: MembershipPlanCardImage(
+                        imageUrl: widget.frontImageUrl,
+                        fallbackAsset: tier.verticalCardAsset,
+                        cacheWidth: 720,
+                        errorBuilder: (_) => _cardFallback(),
                       ),
                     )
-                  : Image.asset(
-                      tier.horizontalCardAsset,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.medium,
-                      errorBuilder: (_, _, _) => _cardFallback(),
+                  : MembershipPlanCardImage(
+                      imageUrl: widget.backImageUrl,
+                      fallbackAsset: tier.horizontalCardAsset,
+                      cacheWidth: 720,
+                      errorBuilder: (_) => _cardFallback(),
                     );
 
               final orientedFace = isFrontFace
