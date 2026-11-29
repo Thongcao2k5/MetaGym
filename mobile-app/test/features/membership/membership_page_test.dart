@@ -347,6 +347,92 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    '1.2b empty membership state omits deactivated Diamond plan and keeps 3 active tabs/CTA without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fixture = _MembershipFixture(
+        currentMemberships: const [],
+        availablePlans: const [
+          MembershipPlan(
+            id: 'p-bronze',
+            name: 'Hạng Đồng — Starter 1 Tháng',
+            price: 890000,
+            durationDays: 30,
+            status: 'ACTIVE',
+            cardTier: 'BRONZE',
+          ),
+          MembershipPlan(
+            id: 'p-silver',
+            name: 'Hạng Bạc — Plus 3 Tháng',
+            price: 2490000,
+            durationDays: 90,
+            status: 'ACTIVE',
+            cardTier: 'SILVER',
+          ),
+          MembershipPlan(
+            id: 'p-gold',
+            name: 'Hạng Vàng — Pro 6 Tháng',
+            price: 4490000,
+            durationDays: 180,
+            status: 'ACTIVE',
+            cardTier: 'GOLD',
+          ),
+          MembershipPlan(
+            id: 'p-diamond-inactive',
+            name: 'Kim Cương VIP — 12 Tháng',
+            price: 8490000,
+            durationDays: 365,
+            status: 'INACTIVE',
+            cardTier: 'DIAMOND',
+          ),
+        ],
+      );
+      final controller = MembershipController(fixture);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: controller,
+          child: const MaterialApp(home: MembershipPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('THẺ HỘI VIÊN NFC · 3 HẠNG'), findsOneWidget);
+      expect(find.text('Kim Cương'), findsNothing);
+      expect(find.text('Kim Cương VIP — 12 Tháng'), findsNothing);
+      expect(find.text('Hạng Vàng — Pro 6 Tháng'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('empty-membership-promo-strip')));
+      await tester.pumpAndSettle();
+      expect(find.text('Đặc quyền & Ưu đãi hội viên VIP'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('promo-select-tier-diamond')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('promo-select-tier-gold')),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('promo-select-tier-silver')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('promo-select-tier-silver')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Hạng Bạc — Plus 3 Tháng'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('empty-membership-cta')));
+      await tester.pumpAndSettle();
+      expect(find.text('Thanh toán gói tập'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _MembershipFixture

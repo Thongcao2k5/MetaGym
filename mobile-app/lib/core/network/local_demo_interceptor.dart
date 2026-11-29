@@ -1370,6 +1370,14 @@ class _LocalDemoStore {
           'price': 8490000,
           'durationDays': 365,
           'status': 'ACTIVE',
+          'salePhase': 'ON_SALE',
+          'isOnSale': true,
+          'cardTier': 'DIAMOND',
+          'cardHighlights': [
+            'Thẻ kim loại VIP',
+            'InBody không giới hạn',
+            'Ưu tiên Coach & 6 buổi PT 1:1',
+          ],
         },
         {
           'id': '90000000-0000-4000-8000-000000000032',
@@ -1379,6 +1387,14 @@ class _LocalDemoStore {
           'price': 4490000,
           'durationDays': 180,
           'status': 'ACTIVE',
+          'salePhase': 'ON_SALE',
+          'isOnSale': true,
+          'cardTier': 'GOLD',
+          'cardHighlights': [
+            'Quẹt thẻ NFC vào phòng tập',
+            'InBody hàng tháng',
+            'Tặng 2 buổi PT 1:1',
+          ],
         },
         {
           'id': '90000000-0000-4000-8000-000000000031',
@@ -1388,6 +1404,14 @@ class _LocalDemoStore {
           'price': 2490000,
           'durationDays': 90,
           'status': 'ACTIVE',
+          'salePhase': 'ON_SALE',
+          'isOnSale': true,
+          'cardTier': 'SILVER',
+          'cardHighlights': [
+            'Quẹt thẻ Bạc NFC',
+            'Tặng 1 lần đo InBody',
+            'Giảm 3% gói Coach 1:1',
+          ],
         },
         {
           'id': '90000000-0000-4000-8000-000000000030',
@@ -1397,6 +1421,13 @@ class _LocalDemoStore {
           'price': 890000,
           'durationDays': 30,
           'status': 'ACTIVE',
+          'salePhase': 'ON_SALE',
+          'isOnSale': true,
+          'cardTier': 'BRONZE',
+          'cardHighlights': [
+            'Quẹt thẻ NFC vào phòng tập',
+            'Tủ khóa cá nhân & khu Cardio',
+          ],
         },
       ],
       payments: [

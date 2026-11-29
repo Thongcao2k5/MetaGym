@@ -7,13 +7,44 @@ class MembershipApi
         MembershipService,
         MembershipCheckoutService,
         MembershipOnlinePaymentService {
-  const MembershipApi(this._client);
+  MembershipApi(this._client);
 
   final ApiClient _client;
+  Future<List<MembershipPlan>>? _plansInFlight;
+  List<MembershipPlan>? _lastLoadedPlans;
+
+  List<MembershipPlan>? get lastLoadedPlans => _lastLoadedPlans;
+
+  /// Đọc danh sách gói tập đã lưu trong cache cục bộ để hiển thị ngay lập tức.
+  Future<List<MembershipPlan>?> readCachedPlans() async {
+    if (_lastLoadedPlans != null) return _lastLoadedPlans;
+    final cached = await _client.readCachedGet<List<MembershipPlan>>(
+      '/membership-plans',
+      queryParameters: const {'pageSize': 100},
+      decode: (value) => (value as List).map(MembershipPlan.fromJson).toList(),
+    );
+    if (cached != null) {
+      _lastLoadedPlans ??= List<MembershipPlan>.unmodifiable(cached);
+    }
+    return _lastLoadedPlans;
+  }
 
   @override
-  Future<List<MembershipPlan>> getPlans() =>
-      _list('/membership-plans', MembershipPlan.fromJson);
+  Future<List<MembershipPlan>> getPlans() {
+    final existing = _plansInFlight;
+    if (existing != null) return existing;
+    final future = _list('/membership-plans', MembershipPlan.fromJson)
+        .then((plans) {
+          final snapshot = List<MembershipPlan>.unmodifiable(plans);
+          _lastLoadedPlans = snapshot;
+          return snapshot;
+        })
+        .whenComplete(() {
+          _plansInFlight = null;
+        });
+    _plansInFlight = future;
+    return future;
+  }
 
   @override
   Future<MembershipQuote> getQuote(String planId) async =>

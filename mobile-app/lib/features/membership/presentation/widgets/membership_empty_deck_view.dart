@@ -4,117 +4,65 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
 import 'package:meta_gym_app/features/membership/presentation/widgets/membership_tier_widgets.dart';
-import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
-import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
-class _EmptyWalletTierSpec {
-  const _EmptyWalletTierSpec({
-    required this.kind,
+class _EmptyDeckItem {
+  const _EmptyDeckItem({
+    required this.plan,
+    required this.tier,
     required this.tabLabel,
     required this.shortName,
-    required this.defaultTitle,
     required this.badgeLabel,
     required this.badgeColor,
-    required this.defaultPrice,
     required this.periodLabel,
     required this.subtitle,
-    required this.coachDiscount,
-    required this.inBodyText,
-    required this.pointsText,
-    required this.cardAsset,
-    required this.backCardAsset,
   });
 
-  final MembershipTierKind kind;
+  final MembershipPlan plan;
+  final MembershipTierInfo tier;
   final String tabLabel;
   final String shortName;
-  final String defaultTitle;
   final String badgeLabel;
   final Color badgeColor;
-  final num defaultPrice;
   final String periodLabel;
   final String subtitle;
-  final String coachDiscount;
-  final String inBodyText;
-  final String pointsText;
-  final String cardAsset;
-  final String backCardAsset;
 }
 
-const List<_EmptyWalletTierSpec> _kEmptyWalletTiers = [
-  _EmptyWalletTierSpec(
-    kind: MembershipTierKind.bronze,
-    tabLabel: 'Đồng',
-    shortName: 'Hạng Đồng',
-    defaultTitle: 'Hạng Đồng — Starter 1 Tháng',
-    badgeLabel: 'Khởi đầu',
-    badgeColor: Color(0xFFA8B1C2),
-    defaultPrice: 890000,
-    periodLabel: '/ tháng',
-    subtitle: '~29.600đ / ngày · Linh hoạt trải nghiệm',
-    coachDiscount: '0%',
-    inBodyText: 'Trả phí lẻ',
-    pointsText: '×1.0 điểm',
-    cardAsset: 'assets/images/membership/card_bronze.jpg',
-    backCardAsset: 'assets/images/membership/card_bronze_horizontal.jpg',
-  ),
-  _EmptyWalletTierSpec(
-    kind: MembershipTierKind.silver,
-    tabLabel: 'Bạc',
-    shortName: 'Hạng Bạc',
-    defaultTitle: 'Hạng Bạc — Plus 3 Tháng',
-    badgeLabel: 'Tiết kiệm',
-    badgeColor: Color(0xFFA8B1C2),
-    defaultPrice: 2490000,
-    periodLabel: '/ 3 tháng',
-    subtitle: '~830.000đ / tháng · Tặng 1 lần đo InBody',
-    coachDiscount: '-3%',
-    inBodyText: '1 lần miễn phí',
-    pointsText: '×1.2 điểm',
-    cardAsset: 'assets/images/membership/card_silver.jpg',
-    backCardAsset: 'assets/images/membership/card_silver_horizontal.jpg',
-  ),
-  _EmptyWalletTierSpec(
-    kind: MembershipTierKind.gold,
-    tabLabel: 'Vàng',
-    shortName: 'Hạng Vàng',
-    defaultTitle: 'Hạng Vàng — Pro 6 Tháng',
-    badgeLabel: 'Phổ biến nhất',
-    badgeColor: MetaGymTheme.brandOrange,
-    defaultPrice: 4490000,
-    periodLabel: '/ 6 tháng',
-    subtitle: '~748.000đ / tháng · Tặng 2 buổi PT 1:1',
-    coachDiscount: '-5%',
-    inBodyText: 'Hàng tháng',
-    pointsText: '×1.5 điểm',
-    cardAsset: 'assets/images/membership/card_gold.jpg',
-    backCardAsset: 'assets/images/membership/card_gold_horizontal.jpg',
-  ),
-  _EmptyWalletTierSpec(
-    kind: MembershipTierKind.diamond,
-    tabLabel: 'Kim Cương',
-    shortName: 'Kim Cương',
-    defaultTitle: 'Kim Cương VIP — 12 Tháng',
-    badgeLabel: 'VIP Cao cấp',
-    badgeColor: MetaGymTheme.progressGreen,
-    defaultPrice: 8490000,
-    periodLabel: '/ năm',
-    subtitle: '~707.000đ / tháng · Tặng 6 buổi PT 1:1',
-    coachDiscount: '-10%',
-    inBodyText: 'Không giới hạn',
-    pointsText: '×2.0 điểm',
-    cardAsset: 'assets/images/membership/card_diamond.jpg',
-    backCardAsset: 'assets/images/membership/card_diamond_horizontal.jpg',
-  ),
-];
+String _baseTabLabelForKind(MembershipTierKind kind) => switch (kind) {
+  MembershipTierKind.bronze => 'Đồng',
+  MembershipTierKind.silver => 'Bạc',
+  MembershipTierKind.gold => 'Vàng',
+  MembershipTierKind.diamond => 'Kim Cương',
+};
+
+String _shortNameForKind(MembershipTierKind kind) => switch (kind) {
+  MembershipTierKind.bronze => 'Hạng Đồng',
+  MembershipTierKind.silver => 'Hạng Bạc',
+  MembershipTierKind.gold => 'Hạng Vàng',
+  MembershipTierKind.diamond => 'Kim Cương',
+};
+
+(String, Color) _badgeMetaForKind(MembershipTierKind kind) => switch (kind) {
+  MembershipTierKind.bronze => ('Khởi đầu', const Color(0xFFA8B1C2)),
+  MembershipTierKind.silver => ('Tiết kiệm', const Color(0xFFA8B1C2)),
+  MembershipTierKind.gold => ('Phổ biến nhất', MetaGymTheme.brandOrange),
+  MembershipTierKind.diamond => ('VIP Cao cấp', MetaGymTheme.progressGreen),
+};
+
+String _compactDurationForTab(int durationDays) {
+  if (durationDays >= 300) return '${(durationDays / 365).round()}N';
+  if (durationDays >= 28) return '${(durationDays / 30).round()}T';
+  return '${durationDays}d';
+}
 
 /// Màn hình 1.2b Gói tập (Chưa đăng ký):
-/// 4 tab chọn hạng + Fan Deck 4 thẻ đứng lật 3D mặt trước/sau + thẻ quyền lợi Warm Smoked Glass
-/// + thanh Bottom CTA Dock cố định theo hạng thẻ đang chọn.
+/// Tab chọn hạng đồng bộ API + Fan Deck thẻ đứng lật 3D mặt trước/sau + thẻ quyền lợi Warm Smoked Glass
+/// + thanh Bottom CTA Dock cố định theo gói đang chọn.
 class MembershipEmptyDeckView extends StatefulWidget {
   const MembershipEmptyDeckView({
     required this.plans,
@@ -137,18 +85,102 @@ class MembershipEmptyDeckView extends StatefulWidget {
 }
 
 class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
-  int _activeIndex = 2; // Mặc định chọn Hạng Vàng ★ giống bản preview 1.2b
+  late List<_EmptyDeckItem> _items;
+  late Map<MembershipTierKind, int> _tierCounts;
+  String? _selectedPlanId;
+  int _activeIndex = 0;
   bool _centerFlipped = false;
   double _dragAccumX = 0.0;
   bool _isDragging = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _syncItems(resetDefault: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant MembershipEmptyDeckView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.plans, widget.plans) ||
+        oldWidget.plans.length != widget.plans.length) {
+      _syncItems(resetDefault: false);
+    }
+  }
+
+  void _syncItems({required bool resetDefault}) {
+    final sorted = sortMembershipPlansForDeck(widget.plans);
+    final counts = <MembershipTierKind, int>{};
+    final tiers = <MembershipTierInfo>[];
+    for (final plan in sorted) {
+      final tier = resolveMembershipTierInfo(
+        cardTier: plan.cardTier,
+        planName: plan.name,
+        durationDays: plan.durationDays,
+      );
+      tiers.add(tier);
+      counts[tier.kind] = (counts[tier.kind] ?? 0) + 1;
+    }
+
+    _tierCounts = counts;
+    _items = [
+      for (var i = 0; i < sorted.length; i++)
+        () {
+          final plan = sorted[i];
+          final tier = tiers[i];
+          final baseLabel = _baseTabLabelForKind(tier.kind);
+          final tabLabel = (counts[tier.kind] ?? 0) > 1
+              ? '$baseLabel · ${_compactDurationForTab(plan.durationDays)}'
+              : baseLabel;
+          final (badgeLabel, badgeColor) = _badgeMetaForKind(tier.kind);
+          return _EmptyDeckItem(
+            plan: plan,
+            tier: tier,
+            tabLabel: tabLabel,
+            shortName: _shortNameForKind(tier.kind),
+            badgeLabel: badgeLabel,
+            badgeColor: badgeColor,
+            periodLabel: formatMembershipPeriodSuffix(plan.durationDays),
+            subtitle: resolveMembershipPlanSubtitle(plan, tier),
+          );
+        }(),
+    ];
+
+    if (_items.isEmpty) {
+      _selectedPlanId = null;
+      _activeIndex = 0;
+      _centerFlipped = false;
+      _dragAccumX = 0.0;
+      _isDragging = false;
+      return;
+    }
+
+    if (!resetDefault && _selectedPlanId != null) {
+      final preserved = _items.indexWhere(
+        (item) => item.plan.id == _selectedPlanId,
+      );
+      if (preserved >= 0) {
+        _activeIndex = preserved;
+        return;
+      }
+    }
+
+    _activeIndex = defaultMembershipDeckIndex(sorted);
+    _selectedPlanId = _items[_activeIndex].plan.id;
+    _centerFlipped = false;
+    _dragAccumX = 0.0;
+    _isDragging = false;
+  }
+
   void _step(int delta) {
+    if (_items.length <= 1) return;
     if (!MetaGymTheme.isFlutterTestEnvironment) {
       HapticFeedback.lightImpact();
     }
     setState(() {
-      _activeIndex = (_activeIndex + delta) % _kEmptyWalletTiers.length;
-      if (_activeIndex < 0) _activeIndex += _kEmptyWalletTiers.length;
+      _activeIndex = (_activeIndex + delta) % _items.length;
+      if (_activeIndex < 0) _activeIndex += _items.length;
+      _selectedPlanId = _items[_activeIndex].plan.id;
       _centerFlipped = false;
       _dragAccumX = 0.0;
       _isDragging = false;
@@ -156,16 +188,19 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
   }
 
   void _selectTier(int index, {bool toggleFlipIfActive = false}) {
+    if (_items.isEmpty) return;
+    final safeTarget = index.clamp(0, _items.length - 1);
     if (!MetaGymTheme.isFlutterTestEnvironment) {
       HapticFeedback.lightImpact();
     }
     setState(() {
-      if (index == _activeIndex) {
+      if (safeTarget == _activeIndex) {
         if (toggleFlipIfActive) {
           _centerFlipped = !_centerFlipped;
         }
       } else {
-        _activeIndex = index;
+        _activeIndex = safeTarget;
+        _selectedPlanId = _items[safeTarget].plan.id;
         _centerFlipped = false;
       }
       _dragAccumX = 0.0;
@@ -174,6 +209,7 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
   }
 
   Future<void> _openVipPromotionsSheet() async {
+    if (_items.isEmpty) return;
     if (!MetaGymTheme.isFlutterTestEnvironment) {
       HapticFeedback.lightImpact();
     }
@@ -184,46 +220,49 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0xA607080B),
       builder: (sheetContext) => _VipPromotionsSheet(
-        activeIndex: _activeIndex,
-        plans: widget.plans,
-        resolvePlan: _resolvePlanForTier,
+        activeIndex: _activeIndex.clamp(0, _items.length - 1),
+        items: _items,
+        tierCounts: _tierCounts,
       ),
     );
     if (!mounted || selectedIndex == null) return;
     _selectTier(selectedIndex);
   }
 
-  MembershipPlan? _resolvePlanForTier(_EmptyWalletTierSpec tier) {
-    if (widget.plans.isEmpty) return null;
-    for (final plan in widget.plans) {
-      final info = resolveMembershipTierInfo(
-        planName: plan.name,
-        durationDays: plan.durationDays,
-      );
-      if (info.kind == tier.kind) return plan;
-    }
-    return widget.plans.first;
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final spec = _kEmptyWalletTiers[_activeIndex];
-    final matchedPlan = _resolvePlanForTier(spec);
-    final displayTitle = matchedPlan?.name ?? spec.defaultTitle;
-    final displayPrice = matchedPlan?.price ?? spec.defaultPrice;
-    final displayPeriod = matchedPlan == null
-        ? spec.periodLabel
-        : switch (matchedPlan.durationDays) {
-            >= 300 => '/ năm',
-            >= 150 => '/ 6 tháng',
-            >= 60 => '/ 3 tháng',
-            >= 28 => '/ tháng',
-            _ => '/ ${matchedPlan.durationDays} ngày',
-          };
-    final formattedPrice = formatMembershipMoney(displayPrice);
-    final ctaLabel = 'Đăng ký ${spec.shortName} · $formattedPrice →';
+
+    if (_items.isEmpty) {
+      return RefreshIndicator(
+        color: MetaGymTheme.brandOrange,
+        backgroundColor: palette.surfaceSolid,
+        onRefresh: widget.onRefresh,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            ...widget.topBanners,
+            MetaGymGlassCard(
+              solid: false,
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                'Hiện chưa có gói tập đang mở bán.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.textSecondary, fontSize: 13.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final safeIndex = _activeIndex.clamp(0, _items.length - 1);
+    final item = _items[safeIndex];
+    final plan = item.plan;
+    final formattedPrice = formatMembershipMoney(plan.price);
+    final ctaLabel = 'Đăng ký ${item.shortName} · $formattedPrice →';
     final disableAnim =
         MetaGymTheme.isFlutterTestEnvironment ||
         MediaQuery.disableAnimationsOf(context);
@@ -265,7 +304,11 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                         width: 40,
                         height: 40,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const MetaGymSvgIcon(MetaGymIcons.premiumCrown, size: 26, fallbackIcon: Icons.workspace_premium_rounded),
+                        errorBuilder: (_, _, _) => const MetaGymSvgIcon(
+                          MetaGymIcons.premiumCrown,
+                          size: 26,
+                          fallbackIcon: Icons.workspace_premium_rounded,
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -321,66 +364,107 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                   ),
                 ),
 
-                // 4 Tab chọn nhanh hạng thẻ (Đồng | Bạc | Vàng | Kim Cương)
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  margin: const EdgeInsets.only(bottom: 7),
-                  decoration: BoxDecoration(
-                    color: palette.metricPanelBg,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: palette.metricPanelBorder,
-                      width: 0.9,
+                // Tab chọn nhanh hạng thẻ theo gói đang mở bán
+                if (_items.length > 1)
+                  Container(
+                    padding: const EdgeInsets.all(3),
+                    margin: const EdgeInsets.only(bottom: 7),
+                    decoration: BoxDecoration(
+                      color: palette.metricPanelBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: palette.metricPanelBorder,
+                        width: 0.9,
+                      ),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _kEmptyWalletTiers.length; i++)
-                        Expanded(
-                          child: _WalletTabButton(
-                            label: _kEmptyWalletTiers[i].tabLabel,
-                            showStar:
-                                _kEmptyWalletTiers[i].kind ==
-                                MembershipTierKind.gold,
-                            active: i == _activeIndex,
-                            onTap: () => _selectTier(i),
+                    child: _items.length <= 4
+                        ? Row(
+                            children: [
+                              for (var i = 0; i < _items.length; i++)
+                                Expanded(
+                                  child: _WalletTabButton(
+                                    label: _items[i].tabLabel,
+                                    showStar:
+                                        _items[i].tier.kind ==
+                                        MembershipTierKind.gold,
+                                    active: i == safeIndex,
+                                    onTap: () => _selectTier(i),
+                                  ),
+                                ),
+                            ],
+                          )
+                        : SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (var i = 0; i < _items.length; i++)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      right: i == _items.length - 1 ? 0 : 4,
+                                    ),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minWidth: 84,
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 2,
+                                        ),
+                                        child: _WalletTabButton(
+                                          label: _items[i].tabLabel,
+                                          showStar:
+                                              _items[i].tier.kind ==
+                                              MembershipTierKind.gold,
+                                          active: i == safeIndex,
+                                          onTap: () => _selectTier(i),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                    ],
                   ),
-                ),
 
-                // 4 Thẻ Ngang CR80 Trượt Ngang Full-Bleed (đồng bộ Trang chủ) + Lật 3D
+                // Thẻ CR80 Trượt Ngang Full-Bleed (đồng bộ Trang chủ) + Lật 3D
                 GestureDetector(
                   behavior: HitTestBehavior.translucent,
-                  onHorizontalDragStart: (_) {
-                    setState(() {
-                      _isDragging = true;
-                      _dragAccumX = 0.0;
-                    });
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    setState(() => _dragAccumX += details.delta.dx);
-                  },
-                  onHorizontalDragEnd: (details) {
-                    final vx = details.primaryVelocity ?? 0;
-                    if (vx < -140 || _dragAccumX < -44) {
-                      _step(1);
-                    } else if (vx > 140 || _dragAccumX > 44) {
-                      _step(-1);
-                    } else {
-                      setState(() {
-                        _isDragging = false;
-                        _dragAccumX = 0.0;
-                      });
-                    }
-                  },
-                  onHorizontalDragCancel: () {
-                    setState(() {
-                      _isDragging = false;
-                      _dragAccumX = 0.0;
-                    });
-                  },
+                  onHorizontalDragStart: _items.length <= 1
+                      ? null
+                      : (_) {
+                          setState(() {
+                            _isDragging = true;
+                            _dragAccumX = 0.0;
+                          });
+                        },
+                  onHorizontalDragUpdate: _items.length <= 1
+                      ? null
+                      : (details) {
+                          setState(() => _dragAccumX += details.delta.dx);
+                        },
+                  onHorizontalDragEnd: _items.length <= 1
+                      ? null
+                      : (details) {
+                          final vx = details.primaryVelocity ?? 0;
+                          if (vx < -140 || _dragAccumX < -44) {
+                            _step(1);
+                          } else if (vx > 140 || _dragAccumX > 44) {
+                            _step(-1);
+                          } else {
+                            setState(() {
+                              _isDragging = false;
+                              _dragAccumX = 0.0;
+                            });
+                          }
+                        },
+                  onHorizontalDragCancel: _items.length <= 1
+                      ? null
+                      : () {
+                          setState(() {
+                            _isDragging = false;
+                            _dragAccumX = 0.0;
+                          });
+                        },
                   child: SizedBox(
                     height: stageH,
                     width: double.infinity,
@@ -391,7 +475,8 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                       minHeight: stageH,
                       child: ClipRect(
                         child: _EmptyFanStage(
-                          activeIndex: _activeIndex,
+                          items: _items,
+                          activeIndex: safeIndex,
                           centerFlipped: _centerFlipped,
                           screenWidth: screenWidth,
                           cardW: cardW,
@@ -414,33 +499,35 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      for (var i = 0; i < _kEmptyWalletTiers.length; i++)
-                        GestureDetector(
-                          onTap: () => _selectTier(i),
-                          behavior: HitTestBehavior.opaque,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 6,
-                            ),
-                            child: AnimatedContainer(
-                              duration: disableAnim
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 220),
-                              width: i == _activeIndex ? 22 : 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: i == _activeIndex
-                                    ? MetaGymTheme.brandOrange
-                                    : palette.textSecondary.withValues(
-                                        alpha: 0.35,
-                                      ),
-                                borderRadius: BorderRadius.circular(999),
+                      if (_items.length > 1) ...[
+                        for (var i = 0; i < _items.length; i++)
+                          GestureDetector(
+                            onTap: () => _selectTier(i),
+                            behavior: HitTestBehavior.opaque,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
+                              child: AnimatedContainer(
+                                duration: disableAnim
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 220),
+                                width: i == safeIndex ? 22 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: i == safeIndex
+                                      ? MetaGymTheme.brandOrange
+                                      : palette.textSecondary.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 8),
+                      ],
                       GestureDetector(
                         key: const Key('empty-membership-flip-btn'),
                         onTap: () {
@@ -479,7 +566,11 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                MetaGymSvgIcon(MetaGymIcons.mediaRotate, size: 12.5, fallbackIcon: Icons.flip_rounded),
+                                const MetaGymSvgIcon(
+                                  MetaGymIcons.mediaRotate,
+                                  size: 12.5,
+                                  fallbackIcon: Icons.flip_rounded,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   _centerFlipped
@@ -511,116 +602,118 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
                         ? Duration.zero
                         : const Duration(milliseconds: 220),
                     child: Column(
-                      key: ValueKey<int>(_activeIndex),
+                      key: ValueKey<String>(plan.id),
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              displayTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                plan.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.2,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: spec.badgeColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: spec.badgeColor.withValues(alpha: 0.45),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: item.badgeColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: item.badgeColor.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                item.badgeLabel,
+                                style: TextStyle(
+                                  color: isLight
+                                      ? palette.textPrimary
+                                      : item.badgeColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                            child: Text(
-                              spec.badgeLabel,
-                              style: TextStyle(
-                                color: isLight
-                                    ? palette.textPrimary
-                                    : spec.badgeColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        children: [
-                          Text(
-                            formattedPrice,
-                            style: TextStyle(
-                              color: palette.primaryText,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                              fontFeatures: MetaGymTheme.tabularFigures,
-                            ),
-                          ),
-                          Text(
-                            displayPeriod,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        spec.subtitle,
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: MetaGymTheme.tabularFigures,
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      Divider(
-                        height: 1,
-                        color: isLight
-                            ? palette.borderSolid
-                            : const Color(0x28FFF6EA),
-                      ),
-                      const SizedBox(height: 10),
-                      _EmptyPerkRow(
-                        label: 'Quẹt thẻ kim loại NFC & QR Check-in',
-                        value: 'Full giờ',
-                        valueColor: palette.success,
-                      ),
-                      const SizedBox(height: 6),
-                      _EmptyPerkRow(
-                        label: 'Giảm trực tiếp phí Gói Coach 1:1',
-                        value: spec.coachDiscount,
-                        valueColor: palette.primaryText,
-                      ),
-                      const SizedBox(height: 6),
-                      _EmptyPerkRow(
-                        label: 'Đo chỉ số cơ thể InBody',
-                        value: spec.inBodyText,
-                        valueColor: palette.textPrimary,
-                      ),
-                      const SizedBox(height: 6),
-                      _EmptyPerkRow(
-                        label: 'Hệ số tích điểm Meta Points',
-                        value: spec.pointsText,
-                        valueColor: palette.textPrimary,
-                      ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              formattedPrice,
+                              style: TextStyle(
+                                color: palette.primaryText,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                            Text(
+                              item.periodLabel,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          item.subtitle,
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: MetaGymTheme.tabularFigures,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Divider(
+                          height: 1,
+                          color: isLight
+                              ? palette.borderSolid
+                              : const Color(0x28FFF6EA),
+                        ),
+                        const SizedBox(height: 10),
+                        _EmptyPerkRow(
+                          label: 'Quẹt thẻ kim loại NFC & QR Check-in',
+                          value: 'Full giờ',
+                          valueColor: palette.success,
+                        ),
+                        const SizedBox(height: 6),
+                        _EmptyPerkRow(
+                          label: 'Giảm trực tiếp phí Gói Coach 1:1',
+                          value: item.tier.coachDiscountLabel,
+                          valueColor: palette.primaryText,
+                        ),
+                        const SizedBox(height: 6),
+                        _EmptyPerkRow(
+                          label: 'Đo chỉ số cơ thể InBody',
+                          value: item.tier.inBodyLabel,
+                          valueColor: palette.textPrimary,
+                        ),
+                        const SizedBox(height: 6),
+                        _EmptyPerkRow(
+                          label: 'Hệ số tích điểm Meta Points',
+                          value: item.tier.pointsMultiplierLabel,
+                          valueColor: palette.textPrimary,
+                        ),
                       ],
                     ),
                   ),
@@ -649,9 +742,7 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
             height: 50,
             child: FilledButton(
               key: const Key('empty-membership-cta'),
-              onPressed: widget.busy || matchedPlan == null
-                  ? null
-                  : () => widget.onSelectPlan(matchedPlan),
+              onPressed: widget.busy ? null : () => widget.onSelectPlan(plan),
               style: FilledButton.styleFrom(
                 backgroundColor: MetaGymTheme.brandOrange,
                 disabledBackgroundColor: MetaGymTheme.brandOrange.withValues(
@@ -706,6 +797,7 @@ class _WalletTabButton extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         height: 40,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active
@@ -739,7 +831,11 @@ class _WalletTabButton extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 2),
-                  MetaGymSvgIcon(MetaGymIcons.socialStarRating, size: 12, fallbackIcon: Icons.star_rounded),
+                  const MetaGymSvgIcon(
+                    MetaGymIcons.socialStarRating,
+                    size: 12,
+                    fallbackIcon: Icons.star_rounded,
+                  ),
                 ],
               )
             : Text(
@@ -759,6 +855,7 @@ class _WalletTabButton extends StatelessWidget {
 
 class _EmptyFanStage extends StatelessWidget {
   const _EmptyFanStage({
+    required this.items,
     required this.activeIndex,
     required this.centerFlipped,
     required this.screenWidth,
@@ -771,6 +868,7 @@ class _EmptyFanStage extends StatelessWidget {
     required this.onSelect,
   });
 
+  final List<_EmptyDeckItem> items;
   final int activeIndex;
   final bool centerFlipped;
   final double screenWidth;
@@ -783,18 +881,26 @@ class _EmptyFanStage extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   int _relativePos(int index) {
-    final len = _kEmptyWalletTiers.length;
+    final len = items.length;
+    if (len <= 1) return 0;
     final diff = (index - activeIndex + len) % len;
     if (diff == 0) return 0; // Center
+    if (len == 2) return 1; // Right only
+    if (len == 3) return diff == 1 ? 1 : -1; // Left & Right
     if (diff == 1) return 1; // Right
     if (diff == len - 1) return -1; // Left
-    return 2; // Back
+    if (diff == 2) return 2; // Back
+    return 3; // Hidden extra cards
   }
 
   Widget _cardErrorFallback() => Container(
     color: const Color(0xFF1F232C),
     alignment: Alignment.center,
-    child: const MetaGymSvgIcon(MetaGymIcons.premiumPaymentCard, size: 38, fallbackIcon: Icons.credit_card_rounded),
+    child: const MetaGymSvgIcon(
+      MetaGymIcons.premiumPaymentCard,
+      size: 38,
+      fallbackIcon: Icons.credit_card_rounded,
+    ),
   );
 
   @override
@@ -803,14 +909,15 @@ class _EmptyFanStage extends StatelessWidget {
         ? Duration.zero
         : const Duration(milliseconds: 300);
 
-    // Vẽ từ sau ra trước: pos 2 -> pos -1 -> pos 1 -> pos 0 (nổi trên cùng)
-    final order = List<int>.generate(_kEmptyWalletTiers.length, (i) => i)
+    // Vẽ từ sau ra trước: pos 3 (ẩn) -> pos 2 -> pos -1 -> pos 1 -> pos 0 (nổi trên cùng)
+    final order = List<int>.generate(items.length, (i) => i)
       ..sort((a, b) {
         int priority(int pos) => switch (pos) {
-          2 => 0,
-          -1 => 1,
-          1 => 2,
-          _ => 3,
+          3 => 0,
+          2 => 1,
+          -1 => 2,
+          1 => 3,
+          _ => 4,
         };
         return priority(_relativePos(a)).compareTo(priority(_relativePos(b)));
       });
@@ -830,7 +937,8 @@ class _EmptyFanStage extends StatelessWidget {
   }
 
   Widget _buildCardFrame({
-    required String assetPath,
+    required String? imageUrl,
+    required String fallbackAsset,
     required bool isCenter,
     int quarterTurns = 0,
     double extraShadow = 0.0,
@@ -852,12 +960,10 @@ class _EmptyFanStage extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: RotatedBox(
       quarterTurns: quarterTurns,
-      child: Image.asset(
-        assetPath,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => _cardErrorFallback(),
+      child: MembershipPlanCardImage(
+        imageUrl: imageUrl,
+        fallbackAsset: fallbackAsset,
+        errorBuilder: (_) => _cardErrorFallback(),
       ),
     ),
   );
@@ -884,12 +990,14 @@ class _EmptyFanStage extends StatelessWidget {
         0.86,
         centerFlipped ? 0.25 : 0.88,
       ),
-      _ => (0.0, 26.0, 0.0, 0.76, centerFlipped ? 0.15 : 0.32),
+      2 => (0.0, 26.0, 0.0, 0.76, centerFlipped ? 0.15 : 0.32),
+      _ => (0.0, 26.0, 0.0, 0.72, 0.0),
     };
 
-    final spec = _kEmptyWalletTiers[index];
+    final item = items[index];
     final frontCard = _buildCardFrame(
-      assetPath: spec.cardAsset,
+      imageUrl: item.plan.frontImageUrl,
+      fallbackAsset: item.tier.verticalCardAsset,
       isCenter: pos == 0,
     );
 
@@ -909,14 +1017,16 @@ class _EmptyFanStage extends StatelessWidget {
                       alignment: Alignment.center,
                       transform: Matrix4.rotationY(math.pi),
                       child: _buildCardFrame(
-                        assetPath: spec.backCardAsset,
+                        imageUrl: item.plan.backImageUrl,
+                        fallbackAsset: item.tier.horizontalCardAsset,
                         isCenter: true,
                         quarterTurns: 1,
                         extraShadow: edgeSin,
                       ),
                     )
                   : _buildCardFrame(
-                      assetPath: spec.cardAsset,
+                      imageUrl: item.plan.frontImageUrl,
+                      fallbackAsset: item.tier.verticalCardAsset,
                       isCenter: true,
                       extraShadow: edgeSin,
                     );
@@ -975,20 +1085,23 @@ class _EmptyFanStage extends StatelessWidget {
       top: dy,
       width: cardW,
       height: cardH,
-      child: GestureDetector(
-        onTap: () => onSelect(index),
-        child: AnimatedOpacity(
-          duration: duration,
-          opacity: opacity,
-          child: AnimatedRotation(
+      child: IgnorePointer(
+        ignoring: pos == 3,
+        child: GestureDetector(
+          onTap: () => onSelect(index),
+          child: AnimatedOpacity(
             duration: duration,
-            curve: Curves.easeOutCubic,
-            turns: angleDeg / 360.0,
-            child: AnimatedScale(
+            opacity: opacity,
+            child: AnimatedRotation(
               duration: duration,
               curve: Curves.easeOutCubic,
-              scale: scale,
-              child: faceContent,
+              turns: angleDeg / 360.0,
+              child: AnimatedScale(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                scale: scale,
+                child: faceContent,
+              ),
             ),
           ),
         ),
@@ -1013,7 +1126,11 @@ class _EmptyPerkRow extends StatelessWidget {
     final palette = MetaGymTheme.paletteOf(context);
     return Row(
       children: [
-        MetaGymSvgIcon(MetaGymIcons.stateSuccess, size: 14, fallbackIcon: Icons.check_rounded),
+        const MetaGymSvgIcon(
+          MetaGymIcons.stateSuccess,
+          size: 14,
+          fallbackIcon: Icons.check_rounded,
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -1045,15 +1162,13 @@ class _EmptyPerkRow extends StatelessWidget {
 class _VipPromotionsSheet extends StatelessWidget {
   const _VipPromotionsSheet({
     required this.activeIndex,
-    required this.plans,
-    required this.resolvePlan,
+    required this.items,
+    required this.tierCounts,
   });
 
   final int activeIndex;
-  final List<MembershipPlan> plans;
-  final MembershipPlan? Function(_EmptyWalletTierSpec tier) resolvePlan;
-
-  static const _highlightedIndices = [3, 2, 1]; // Kim Cương, Vàng, Bạc
+  final List<_EmptyDeckItem> items;
+  final Map<MembershipTierKind, int> tierCounts;
 
   Color _tierAccent(MembershipTierKind kind) => switch (kind) {
     MembershipTierKind.diamond => MetaGymTheme.reflectionBlue,
@@ -1061,6 +1176,31 @@ class _VipPromotionsSheet extends StatelessWidget {
     MembershipTierKind.silver => const Color(0xFFC4CCDA),
     MembershipTierKind.bronze => const Color(0xFFD29162),
   };
+
+  List<int> _computeHighlightedIndices() {
+    final nonBronze = <int>[];
+    for (var i = items.length - 1; i >= 0; i--) {
+      if (items[i].tier.kind != MembershipTierKind.bronze) {
+        nonBronze.add(i);
+      }
+    }
+    if (nonBronze.isNotEmpty) return nonBronze;
+    return [for (var i = items.length - 1; i >= 0; i--) i];
+  }
+
+  int _computeFeaturedIdx(List<int> highlighted) {
+    if (highlighted.isEmpty) return 0;
+    final activeKind = items[activeIndex].tier.kind;
+    if (activeKind == MembershipTierKind.gold) {
+      for (final idx in highlighted) {
+        if (items[idx].tier.kind == MembershipTierKind.diamond) return idx;
+      }
+    }
+    for (final idx in highlighted) {
+      if (items[idx].tier.kind == MembershipTierKind.gold) return idx;
+    }
+    return highlighted.first;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1071,7 +1211,8 @@ class _VipPromotionsSheet extends StatelessWidget {
         MediaQuery.disableAnimationsOf(context);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
-    final featuredIdx = activeIndex == 2 ? 3 : 2;
+    final highlightedIndices = _computeHighlightedIndices();
+    final featuredIdx = _computeFeaturedIdx(highlightedIndices);
 
     final content = Container(
       constraints: BoxConstraints(maxHeight: maxHeight),
@@ -1120,7 +1261,11 @@ class _VipPromotionsSheet extends StatelessWidget {
                     width: 36,
                     height: 36,
                     fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const MetaGymSvgIcon(MetaGymIcons.premiumCrown, size: 24, fallbackIcon: Icons.workspace_premium_rounded),
+                    errorBuilder: (_, _, _) => const MetaGymSvgIcon(
+                      MetaGymIcons.premiumCrown,
+                      size: 24,
+                      fallbackIcon: Icons.workspace_premium_rounded,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1177,14 +1322,18 @@ class _VipPromotionsSheet extends StatelessWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: MetaGymSvgIcon(MetaGymIcons.commonClose, size: 18, fallbackIcon: Icons.close_rounded),
+                      child: const MetaGymSvgIcon(
+                        MetaGymIcons.commonClose,
+                        size: 18,
+                        fallbackIcon: Icons.close_rounded,
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 14),
-            for (final idx in _highlightedIndices) ...[
+            for (final idx in highlightedIndices) ...[
               _buildPromoTierCard(
                 context,
                 idx,
@@ -1197,9 +1346,13 @@ class _VipPromotionsSheet extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1.5),
-                    child: MetaGymSvgIcon(MetaGymIcons.commonInfo, size: 14, fallbackIcon: Icons.info_outline_rounded),
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1.5),
+                    child: MetaGymSvgIcon(
+                      MetaGymIcons.commonInfo,
+                      size: 14,
+                      fallbackIcon: Icons.info_outline_rounded,
+                    ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1246,12 +1399,11 @@ class _VipPromotionsSheet extends StatelessWidget {
   }) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final spec = _kEmptyWalletTiers[idx];
-    final plan = resolvePlan(spec);
-    final title = plan?.name ?? spec.defaultTitle;
-    final price = formatMembershipMoney(plan?.price ?? spec.defaultPrice);
+    final item = items[idx];
+    final plan = item.plan;
+    final price = formatMembershipMoney(plan.price);
     final isCurrentChoice = idx == activeIndex;
-    final accent = _tierAccent(spec.kind);
+    final accent = _tierAccent(item.tier.kind);
     final borderColor = isCurrentChoice
         ? palette.success.withValues(alpha: 0.65)
         : isFeatured
@@ -1308,10 +1460,11 @@ class _VipPromotionsSheet extends StatelessWidget {
                       ],
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: Image.asset(
-                      spec.backCardAsset,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => ColoredBox(
+                    child: MembershipPlanCardImage(
+                      imageUrl: plan.backImageUrl,
+                      fallbackAsset: item.tier.horizontalCardAsset,
+                      cacheWidth: 180,
+                      errorBuilder: (_) => ColoredBox(
                         color: accent.withValues(alpha: 0.25),
                       ),
                     ),
@@ -1322,7 +1475,7 @@ class _VipPromotionsSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          title,
+                          plan.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1345,7 +1498,7 @@ class _VipPromotionsSheet extends StatelessWidget {
                                 ),
                               ),
                               TextSpan(
-                                text: ' ${spec.periodLabel}',
+                                text: ' ${item.periodLabel}',
                                 style: TextStyle(
                                   color: palette.textSecondary,
                                   fontSize: 11.5,
@@ -1370,16 +1523,16 @@ class _VipPromotionsSheet extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: spec.badgeColor.withValues(alpha: 0.14),
+                      color: item.badgeColor.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: spec.badgeColor.withValues(alpha: 0.45),
+                        color: item.badgeColor.withValues(alpha: 0.45),
                       ),
                     ),
                     child: Text(
-                      spec.badgeLabel,
+                      item.badgeLabel,
                       style: TextStyle(
-                        color: isLight ? palette.textPrimary : spec.badgeColor,
+                        color: isLight ? palette.textPrimary : item.badgeColor,
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -1396,17 +1549,17 @@ class _VipPromotionsSheet extends StatelessWidget {
                 children: [
                   _PromoPerkChip(
                     icon: Icons.fitness_center_rounded,
-                    label: 'Coach 1:1 ${spec.coachDiscount}',
+                    label: 'Coach 1:1 ${item.tier.coachDiscountLabel}',
                     color: palette.primaryText,
                   ),
                   _PromoPerkChip(
                     icon: Icons.monitor_heart_outlined,
-                    label: 'InBody: ${spec.inBodyText}',
+                    label: 'InBody: ${item.tier.inBodyLabel}',
                     color: palette.success,
                   ),
                   _PromoPerkChip(
                     icon: Icons.local_fire_department_rounded,
-                    label: 'Tích điểm ${spec.pointsText}',
+                    label: 'Tích điểm ${item.tier.pointsMultiplierLabel}',
                     color: palette.warning,
                   ),
                 ],
@@ -1421,11 +1574,15 @@ class _VipPromotionsSheet extends StatelessWidget {
               // Row 3: Bonus highlight + Single-primary CTA
               Row(
                 children: [
-                  MetaGymSvgIcon(MetaGymIcons.navAiEmblem, size: 14, fallbackIcon: Icons.auto_awesome_rounded),
+                  const MetaGymSvgIcon(
+                    MetaGymIcons.navAiEmblem,
+                    size: 14,
+                    fallbackIcon: Icons.auto_awesome_rounded,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      spec.subtitle,
+                      item.subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1440,7 +1597,8 @@ class _VipPromotionsSheet extends StatelessWidget {
                   _buildSelectTierCta(
                     context,
                     idx: idx,
-                    kind: spec.kind,
+                    planId: plan.id,
+                    kind: item.tier.kind,
                     isCurrentChoice: isCurrentChoice,
                     isFeatured: isFeatured,
                   ),
@@ -1456,13 +1614,17 @@ class _VipPromotionsSheet extends StatelessWidget {
   Widget _buildSelectTierCta(
     BuildContext context, {
     required int idx,
+    required String planId,
     required MembershipTierKind kind,
     required bool isCurrentChoice,
     required bool isFeatured,
   }) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final key = ValueKey<String>('promo-select-tier-${kind.name}');
+    final keySuffix = (tierCounts[kind] ?? 0) > 1
+        ? '${kind.name}-$planId'
+        : kind.name;
+    final key = ValueKey<String>('promo-select-tier-$keySuffix');
     if (isCurrentChoice) {
       return OutlinedButton(
         key: key,
@@ -1561,13 +1723,17 @@ class _PromoPerkChip extends StatelessWidget {
         children: [
           MetaGymResolvedIcon(icon, size: 12.5, fallbackColor: color),
           const SizedBox(width: 4.5),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              fontFeatures: MetaGymTheme.tabularFigures,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                fontFeatures: MetaGymTheme.tabularFigures,
+              ),
             ),
           ),
         ],
