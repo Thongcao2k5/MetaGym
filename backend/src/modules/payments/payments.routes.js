@@ -7,6 +7,11 @@ import { vnpayAmount } from '../../config/vnpay.js';
 import { zalopayReference } from '../../config/zalopay.js';
 import { evaluatePlanSaleWindow } from '../memberships/membership-plans.routes.js';
 import { createAuthentication } from '../users/users.routes.js';
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+  formatVndMoney,
+} from '../../services/notification-dispatcher.js';
 import { computeVoucherDiscount } from './voucher-calculator.js';
 
 const uuid = z.uuid();
@@ -403,10 +408,103 @@ function matchesGatewayAmount(payment, gatewayResult) {
   return BigInt(gatewayResult.amount) === BigInt(amount);
 }
 
-async function applyGatewayResult(database, gatewayResult, method) {
+function paymentChannelLabel(method) {
+  switch (String(method ?? '').toUpperCase()) {
+    case 'VNPAY':
+      return 'VNPay Sandbox';
+    case 'MOMO':
+      return 'MoMo Sandbox';
+    case 'ZALOPAY':
+      return 'ZaloPay Sandbox';
+    case 'MOCK_QR':
+      return 'Thanh toán mô phỏng (Mock QR)';
+    case 'FRONT_DESK':
+      return 'Thu tại quầy';
+    default:
+      return 'Meta Gym';
+  }
+}
+
+async function queueGymPaymentNotifications(client, collector, { payment, membership }) {
+  if (!payment || !membership || !collector) return;
+  const memberId = payment.member_id;
+  const planName = payment.plan_name_snapshot || 'Gói tập Meta Gym';
+  const amountLabel = formatVndMoney(payment.amount);
+  const channelLabel = paymentChannelLabel(payment.method);
+  const isMockOrSandbox = payment.method !== 'FRONT_DESK';
+  const suffixNote = payment.method === 'MOCK_QR'
+    ? ' (giao dịch mô phỏng kiểm thử, không thu tiền thật).'
+    : isMockOrSandbox
+      ? ` qua ${channelLabel}.`
+      : ` qua hình thức ${channelLabel}.`;
+
+  await dispatchNotification({
+    database: client,
+    client,
+    collector,
+    userId: memberId,
+    kind: 'PAYMENT_SUCCESS',
+    category: 'SYSTEM',
+    subjectId: payment.id,
+    title: payment.method === 'MOCK_QR'
+      ? `Thanh toán mô phỏng thành công (${amountLabel})`
+      : `Thanh toán gói tập thành công (${amountLabel})`,
+    body: `Ghi nhận ${amountLabel} cho gói "${planName}"${suffixNote}`,
+    actionRoute: `/member/features/payments?paymentId=${encodeURIComponent(payment.id)}`,
+    metadata: {
+      paymentId: payment.id,
+      membershipId: membership.id,
+      method: payment.method,
+      amount: Number(payment.amount),
+      isSandbox: isMockOrSandbox,
+    },
+    dedupeKey: `payment_success:${payment.id}`,
+    bypassPreferences: true,
+    highPriority: true,
+  });
+
+  const isExtension = Boolean(payment.renewed_membership_id);
+  const isScheduled = membership.status === 'SCHEDULED';
+  const kind = isScheduled ? 'MEMBERSHIP_SCHEDULED' : 'MEMBERSHIP_ACTIVE';
+  const title = isExtension
+    ? 'Gia hạn gói tập Gym thành công'
+    : isScheduled
+      ? 'Đã xếp lịch gia hạn gói tập'
+      : 'Gói tập Gym đã kích hoạt';
+  const body = isExtension
+    ? `Gói "${planName}" đã được gia hạn đến hết ngày ${membership.endDate}.`
+    : isScheduled
+      ? `Gói "${planName}" đã xếp lịch từ ${membership.startDate} đến ${membership.endDate}.`
+      : `Gói "${planName}" đã kích hoạt từ ${membership.startDate} đến ${membership.endDate}.`;
+
+  await dispatchNotification({
+    database: client,
+    client,
+    collector,
+    userId: memberId,
+    kind,
+    category: 'SYSTEM',
+    subjectId: membership.id,
+    title,
+    body,
+    actionRoute: '/member/features/membership',
+    metadata: {
+      membershipId: membership.id,
+      paymentId: payment.id,
+      status: membership.status,
+      startDate: membership.startDate,
+      endDate: membership.endDate,
+    },
+    dedupeKey: `membership_event:${payment.id}:${membership.id}:${membership.status}`,
+    highPriority: true,
+  });
+}
+
+async function applyGatewayResult(database, gatewayResult, method, { realtime, fcm } = {}) {
   const vnPay = method === 'VNPAY';
   const prefix = gatewayPrefixes[method];
   const statusUpdate = vnPay ? ', vnpay_transaction_status = $7' : '';
+  const collector = createPostCommitNotificationCollector();
   const client = await database.connect();
   try {
     await client.query('BEGIN');
@@ -445,8 +543,14 @@ async function applyGatewayResult(database, gatewayResult, method) {
         succeeded ? gatewayResult.transactionNo : null, gatewayResult.responseCode,
         succeeded, ...(vnPay ? [gatewayResult.providerStatus] : [])],
     );
-    if (succeeded) await applyMembershipPayment(client, updated);
+    if (succeeded) {
+      const membership = await applyMembershipPayment(client, updated);
+      await queueGymPaymentNotifications(client, collector, { payment: updated, membership });
+    }
     await client.query('COMMIT');
+    if (succeeded && collector.size > 0) {
+      void collector.flush({ database, realtime, fcm }).catch(() => {});
+    }
     return '00';
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
@@ -454,7 +558,7 @@ async function applyGatewayResult(database, gatewayResult, method) {
   } finally { client.release(); }
 }
 
-async function reconcileGatewayPayment(database, gateway, payment, ip) {
+async function reconcileGatewayPayment(database, gateway, payment, ip, notify = {}) {
   if (!gateway || payment.status !== 'PENDING') return payment;
   const column = gatewayPrefixes[payment.method] + '_last_query_at';
   const queryInterval = payment.method === 'ZALOPAY' ? '1 minute' : '30 seconds';
@@ -466,7 +570,7 @@ async function reconcileGatewayPayment(database, gateway, payment, ip) {
   );
   if (rowCount) {
     const result = await gateway.queryPayment(payment, ip).catch(() => null);
-    if (result) await applyGatewayResult(database, result, payment.method);
+    if (result) await applyGatewayResult(database, result, payment.method, notify);
   }
   return paymentById(database, payment.id);
 }
@@ -504,7 +608,7 @@ const returnMessages = {
 const escapeAttribute = (value) => value.replace(/[&"<>]/g, (char) =>
   ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[char]);
 
-export function createVnpayCallbacksRouter({ database, vnpay }) {
+export function createVnpayCallbacksRouter({ database, vnpay, realtime, fcm }) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -515,7 +619,7 @@ export function createVnpayCallbacksRouter({ database, vnpay }) {
     if (vnpay) {
       try {
         const result = vnpay.verifyCallback(request.query);
-        code = result ? await applyGatewayResult(database, result, 'VNPAY') : '97';
+        code = result ? await applyGatewayResult(database, result, 'VNPAY', { realtime, fcm }) : '97';
       } catch (error) {
         console.error('VNPay IPN could not be processed:', error.code ?? error.name);
       }
@@ -534,7 +638,7 @@ export function createVnpayCallbacksRouter({ database, vnpay }) {
         return response.status(400).type('text/plain').send('Số tiền không khớp với giao dịch.');
       }
       // The browser result is only a hint. Settlement requires IPN or a signed server-side query.
-      const payment = await reconcileGatewayPayment(database, vnpay, order, request.ip);
+      const payment = await reconcileGatewayPayment(database, vnpay, order, request.ip, { realtime, fcm });
       return sendGatewayReturn(response, payment, vnpay.webReturnUrl, 'VNPay', 'vnpayPaymentId');
     } catch {
       return response.status(503).type('text/plain').send('Chưa kiểm tra được giao dịch. Hãy quay về MetaGym để thử lại.');
@@ -567,7 +671,7 @@ function sendGatewayReturn(response, payment, webReturnUrl, gatewayName, hintKey
       );
 }
 
-export function createMomoCallbacksRouter({ database, momo }) {
+export function createMomoCallbacksRouter({ database, momo, realtime, fcm }) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -578,7 +682,7 @@ export function createMomoCallbacksRouter({ database, momo }) {
     const result = momo.verifyCallback(request.body);
     if (!result) return response.sendStatus(400);
     try {
-      const code = await applyGatewayResult(database, result, 'MOMO');
+      const code = await applyGatewayResult(database, result, 'MOMO', { realtime, fcm });
       if (['00', '02'].includes(code) || (code === '99' && result.result === 'PENDING')) {
         return response.status(204).end();
       }
@@ -606,7 +710,7 @@ export function createMomoCallbacksRouter({ database, momo }) {
   return router;
 }
 
-export function createZalopayCallbacksRouter({ database, zalopay }) {
+export function createZalopayCallbacksRouter({ database, zalopay, realtime, fcm }) {
   const router = Router();
   router.post('/callback', async (request, response) => {
     response.set('Cache-Control', 'no-store');
@@ -618,7 +722,7 @@ export function createZalopayCallbacksRouter({ database, zalopay }) {
       const order = await gatewayPaymentByReference(database, notice.reference, 'ZALOPAY');
       if (!order || !matchesGatewayAmount(order, notice)) return reply(2, 'Order or amount mismatch');
       // The shared Sandbox Key2 is public. Only a trusted query may settle the order.
-      const latest = await reconcileGatewayPayment(database, zalopay, order);
+      const latest = await reconcileGatewayPayment(database, zalopay, order, undefined, { realtime, fcm });
       if (latest?.status === 'SUCCESS' && latest.zalopay_transaction_no === notice.transactionNo) {
         return reply(1, 'Payment verified');
       }
@@ -634,7 +738,9 @@ export function createZalopayCallbacksRouter({ database, zalopay }) {
 
 export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay,
   preferredPaymentGateway,
-  allowMockPayments = !vnpay && !momo && !zalopay }) {
+  allowMockPayments = !vnpay && !momo && !zalopay,
+  realtime,
+  fcm }) {
   const router = Router();
   const gateways = { VNPAY: vnpay, MOMO: momo, ZALOPAY: zalopay };
   router.use(createAuthentication({ database, jwtSecret }));
@@ -903,8 +1009,13 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         [payment.id],
       );
       if (!updated.rows.length) throw new Error('Payment state changed');
+      const collector = createPostCommitNotificationCollector();
       const membership = await applyMembershipPayment(client, updated.rows[0]);
+      await queueGymPaymentNotifications(client, collector, { payment: updated.rows[0], membership });
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.json({ data: {
         payment: publicPayment(updated.rows[0]), membership,
       } });
@@ -971,7 +1082,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       if (!payment || payment.member_id !== request.authUser.id || payment.method !== 'VNPAY') {
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch VNPay');
       }
-      const latest = await reconcileGatewayPayment(database, vnpay, payment, request.ip);
+      const latest = await reconcileGatewayPayment(database, vnpay, payment, request.ip, { realtime, fcm });
       response.set('Cache-Control', 'no-store');
       return response.json({ data: checkoutPayment(latest, vnpay, request.ip) });
     } catch {
@@ -987,7 +1098,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       if (!payment || payment.member_id !== request.authUser.id || payment.method !== 'MOMO') {
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
       }
-      const latest = await reconcileGatewayPayment(database, momo, payment, request.ip);
+      const latest = await reconcileGatewayPayment(database, momo, payment, request.ip, { realtime, fcm });
       const ready = await startRemoteCheckout(database, momo, latest);
       response.set('Cache-Control', 'no-store');
       return response.json({ data: checkoutPayment(ready, vnpay, request.ip) });
@@ -1004,7 +1115,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       if (!payment || payment.member_id !== request.authUser.id || payment.method !== 'ZALOPAY') {
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
       }
-      const latest = await reconcileGatewayPayment(database, zalopay, payment);
+      const latest = await reconcileGatewayPayment(database, zalopay, payment, undefined, { realtime, fcm });
       const ready = await startRemoteCheckout(database, zalopay, latest);
       response.set('Cache-Control', 'no-store');
       return response.json({ data: checkoutPayment(ready, vnpay, request.ip) });
@@ -1160,7 +1271,9 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         );
         await client.query(`UPDATE vouchers SET used_count = used_count + 1 WHERE id = $1`, [voucherRow.id]);
       }
+      const collector = createPostCommitNotificationCollector();
       const membership = await applyMembershipPayment(client, inserted.rows[0]);
+      await queueGymPaymentNotifications(client, collector, { payment: inserted.rows[0], membership });
       await client.query(
         `INSERT INTO admin_audit_logs
          (id, admin_id, action, entity_type, entity_id, summary, metadata)
@@ -1170,6 +1283,9 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
           JSON.stringify({ memberId: parsed.data.memberId, planId: p.id })],
       );
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.status(201).json({ data: {
         payment: publicPayment(inserted.rows[0]), membership,
       } });
@@ -1613,7 +1729,34 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         ],
       );
 
+      const collector = createPostCommitNotificationCollector();
+      const voidAmountLabel = formatVndMoney(payment.amount);
+      await dispatchNotification({
+        database: client,
+        client,
+        collector,
+        userId: payment.member_id,
+        kind: 'PAYMENT_VOID_REVERSED',
+        category: 'SYSTEM',
+        subjectId: payment.id,
+        title: `Giao dịch ${voidAmountLabel} đã bị hủy thu`,
+        body: `Giao dịch gói "${payment.plan_name_snapshot || 'Gói tập'}" tại quầy đã được hủy thu (${reason}).`,
+        actionRoute: `/member/features/payments?paymentId=${encodeURIComponent(payment.id)}`,
+        metadata: {
+          paymentId: payment.id,
+          affectedMembershipId: membership.id,
+          newMembershipStatus,
+          reason,
+        },
+        dedupeKey: `payment_void:${payment.id}`,
+        bypassPreferences: true,
+        highPriority: true,
+      });
+
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.status(201).json({
         data: {
           adjustment: adjustmentView(createdAdj, newMembershipStatus),

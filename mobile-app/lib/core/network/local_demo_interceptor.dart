@@ -708,12 +708,19 @@ class LocalDemoInterceptor extends Interceptor {
           .toUpperCase();
       final unreadOnly =
           options.queryParameters['unreadOnly']?.toString() == 'true';
-      final list = store.coachNotifications.where((n) {
+      final rawLimit = int.tryParse(
+        options.queryParameters['limit']?.toString() ?? '',
+      );
+      final filtered = store.coachNotifications.where((n) {
         final itemCategory = (n['category'] as String? ?? 'COACH').toUpperCase();
         if (category != 'ALL' && itemCategory != category) return false;
         if (unreadOnly && n['readAt'] != null) return false;
         return true;
-      }).toList();
+      });
+      final list = (rawLimit != null && rawLimit > 0
+              ? filtered.take(rawLimit)
+              : filtered)
+          .toList();
       return (list, 200);
     }
     if (path == '/notifications/unread-count' && method == 'GET') {
@@ -754,9 +761,7 @@ class LocalDemoInterceptor extends Interceptor {
       return (store.notificationPreferences, 200);
     }
     if (path == '/notifications/preferences' && method == 'PUT') {
-      store.notificationPreferences
-        ..clear()
-        ..addAll(body);
+      store.notificationPreferences.addAll(body);
       return (store.notificationPreferences, 200);
     }
     if (path == '/notifications/device-tokens' && method == 'POST') {

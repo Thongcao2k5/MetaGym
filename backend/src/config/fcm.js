@@ -41,24 +41,128 @@ function normalizeDataPayload(data) {
   return Object.keys(entries).length ? entries : undefined;
 }
 
-function isPermanentTokenFailure(status, errorPayload) {
-  if (status === 404) return true;
-  const details = errorPayload?.error?.details;
-  if (Array.isArray(details)) {
-    for (const detail of details) {
-      if (detail?.errorCode === 'UNREGISTERED' || detail?.errorCode === 'INVALID_ARGUMENT') {
-        return true;
-      }
-    }
+export function classifyFcmError(status, errorPayload) {
+  const details = Array.isArray(errorPayload?.error?.details) ? errorPayload.error.details : [];
+  const detailCodes = details
+    .map((detail) => String(detail?.errorCode ?? '').trim().toUpperCase())
+    .filter(Boolean);
+  const errorStatus = String(errorPayload?.error?.status ?? '').trim().toUpperCase();
+  const rawMessage = String(errorPayload?.error?.message ?? '');
+  const message = rawMessage.toUpperCase();
+  const primaryCode = detailCodes[0] || errorStatus || `HTTP_${status ?? 0}`;
+
+  if (detailCodes.includes('UNREGISTERED') || errorStatus === 'UNREGISTERED') {
+    return {
+      category: 'UNREGISTERED_TOKEN',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: true,
+      retryable: false,
+    };
   }
-  const message = String(errorPayload?.error?.message ?? '').toUpperCase();
-  const errorStatus = String(errorPayload?.error?.status ?? '').toUpperCase();
-  if (errorStatus === 'UNREGISTERED') return true;
-  if (errorStatus === 'INVALID_ARGUMENT' && message.includes('REGISTRATION')) return true;
-  return false;
+
+  if (
+    status === 404 &&
+    !message.includes('PROJECT') &&
+    (errorStatus === 'NOT_FOUND' ||
+      errorStatus === 'UNREGISTERED' ||
+      message.includes('UNREGISTERED') ||
+      message.includes('REQUESTED ENTITY WAS NOT FOUND'))
+  ) {
+    return {
+      category: 'UNREGISTERED_TOKEN',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: true,
+      retryable: false,
+    };
+  }
+
+  const isTokenArgumentFailure =
+    (detailCodes.includes('INVALID_ARGUMENT') || errorStatus === 'INVALID_ARGUMENT') &&
+    (message.includes('REGISTRATION') ||
+      message.includes('INVALID TOKEN') ||
+      message.includes('RECIPIENT'));
+
+  if (isTokenArgumentFailure) {
+    return {
+      category: 'INVALID_TOKEN',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: true,
+      retryable: false,
+    };
+  }
+
+  if (detailCodes.includes('INVALID_ARGUMENT') || errorStatus === 'INVALID_ARGUMENT') {
+    return {
+      category: 'PAYLOAD_ERROR',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: false,
+      retryable: false,
+    };
+  }
+
+  if (status === 401) {
+    return {
+      category: 'AUTH_EXPIRED',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: false,
+      retryable: true,
+    };
+  }
+
+  if (
+    status === 403 ||
+    errorStatus === 'PERMISSION_DENIED' ||
+    detailCodes.includes('THIRD_PARTY_AUTH_ERROR') ||
+    detailCodes.includes('SENDER_ID_MISMATCH') ||
+    (status === 404 && message.includes('PROJECT'))
+  ) {
+    return {
+      category: 'CONFIG_OR_PERMISSION',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: false,
+      retryable: false,
+    };
+  }
+
+  if (
+    status === 429 ||
+    status >= 500 ||
+    detailCodes.includes('UNAVAILABLE') ||
+    detailCodes.includes('INTERNAL') ||
+    detailCodes.includes('QUOTA_EXCEEDED') ||
+    errorStatus === 'UNAVAILABLE' ||
+    errorStatus === 'INTERNAL'
+  ) {
+    return {
+      category: 'TRANSIENT',
+      errorCode: primaryCode,
+      message: rawMessage,
+      permanentTokenInvalid: false,
+      retryable: true,
+    };
+  }
+
+  return {
+    category: 'UNKNOWN_ERROR',
+    errorCode: primaryCode,
+    message: rawMessage,
+    permanentTokenInvalid: false,
+    retryable: false,
+  };
 }
 
-export function createFcmFromEnv(env = process.env, send = fetch) {
+function waitMs(ms) {
+  if (!ms || ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function createFcmFromEnv(env = process.env, send = fetch, options = {}) {
   const projectId = env.FCM_PROJECT_ID?.trim();
   const clientEmail = env.FCM_CLIENT_EMAIL?.trim();
   const rawPrivateKey = env.FCM_PRIVATE_KEY?.trim();
@@ -71,12 +175,14 @@ export function createFcmFromEnv(env = process.env, send = fetch) {
   }
 
   const privateKey = rawPrivateKey.replaceAll('\\n', '\n');
+  const maxAttempts = Math.max(1, Number(options.maxAttempts ?? 2));
+  const retryDelayMs = Math.max(0, Number(options.retryDelayMs ?? 250));
   let cachedToken = null;
   let cachedExpiresAtMs = 0;
 
-  async function getAccessToken() {
+  async function getAccessToken({ forceRefresh = false } = {}) {
     const nowMs = Date.now();
-    if (cachedToken && nowMs < cachedExpiresAtMs - 5 * 60 * 1000) {
+    if (!forceRefresh && cachedToken && nowMs < cachedExpiresAtMs - 5 * 60 * 1000) {
       return cachedToken;
     }
 
@@ -109,53 +215,12 @@ export function createFcmFromEnv(env = process.env, send = fetch) {
     return cachedToken;
   }
 
-  async function sendToTokens(tokens, { title, body, data, channelId = 'metagym_general', highPriority = false }) {
-    const uniqueTokens = [...new Set((tokens ?? []).filter((t) => typeof t === 'string' && t.trim().length > 0))];
-    if (!uniqueTokens.length) {
-      return { sent: 0, failed: 0, invalidTokens: [] };
-    }
+  async function sendSingleToken(endpoint, token, baseMessage) {
+    const message = { ...baseMessage, token };
+    let lastError = null;
+    let accessToken = await getAccessToken();
 
-    let accessToken;
-    try {
-      accessToken = await getAccessToken();
-    } catch {
-      console.warn('FCM access token unavailable');
-      return { sent: 0, failed: uniqueTokens.length, invalidTokens: [] };
-    }
-
-    const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`;
-    const stringData = normalizeDataPayload(data);
-    let sent = 0;
-    let failed = 0;
-    const invalidTokens = [];
-
-    for (const token of uniqueTokens) {
-      const message = {
-        token,
-        notification: {
-          title: title ?? 'Meta Gym',
-          body: body ?? '',
-        },
-        ...(stringData ? { data: stringData } : {}),
-        android: {
-          priority: highPriority ? 'HIGH' : 'NORMAL',
-          notification: {
-            channel_id: channelId,
-            sound: 'default',
-          },
-        },
-        apns: {
-          headers: {
-            'apns-priority': highPriority ? '10' : '5',
-          },
-          payload: {
-            aps: {
-              sound: 'default',
-            },
-          },
-        },
-      };
-
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         const res = await send(endpoint, {
           method: 'POST',
@@ -168,20 +233,126 @@ export function createFcmFromEnv(env = process.env, send = fetch) {
         });
         if (res.ok) {
           await res.body?.cancel?.();
-          sent += 1;
-        } else {
-          failed += 1;
-          const errPayload = await res.json().catch(() => ({}));
-          if (isPermanentTokenFailure(res.status, errPayload)) {
-            invalidTokens.push(token);
-          }
+          return { ok: true, token };
         }
-      } catch {
-        failed += 1;
+        const errPayload = await res.json().catch(() => ({}));
+        const classified = classifyFcmError(res.status, errPayload);
+        lastError = {
+          token,
+          status: res.status,
+          ...classified,
+        };
+        if (classified.category === 'AUTH_EXPIRED' && attempt < maxAttempts) {
+          cachedToken = null;
+          cachedExpiresAtMs = 0;
+          accessToken = await getAccessToken({ forceRefresh: true });
+          continue;
+        }
+        if (classified.retryable && attempt < maxAttempts) {
+          await waitMs(retryDelayMs * attempt);
+          continue;
+        }
+        return { ok: false, ...lastError };
+      } catch (err) {
+        lastError = {
+          token,
+          status: 0,
+          category: 'NETWORK_ERROR',
+          errorCode: err?.name || 'NETWORK_ERROR',
+          message: err?.message || 'FCM network request failed',
+          permanentTokenInvalid: false,
+          retryable: true,
+        };
+        if (attempt < maxAttempts) {
+          await waitMs(retryDelayMs * attempt);
+          continue;
+        }
       }
     }
 
-    return { sent, failed, invalidTokens };
+    return { ok: false, ...lastError };
+  }
+
+  async function sendToTokens(tokens, { title, body, data, channelId = 'metagym_alerts', highPriority = false }) {
+    const uniqueTokens = [...new Set((tokens ?? []).filter((t) => typeof t === 'string' && t.trim().length > 0))];
+    if (!uniqueTokens.length) {
+      return { sent: 0, failed: 0, invalidTokens: [], retryableTokens: [], errors: [] };
+    }
+
+    try {
+      await getAccessToken();
+    } catch (err) {
+      console.warn('FCM access token unavailable');
+      return {
+        sent: 0,
+        failed: uniqueTokens.length,
+        invalidTokens: [],
+        retryableTokens: uniqueTokens,
+        errors: uniqueTokens.map((token) => ({
+          token,
+          status: 0,
+          category: 'AUTH_UNAVAILABLE',
+          errorCode: 'OAUTH_UNAVAILABLE',
+          message: err?.message || 'FCM OAuth token unavailable',
+          permanentTokenInvalid: false,
+          retryable: true,
+        })),
+      };
+    }
+
+    const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`;
+    const stringData = normalizeDataPayload(data);
+    const baseMessage = {
+      notification: {
+        title: title ?? 'Meta Gym',
+        body: body ?? '',
+      },
+      ...(stringData ? { data: stringData } : {}),
+      android: {
+        priority: highPriority ? 'HIGH' : 'NORMAL',
+        notification: {
+          channel_id: channelId,
+          sound: 'default',
+        },
+      },
+      apns: {
+        headers: {
+          'apns-priority': highPriority ? '10' : '5',
+        },
+        payload: {
+          aps: {
+            sound: 'default',
+          },
+        },
+      },
+    };
+
+    let sent = 0;
+    let failed = 0;
+    const invalidTokens = [];
+    const retryableTokens = [];
+    const errors = [];
+
+    for (const token of uniqueTokens) {
+      const outcome = await sendSingleToken(endpoint, token, baseMessage);
+      if (outcome.ok) {
+        sent += 1;
+        continue;
+      }
+      failed += 1;
+      errors.push(outcome);
+      if (outcome.permanentTokenInvalid) {
+        invalidTokens.push(token);
+      } else if (outcome.retryable) {
+        retryableTokens.push(token);
+      } else {
+        console.warn(
+          `FCM non-token delivery failure [${outcome.category}/${outcome.errorCode}]: ${outcome.message || 'unknown'}`,
+        );
+      }
+    }
+
+    return { sent, failed, invalidTokens, retryableTokens, errors };
   }
 
   return {

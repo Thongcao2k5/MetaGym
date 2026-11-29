@@ -30,7 +30,7 @@ function view(row) {
   };
 }
 
-export function createCoachPaymentHoldsRouter({ database, jwtSecret }) {
+export function createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, fcm }) {
   const router = Router();
   router.use('/coach-payment-holds', createAuthentication({ database, jwtSecret }));
   router.use('/coach-payment-holds', (request, response, next) =>
@@ -227,6 +227,9 @@ export function createCoachPaymentHoldsRouter({ database, jwtSecret }) {
       const settlement = await settleCoachHold(database, existing.id, {
         paid: true,
         amount: Number(existing.amount),
+        realtime,
+        fcm,
+        isMock: true,
       });
       const updated = (await database.query(
         `SELECT *, CASE WHEN status = 'HELD' AND expires_at <= statement_timestamp()

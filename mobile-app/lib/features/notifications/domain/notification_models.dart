@@ -54,8 +54,11 @@ class AppNotification {
   bool get isUnread => readAt == null || readAt!.trim().isEmpty;
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
-    final rawId = json['id'];
-    final id = rawId == null ? '' : rawId.toString();
+    final id =
+        _nonEmpty(json['id']?.toString()) ??
+        _nonEmpty(json['notificationId']?.toString()) ??
+        _nonEmpty(json['notification_id']?.toString()) ??
+        '';
     final kind = (json['kind'] as String? ?? '').trim();
     final rawCategory = json['category'] as String?;
     final category = rawCategory != null && rawCategory.trim().isNotEmpty
@@ -71,7 +74,9 @@ class AppNotification {
       id: id,
       kind: kind.isEmpty ? 'GENERAL' : kind,
       category: category,
-      subjectId: json['subjectId']?.toString(),
+      subjectId:
+          _nonEmpty(json['subjectId']?.toString()) ??
+          _nonEmpty(json['subject_id']?.toString()),
       title: _nonEmpty(json['title'] as String?),
       body:
           _nonEmpty(json['body'] as String?) ??
@@ -130,8 +135,14 @@ class AppNotification {
         k == 'COACH_LOCKED' ||
         k == 'COACH_UNLOCKED_RESTORED' ||
         k == 'MEMBER_LOCKED' ||
-        k == 'MEMBER_UNLOCKED_RESTORED') {
+        k == 'MEMBER_UNLOCKED_RESTORED' ||
+        k.startsWith('ACCOUNT_') ||
+        k.startsWith('PAYMENT_') ||
+        k.startsWith('MEMBERSHIP_')) {
       return NotificationCategory.system;
+    }
+    if (k == 'PT_SESSION_REMINDER') {
+      return NotificationCategory.coach;
     }
     return NotificationCategory.coach;
   }

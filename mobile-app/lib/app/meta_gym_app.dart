@@ -263,6 +263,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
           api: NotificationsApi(_apiClient),
           session: _sessionController,
           realtime: _realtime,
+          loadUpcomingBookings: () => CoachV2Api(_apiClient).list('/coach-bookings'),
         );
     _router = createAppRouter(
       sessionController: _sessionController,
@@ -296,6 +297,11 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive;
     if (state == AppLifecycleState.resumed) {
       _refreshPlansIfForeground();
+      if (_sessionController.status == SessionStatus.authenticated &&
+          !_apiCacheStatus.isDeviceOffline) {
+        unawaited(_notificationsController.retryTokenSyncIfNeeded());
+        unawaited(_notificationsController.refresh(initial: false));
+      }
     }
   }
 
@@ -552,6 +558,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     await Future.wait<void>([
       _profileController.load().then((_) {}).catchError((_) {}),
       _membershipController.load().catchError((_) {}),
+      _notificationsController.retryTokenSyncIfNeeded().catchError((_) {}),
       _notificationsController.refresh(initial: false).catchError((_) {}),
       if (!MetaGymTheme.isFlutterTestEnvironment) _prewarmOfflineCatalog(),
     ]);

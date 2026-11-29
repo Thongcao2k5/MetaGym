@@ -19,6 +19,14 @@ export function inferCategoryForKind(kind) {
   }
   if (
     k === 'ADMIN_BROADCAST' ||
+    k === 'PAYMENT_SUCCESS' ||
+    k === 'PAYMENT_VOID_REVERSED' ||
+    k === 'MEMBERSHIP_ACTIVE' ||
+    k === 'MEMBERSHIP_SCHEDULED' ||
+    k === 'MEMBERSHIP_EXPIRING' ||
+    k === 'MEMBERSHIP_EXPIRED' ||
+    k === 'ACCOUNT_LOCKED' ||
+    k === 'ACCOUNT_UNLOCKED' ||
     k === 'COACH_LOCKED' ||
     k === 'COACH_UNLOCKED_RESTORED' ||
     k === 'MEMBER_LOCKED' ||
@@ -30,17 +38,41 @@ export function inferCategoryForKind(kind) {
 }
 
 const DEFAULT_COPY_BY_KIND = {
+  PAYMENT_SUCCESS: {
+    title: 'Thanh toán gói tập thành công',
+    body: 'Giao dịch thanh toán gói tập của bạn đã được xác nhận.',
+  },
+  PAYMENT_VOID_REVERSED: {
+    title: 'Giao dịch đã được hủy thu',
+    body: 'Quản trị viên đã hủy bỏ giao dịch tại quầy và thu hồi hiệu lực gói tương ứng.',
+  },
+  MEMBERSHIP_ACTIVE: {
+    title: 'Gói tập Gym đã kích hoạt',
+    body: 'Gói hội viên của bạn đã có hiệu lực. Chúc bạn tập luyện hiệu quả tại Meta Gym!',
+  },
+  MEMBERSHIP_SCHEDULED: {
+    title: 'Đã xếp lịch gia hạn gói tập',
+    body: 'Gói hội viên mới đã được xếp hàng và sẽ tự động kích hoạt khi gói hiện tại kết thúc.',
+  },
+  MEMBERSHIP_EXPIRING: {
+    title: 'Gói tập Gym sắp hết hạn',
+    body: 'Gói hội viên của bạn sắp hết hạn. Gia hạn sớm để không gián đoạn check-in và lịch tập.',
+  },
+  MEMBERSHIP_EXPIRED: {
+    title: 'Gói tập Gym đã hết hạn',
+    body: 'Gói hội viên của bạn đã hết hạn. Đăng ký hoặc gia hạn để tiếp tục tập luyện tại phòng.',
+  },
   BOOKED: {
     title: 'Có lịch tập mới với Coach',
-    body: 'Buổi tập 1:1 với Coach đã được ghi nhận. Kiểm tra khung giờ trong mục Lịch hẹn.',
+    body: 'Buổi tập 1:1 mới đã được ghi nhận. Kiểm tra khung giờ trong mục Lịch hẹn.',
   },
   COMPLETED: {
-    title: 'Coach đã xác nhận buổi tập',
+    title: 'Buổi tập PT đã hoàn thành',
     body: 'Buổi tập đã hoàn tất và cập nhật vào số buổi còn lại trong gói Coach.',
   },
   CANCELLED: {
-    title: 'Lịch tập đã hủy hoặc thay đổi',
-    body: 'Một buổi tập với Coach đã hủy hoặc thay đổi. Bạn có thể đặt lại khung giờ phù hợp.',
+    title: 'Lịch tập đã hủy',
+    body: 'Một buổi tập 1:1 với Coach đã được hủy. Bạn có thể đặt lại khung giờ phù hợp.',
   },
   NO_SHOW: {
     title: 'Buổi tập ghi nhận vắng mặt',
@@ -49,6 +81,10 @@ const DEFAULT_COPY_BY_KIND = {
   RESCHEDULED: {
     title: 'Lịch tập đã được dời giờ',
     body: 'Khung giờ buổi tập 1:1 vừa được cập nhật. Xem chi tiết trong mục Lịch hẹn.',
+  },
+  PT_SESSION_REMINDER: {
+    title: 'Sắp đến buổi tập PT',
+    body: 'Buổi tập 1:1 cùng Coach sắp bắt đầu. Hãy chuẩn bị sẵn sàng nhé!',
   },
   TRAINING_PLAN_UPDATED: {
     title: 'Coach đã cập nhật giáo trình tập',
@@ -83,8 +119,16 @@ const DEFAULT_COPY_BY_KIND = {
     body: 'Gói huấn luyện 1:1 đã sử dụng hết số buổi hoặc kết thúc thời hạn.',
   },
   PACKAGE_EXPIRING: {
-    title: 'Gói Coach còn tối đa 7 ngày',
-    body: 'Gói tập của bạn sắp hết hạn trong 7 ngày tới. Hãy hoàn thành các buổi còn lại.',
+    title: 'Gói Coach sắp hết hạn',
+    body: 'Gói Coach của bạn sắp hết hạn. Hãy hoàn thành các buổi còn lại hoặc gia hạn sớm.',
+  },
+  ACCOUNT_LOCKED: {
+    title: 'Tài khoản đã bị tạm khóa',
+    body: 'Tài khoản Meta Gym của bạn đang tạm khóa. Liên hệ bộ phận hỗ trợ để biết thêm chi tiết.',
+  },
+  ACCOUNT_UNLOCKED: {
+    title: 'Tài khoản đã được mở khóa',
+    body: 'Tài khoản Meta Gym của bạn đã hoạt động trở lại bình thường.',
   },
   COACH_LOCKED: {
     title: 'Tài khoản Coach đang tạm khóa',
@@ -128,11 +172,11 @@ const DEFAULT_COPY_BY_KIND = {
   },
   COACH_TRANSFERRED: {
     title: 'Đã chuyển đổi Coach đồng hành',
-    body: 'Gói tập và lịch trình của bạn đã được chuyển sang Coach mới thành công.',
+    body: 'Quyền lợi gói tập và lịch trình Coach của bạn vừa được cập nhật chuyển đổi.',
   },
   SIMULATED_REFUND_COMPLETED: {
     title: 'Hoàn tiền mô phỏng hoàn tất',
-    body: 'Yêu cầu hoàn giá trị các buổi tập chưa sử dụng đã được xử lý xong.',
+    body: 'Yêu cầu hoàn tiền mô phỏng (không phát sinh chuyển khoản ngân hàng/ví thật) cho các buổi tập chưa dùng đã xử lý xong.',
   },
   NEW_MESSAGE: {
     title: 'Bạn có tin nhắn mới',
@@ -155,16 +199,36 @@ const DEFAULT_COPY_BY_KIND = {
 export function defaultCopyForKind(kind) {
   const k = String(kind ?? '').toUpperCase();
   return DEFAULT_COPY_BY_KIND[k] ?? {
-    title: 'Có cập nhật về Coach',
-    body: 'Kiểm tra mục Coach & Lịch hẹn để xem thông tin chi tiết mới nhất.',
+    title: 'Có cập nhật mới trên Meta Gym',
+    body: 'Mở ứng dụng để xem thông tin chi tiết mới nhất.',
   };
 }
 
-export function defaultRouteForKind(kind, role = 'MEMBER') {
+export function defaultRouteForKind(kind, role = 'MEMBER', { subjectId = null, metadata = null } = {}) {
   const k = String(kind ?? '').toUpperCase();
   const isCoach = String(role).toUpperCase() === 'COACH';
-  if (['BOOKED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'RESCHEDULED'].includes(k)) {
-    return isCoach ? '/coach/features/sessions' : '/member/features/sessions';
+  const meta = metadata && typeof metadata === 'object' ? metadata : {};
+
+  if (k === 'PAYMENT_SUCCESS' || k === 'PAYMENT_VOID_REVERSED') {
+    const paymentId = meta.paymentId ?? subjectId;
+    return isCoach
+      ? null
+      : (paymentId ? `/member/features/payments?paymentId=${encodeURIComponent(paymentId)}` : '/member/features/payments');
+  }
+  if (k === 'SIMULATED_REFUND_COMPLETED') {
+    if (isCoach) return '/coach/features/members';
+    return '/member/features/payments';
+  }
+  if (k.startsWith('MEMBERSHIP_')) {
+    return isCoach ? null : '/member/features/membership';
+  }
+  if (k === 'ACCOUNT_LOCKED' || k === 'ACCOUNT_UNLOCKED') {
+    return '/profile';
+  }
+  if (['BOOKED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'RESCHEDULED', 'PT_SESSION_REMINDER'].includes(k)) {
+    const bookingId = meta.bookingId ?? subjectId;
+    const base = isCoach ? '/coach/features/sessions' : '/member/features/sessions';
+    return bookingId ? `${base}?bookingId=${encodeURIComponent(bookingId)}` : base;
   }
   if (k === 'TRAINING_PLAN_UPDATED') {
     return isCoach ? '/coach/features/training' : '/member/features/training';
@@ -173,12 +237,14 @@ export function defaultRouteForKind(kind, role = 'MEMBER') {
     return isCoach ? '/coach/features/nutrition' : '/member/features/nutrition';
   }
   if (k === 'NEW_MESSAGE') {
-    return isCoach ? '/coach/features/messages' : '/member/features/messages';
+    const convId = meta.conversationId ?? meta.relationshipId;
+    const base = isCoach ? '/coach/features/messages' : '/member/features/messages';
+    return convId ? `${base}?conversationId=${encodeURIComponent(convId)}` : base;
   }
   if (k === 'MISSED_CALL' || k === 'INCOMING_CALL') {
     return isCoach ? '/coach/features/calls' : '/member/features/calls';
   }
-  if (k.startsWith('PACKAGE_') || k.startsWith('TERMINATION_') || k.startsWith('COACH_') || k.startsWith('MEMBER_') || k === 'SIMULATED_REFUND_COMPLETED') {
+  if (k.startsWith('PACKAGE_') || k.startsWith('TERMINATION_') || k.startsWith('COACH_') || k.startsWith('MEMBER_')) {
     return isCoach ? '/coach/features/members' : '/member/features/my-coach';
   }
   return null;
@@ -187,8 +253,12 @@ export function defaultRouteForKind(kind, role = 'MEMBER') {
 export function formatNotificationRow(row) {
   const kind = row.kind;
   const defaults = defaultCopyForKind(kind);
-  const category = row.category || inferCategoryForKind(kind);
+  const inferredCategory = inferCategoryForKind(kind);
+  const category = inferredCategory === 'SYSTEM'
+    ? 'SYSTEM'
+    : (row.category || inferredCategory);
   const eventAt = row.event_at ?? row.eventAt ?? null;
+  const metadata = row.metadata ?? {};
   return {
     id: row.id == null ? null : String(row.id),
     kind,
@@ -197,7 +267,7 @@ export function formatNotificationRow(row) {
     title: row.title ?? defaults.title,
     body: row.body ?? defaults.body,
     actionRoute: row.action_route ?? row.actionRoute ?? null,
-    metadata: row.metadata ?? {},
+    metadata,
     eventAt,
     createdAt: eventAt,
     readAt: row.read_at ?? row.readAt ?? null,
@@ -207,7 +277,16 @@ export function formatNotificationRow(row) {
 export function isDeliveryEnabledForPreferences(prefs, { kind, category, bypassPreferences = false }) {
   if (bypassPreferences) return true;
   const k = String(kind ?? '').toUpperCase();
-  if (['COACH_LOCKED', 'COACH_UNLOCKED_RESTORED', 'MEMBER_LOCKED', 'MEMBER_UNLOCKED_RESTORED'].includes(k)) {
+  if ([
+    'PAYMENT_SUCCESS',
+    'PAYMENT_VOID_REVERSED',
+    'ACCOUNT_LOCKED',
+    'ACCOUNT_UNLOCKED',
+    'COACH_LOCKED',
+    'COACH_UNLOCKED_RESTORED',
+    'MEMBER_LOCKED',
+    'MEMBER_UNLOCKED_RESTORED',
+  ].includes(k)) {
     return true;
   }
   const effective = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...(prefs ?? {}) };
@@ -227,12 +306,71 @@ export function isDeliveryEnabledForPreferences(prefs, { kind, category, bypassP
   return effective.coachUpdatesEnabled !== false;
 }
 
-function channelIdFor({ kind, category }) {
+export function channelIdFor({ kind, category }) {
   const k = String(kind ?? '').toUpperCase();
   if (k === 'INCOMING_CALL') return 'metagym_calls';
   if (k === 'NEW_MESSAGE' || k === 'MISSED_CALL' || category === 'MESSAGE') return 'metagym_messages';
-  if (category === 'TRAINING') return 'metagym_reminders';
-  return 'metagym_general';
+  if (
+    category === 'TRAINING' ||
+    ['BOOKED', 'RESCHEDULED', 'CANCELLED', 'NO_SHOW', 'PT_SESSION_REMINDER'].includes(k)
+  ) {
+    return 'metagym_reminders';
+  }
+  return 'metagym_alerts';
+}
+
+export function isHighPriorityNotification({ kind, highPriority = false }) {
+  if (highPriority) return true;
+  const k = String(kind ?? '').toUpperCase();
+  return [
+    'PAYMENT_SUCCESS',
+    'PAYMENT_VOID_REVERSED',
+    'MEMBERSHIP_ACTIVE',
+    'MEMBERSHIP_EXPIRED',
+    'MEMBERSHIP_EXPIRING',
+    'PACKAGE_ACTIVE',
+    'PACKAGE_ENDED',
+    'PACKAGE_EXPIRING',
+    'PACKAGE_LAST_SESSION',
+    'BOOKED',
+    'RESCHEDULED',
+    'CANCELLED',
+    'NO_SHOW',
+    'PT_SESSION_REMINDER',
+    'NEW_MESSAGE',
+    'MISSED_CALL',
+    'INCOMING_CALL',
+    'ACCOUNT_LOCKED',
+    'ACCOUNT_UNLOCKED',
+    'COACH_LOCKED',
+    'COACH_UNLOCKED_RESTORED',
+    'MEMBER_LOCKED',
+    'MEMBER_UNLOCKED_RESTORED',
+    'TERMINATION_REQUESTED',
+    'TERMINATION_DISPUTED',
+    'TERMINATION_ADMIN_APPROVED',
+    'TERMINATION_ADMIN_REJECTED',
+    'COACH_TRANSFERRED',
+    'SIMULATED_REFUND_COMPLETED',
+  ].includes(k);
+}
+
+export function formatVndMoney(amount) {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num)) return '0 đ';
+  return `${Math.round(num).toLocaleString('vi-VN')} đ`;
+}
+
+export function formatVnDateTime(isoOrDate) {
+  const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return '';
+  const vn = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  const hh = String(vn.getUTCHours()).padStart(2, '0');
+  const mm = String(vn.getUTCMinutes()).padStart(2, '0');
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mo = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = vn.getUTCFullYear();
+  return `${hh}:${mm} ${dd}/${mo}/${yyyy}`;
 }
 
 export async function loadPreferencesMap(database, userIds) {
@@ -263,6 +401,62 @@ export async function loadPreferencesMap(database, userIds) {
   return map;
 }
 
+function buildFcmDataPayload(notification) {
+  const meta = notification?.metadata && typeof notification.metadata === 'object'
+    ? notification.metadata
+    : {};
+  return {
+    id: notification.id ?? '',
+    notificationId: notification.id ?? '',
+    kind: notification.kind ?? '',
+    category: notification.category ?? 'COACH',
+    subjectId: notification.subjectId ?? '',
+    actionRoute: notification.actionRoute ?? '',
+    ...(meta.paymentId ? { paymentId: String(meta.paymentId) } : {}),
+    ...(meta.conversationId ? { conversationId: String(meta.conversationId) } : {}),
+    ...(meta.bookingId ? { bookingId: String(meta.bookingId) } : {}),
+  };
+}
+
+async function recordDeliveryLog(database, {
+  notificationId,
+  userId,
+  channel,
+  status,
+  attemptCount = 1,
+  maxAttempts = 3,
+  nextRetryAt = null,
+  lastErrorCode = null,
+  lastErrorMessage = null,
+  payload = {},
+  deliveredAt = null,
+}) {
+  if (!database?.query || !userId) return;
+  try {
+    await database.query(
+      `INSERT INTO notification_delivery_logs
+         (notification_id, user_id, channel, status, attempt_count, max_attempts,
+          next_retry_at, last_error_code, last_error_message, payload, delivered_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)`,
+      [
+        notificationId ? Number(notificationId) || null : null,
+        userId,
+        channel,
+        status,
+        attemptCount,
+        maxAttempts,
+        nextRetryAt,
+        lastErrorCode,
+        lastErrorMessage,
+        JSON.stringify(payload ?? {}),
+        deliveredAt,
+      ],
+    );
+  } catch {
+    // Ignore when mocked DB does not model notification_delivery_logs.
+  }
+}
+
 export async function deliverPushAndRealtime({
   database,
   realtime,
@@ -283,11 +477,18 @@ export async function deliverPushAndRealtime({
 
   try {
     await realtime?.publish(userId, 'notification', notification);
-  } catch {
-    // Non-blocking realtime publish.
+  } catch (err) {
+    console.warn(`Realtime notification publish failed for ${userId}: ${err?.message ?? err}`);
   }
 
   if (!fcm) return;
+  const resolvedHighPriority = isHighPriorityNotification({
+    kind: notification.kind,
+    highPriority,
+  });
+  const resolvedChannel = channelIdFor(notification);
+  const fcmData = buildFcmDataPayload(notification);
+
   try {
     const { rows } = await database.query(
       `SELECT token FROM user_device_tokens WHERE user_id = $1 AND is_active = true`,
@@ -298,15 +499,9 @@ export async function deliverPushAndRealtime({
     const result = await fcm.sendToTokens(tokens, {
       title: notification.title,
       body: notification.body,
-      channelId: channelIdFor(notification),
-      highPriority,
-      data: {
-        notificationId: notification.id ?? '',
-        kind: notification.kind ?? '',
-        category: notification.category ?? 'COACH',
-        subjectId: notification.subjectId ?? '',
-        actionRoute: notification.actionRoute ?? '',
-      },
+      channelId: resolvedChannel,
+      highPriority: resolvedHighPriority,
+      data: fcmData,
     });
     if (result?.invalidTokens?.length) {
       await database.query(
@@ -314,9 +509,222 @@ export async function deliverPushAndRealtime({
         [result.invalidTokens],
       ).catch(() => {});
     }
-  } catch {
-    // Non-blocking FCM delivery.
+    const retryableTokens = result?.retryableTokens ?? [];
+    const firstErr = Array.isArray(result?.errors) ? result.errors[0] : null;
+    if (retryableTokens.length > 0) {
+      await recordDeliveryLog(database, {
+        notificationId: notification.id,
+        userId,
+        channel: 'FCM',
+        status: 'RETRYING',
+        attemptCount: 1,
+        maxAttempts: 3,
+        nextRetryAt: new Date(Date.now() + 2 * 60 * 1000).toISOString(),
+        lastErrorCode: firstErr?.errorCode ?? 'TRANSIENT',
+        lastErrorMessage: firstErr?.message ?? 'Transient FCM delivery failure',
+        payload: {
+          tokens: retryableTokens,
+          title: notification.title,
+          body: notification.body,
+          channelId: resolvedChannel,
+          highPriority: resolvedHighPriority,
+          data: fcmData,
+          bypassPreferences,
+        },
+      });
+    } else if ((result?.sent ?? 0) > 0) {
+      await recordDeliveryLog(database, {
+        notificationId: notification.id,
+        userId,
+        channel: 'FCM',
+        status: 'SENT',
+        attemptCount: 1,
+        maxAttempts: 3,
+        deliveredAt: new Date().toISOString(),
+        payload: { sent: result.sent, invalidCount: result.invalidTokens?.length ?? 0 },
+      });
+    } else if ((result?.failed ?? 0) > 0) {
+      await recordDeliveryLog(database, {
+        notificationId: notification.id,
+        userId,
+        channel: 'FCM',
+        status: 'FAILED',
+        attemptCount: 1,
+        maxAttempts: 3,
+        lastErrorCode: firstErr?.errorCode ?? 'FAILED',
+        lastErrorMessage: firstErr?.message ?? 'Permanent or config FCM delivery failure',
+        payload: { invalidTokens: result?.invalidTokens ?? [] },
+      });
+    }
+  } catch (err) {
+    console.warn(`FCM delivery pipeline error for ${userId}: ${err?.message ?? err}`);
   }
+}
+
+export async function processPendingNotificationRetries({ database, fcm, limit = 25 }) {
+  if (!database?.query || !fcm) return { processed: 0, sent: 0, failed: 0 };
+  let rows = [];
+  try {
+    ({ rows } = await database.query(
+      `SELECT id, notification_id AS "notificationId", user_id AS "userId",
+              attempt_count AS "attemptCount", max_attempts AS "maxAttempts", payload
+       FROM notification_delivery_logs
+       WHERE channel = 'FCM'
+         AND status IN ('PENDING', 'RETRYING')
+         AND (next_retry_at IS NULL OR next_retry_at <= now())
+       ORDER BY created_at ASC
+       LIMIT $1`,
+      [limit],
+    ));
+  } catch {
+    return { processed: 0, sent: 0, failed: 0 };
+  }
+
+  let sentCount = 0;
+  let failedCount = 0;
+  for (const row of rows) {
+    const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+    const queuedTokens = Array.isArray(payload.tokens) ? payload.tokens.filter(Boolean) : [];
+    const { rows: activeDevices } = await database.query(
+      `SELECT d.token FROM user_device_tokens d
+       JOIN users u ON u.id = d.user_id AND u.status = 'ACTIVE'
+       WHERE d.user_id = $1 AND d.is_active = true AND d.token = ANY($2::text[])`,
+      [row.userId, queuedTokens],
+    );
+    const tokens = activeDevices.map((device) => device.token);
+    const prefsMap = await loadPreferencesMap(database, [row.userId]);
+    if (!isDeliveryEnabledForPreferences(prefsMap.get(row.userId), {
+      kind: payload.data?.kind,
+      category: payload.data?.category,
+      bypassPreferences: Boolean(payload.bypassPreferences),
+    })) {
+      await database.query(
+        `UPDATE notification_delivery_logs SET status = 'SKIPPED',
+         next_retry_at = NULL, updated_at = now() WHERE id = $1`,
+        [row.id],
+      );
+      continue;
+    }
+    const nextAttempt = Number(row.attemptCount ?? 0) + 1;
+    const maxAttempts = Number(row.maxAttempts ?? 3);
+
+    if (!tokens.length) {
+      await database.query(
+        `UPDATE notification_delivery_logs
+         SET status = 'FAILED', attempt_count = $2, updated_at = now(), last_error_code = 'NO_TOKENS'
+         WHERE id = $1`,
+        [row.id, nextAttempt],
+      ).catch(() => {});
+      failedCount += 1;
+      continue;
+    }
+
+    const result = await fcm.sendToTokens(tokens, {
+      title: payload.title,
+      body: payload.body,
+      channelId: payload.channelId ?? 'metagym_alerts',
+      highPriority: Boolean(payload.highPriority),
+      data: payload.data,
+    });
+
+    if (result?.invalidTokens?.length) {
+      await database.query(
+        `UPDATE user_device_tokens SET is_active = false WHERE token = ANY($1::text[])`,
+        [result.invalidTokens],
+      ).catch(() => {});
+    }
+
+    const stillRetryable = result?.retryableTokens ?? [];
+    const firstErr = Array.isArray(result?.errors) ? result.errors[0] : null;
+    if (stillRetryable.length > 0 && nextAttempt < maxAttempts) {
+      const backoffMs = (nextAttempt === 1 ? 2 : nextAttempt === 2 ? 10 : 30) * 60 * 1000;
+      await database.query(
+        `UPDATE notification_delivery_logs
+         SET status = 'RETRYING',
+             attempt_count = $2,
+             next_retry_at = $3,
+             last_error_code = $4,
+             last_error_message = $5,
+             payload = $6::jsonb,
+             updated_at = now()
+         WHERE id = $1`,
+        [
+          row.id,
+          nextAttempt,
+          new Date(Date.now() + backoffMs).toISOString(),
+          firstErr?.errorCode ?? 'TRANSIENT',
+          firstErr?.message ?? 'Retryable FCM failure',
+          JSON.stringify({ ...payload, tokens: stillRetryable }),
+        ],
+      ).catch(() => {});
+    } else if ((result?.sent ?? 0) > 0 && stillRetryable.length === 0) {
+      await database.query(
+        `UPDATE notification_delivery_logs
+         SET status = 'SENT',
+             attempt_count = $2,
+             next_retry_at = NULL,
+             delivered_at = now(),
+             updated_at = now()
+         WHERE id = $1`,
+        [row.id, nextAttempt],
+      ).catch(() => {});
+      sentCount += 1;
+    } else {
+      await database.query(
+        `UPDATE notification_delivery_logs
+         SET status = 'FAILED',
+             attempt_count = $2,
+             next_retry_at = NULL,
+             last_error_code = $3,
+             last_error_message = $4,
+             updated_at = now()
+         WHERE id = $1`,
+        [
+          row.id,
+          nextAttempt,
+          firstErr?.errorCode ?? 'MAX_ATTEMPTS',
+          firstErr?.message ?? 'Exhausted FCM delivery retries',
+        ],
+      ).catch(() => {});
+      failedCount += 1;
+    }
+  }
+
+  return { processed: rows.length, sent: sentCount, failed: failedCount };
+}
+
+export function createPostCommitNotificationCollector() {
+  const entries = [];
+  return {
+    add(entry) {
+      if (entry?.userId && entry?.notification) {
+        entries.push(entry);
+      }
+    },
+    get size() {
+      return entries.length;
+    },
+    async flush({ database, realtime, fcm }) {
+      if (!entries.length || (!realtime && !fcm)) return;
+      const snapshot = entries.splice(0, entries.length);
+      const prefsMap = await loadPreferencesMap(
+        database,
+        snapshot.map((entry) => entry.userId),
+      );
+      for (const entry of snapshot) {
+        await deliverPushAndRealtime({
+          database,
+          realtime,
+          fcm,
+          userId: entry.userId,
+          notification: entry.notification,
+          prefs: prefsMap.get(entry.userId),
+          bypassPreferences: Boolean(entry.bypassPreferences),
+          highPriority: Boolean(entry.highPriority),
+        });
+      }
+    },
+  };
 }
 
 export async function dispatchNotification({
@@ -324,6 +732,7 @@ export async function dispatchNotification({
   client,
   realtime,
   fcm,
+  collector = null,
   userId,
   kind,
   category,
@@ -332,11 +741,14 @@ export async function dispatchNotification({
   body = null,
   actionRoute = null,
   metadata = {},
+  dedupeKey = null,
   insert = true,
   bypassPreferences = false,
   highPriority = false,
 }) {
-  const resolvedCategory = category || inferCategoryForKind(kind);
+  const resolvedCategory = inferCategoryForKind(kind) === 'SYSTEM'
+    ? 'SYSTEM'
+    : (category || inferCategoryForKind(kind));
   const defaults = defaultCopyForKind(kind);
   const resolvedTitle = title ?? defaults.title;
   const resolvedBody = body ?? defaults.body;
@@ -344,22 +756,49 @@ export async function dispatchNotification({
 
   if (insert) {
     const db = client ?? database;
-    const { rows: [inserted] } = await db.query(
-      `INSERT INTO coach_notifications
-         (user_id, kind, category, subject_id, title, body, action_route, metadata)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-       RETURNING id, user_id, kind, category, subject_id, title, body, action_route, metadata, event_at, read_at`,
-      [
-        userId,
-        kind,
-        resolvedCategory,
-        subjectId,
-        resolvedTitle,
-        resolvedBody,
-        actionRoute,
-        JSON.stringify(metadata ?? {}),
-      ],
-    );
+    let inserted;
+    if (dedupeKey) {
+      const result = await db.query(
+        `INSERT INTO coach_notifications
+           (user_id, kind, category, subject_id, title, body, action_route, metadata, dedupe_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+         RETURNING id, user_id, kind, category, subject_id, title, body, action_route, metadata, event_at, read_at`,
+        [
+          userId,
+          kind,
+          resolvedCategory,
+          subjectId,
+          resolvedTitle,
+          resolvedBody,
+          actionRoute,
+          JSON.stringify(metadata ?? {}),
+          dedupeKey,
+        ],
+      );
+      if (!result?.rows?.length) {
+        return null;
+      }
+      inserted = result.rows[0];
+    } else {
+      const result = await db.query(
+        `INSERT INTO coach_notifications
+           (user_id, kind, category, subject_id, title, body, action_route, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+         RETURNING id, user_id, kind, category, subject_id, title, body, action_route, metadata, event_at, read_at`,
+        [
+          userId,
+          kind,
+          resolvedCategory,
+          subjectId,
+          resolvedTitle,
+          resolvedBody,
+          actionRoute,
+          JSON.stringify(metadata ?? {}),
+        ],
+      );
+      inserted = result?.rows?.[0];
+    }
     formatted = inserted
       ? formatNotificationRow(inserted)
       : formatNotificationRow({
@@ -389,9 +828,14 @@ export async function dispatchNotification({
     });
   }
 
-  // When inside a caller-managed transaction (`client` passed), still allow caller to skip
-  // or deliver after commit; if called with `database` (post-commit) or without `client`, deliver immediately.
-  if (!client && (realtime || fcm)) {
+  if (collector) {
+    collector.add({
+      userId,
+      notification: formatted,
+      bypassPreferences,
+      highPriority,
+    });
+  } else if (!client && (realtime || fcm)) {
     const prefsMap = await loadPreferencesMap(database, [userId]);
     await deliverPushAndRealtime({
       database,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -11,6 +13,7 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_
 import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
+import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_card.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_schedule_picker_page.dart';
@@ -31,8 +34,9 @@ String _slotLabel(String value) {
 enum _BookingTab { all, packages, upcoming, history }
 
 class CoachBookingPage extends StatefulWidget {
-  const CoachBookingPage({this.coachId, super.key});
+  const CoachBookingPage({this.coachId, this.initialBookingId, super.key});
   final String? coachId;
+  final String? initialBookingId;
 
   @override
   State<CoachBookingPage> createState() => _CoachBookingPageState();
@@ -43,6 +47,7 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
   bool get _isCoach => widget.coachId != null;
   bool _busy = false;
   bool _loaded = false;
+  bool _handledInitialBooking = false;
   String? _error;
   List<CoachRecord> _packages = [];
   List<CoachRecord> _bookings = [];
@@ -109,6 +114,35 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
     }
 
     if (mounted) {
+      final controller = optionalProvider<NotificationsController>(context);
+      if (controller != null) {
+        unawaited(controller.syncUpcomingBookings(bookings).catchError((_) {}));
+      }
+      var targetTab = _currentTab;
+      var targetCalendarDate = _calendarDate;
+      var targetFilterByDate = _filterByCalendarDate;
+      final requestedBookingId = widget.initialBookingId?.trim();
+      if (requestedBookingId != null &&
+          requestedBookingId.isNotEmpty &&
+          !_handledInitialBooking) {
+        final match = bookings
+            .where((entry) => entry['id']?.toString() == requestedBookingId)
+            .firstOrNull;
+        if (match != null) {
+          _handledInitialBooking = true;
+          final status = (match['status'] as String? ?? '').toUpperCase();
+          targetTab = (status == 'BOOKED' || status == 'SCHEDULED')
+              ? _BookingTab.upcoming
+              : _BookingTab.history;
+          targetFilterByDate = false;
+          final rawStartsAt = match['startsAt'] as String?;
+          final parsed =
+              rawStartsAt == null ? null : DateTime.tryParse(rawStartsAt);
+          if (parsed != null) {
+            targetCalendarDate = metaGymDateOnly(_gymTime(parsed));
+          }
+        }
+      }
       setState(() {
         _bookings = bookings;
         _packages = packages;
@@ -116,6 +150,9 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
         _days = (schedule?['days'] as List? ?? []).cast<CoachRecord>();
         _activePlan = activePlan;
         _unreadNotifications = unread;
+        _currentTab = targetTab;
+        _calendarDate = targetCalendarDate;
+        _filterByCalendarDate = targetFilterByDate;
         _loaded = true;
       });
     }

@@ -1,3 +1,9 @@
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+  formatNotificationRow,
+} from '../../services/notification-dispatcher.js';
+
 const reconciliationIntervalMs = 60_000;
 const inFlightByDatabase = new WeakMap();
 const lastRunByDatabase = new WeakMap();
@@ -12,19 +18,22 @@ function gymBusinessDate(timestamp) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-export function reconcileMembershipLifecycles(database) {
+export function reconcileMembershipLifecycles(
+  database,
+  { realtime = null, fcm = null, bypassThrottle = false } = {},
+) {
   if (typeof database.connect !== 'function') return undefined;
   const startedAt = Date.now();
   const businessDate = gymBusinessDate(startedAt);
   const lastRun = lastRunByDatabase.get(database);
-  if (lastRun && lastRun.businessDate === businessDate &&
+  if (!bypassThrottle && lastRun && lastRun.businessDate === businessDate &&
       startedAt - lastRun.completedAt < reconciliationIntervalMs) return undefined;
   const current = inFlightByDatabase.get(database);
   if (current) {
     if (current.businessDate === businessDate) return current.promise;
-    return current.promise.then(() => reconcileMembershipLifecycles(database));
+    return current.promise.then(() => reconcileMembershipLifecycles(database, { realtime, fcm, bypassThrottle }));
   }
-  const reconciliation = runReconciliation(database, businessDate)
+  const reconciliation = runReconciliation(database, businessDate, { realtime, fcm })
     .then(() => { lastRunByDatabase.set(database, {
       businessDate, completedAt: Date.now(),
     }); })
@@ -33,26 +42,78 @@ export function reconcileMembershipLifecycles(database) {
   return reconciliation;
 }
 
-async function runReconciliation(database, businessDate) {
+async function runReconciliation(database, businessDate, { realtime = null, fcm = null } = {}) {
   const client = await database.connect();
+  const collector = createPostCommitNotificationCollector();
   try {
     await client.query('BEGIN');
     await client.query(`SELECT pg_advisory_xact_lock(hashtext('meta-gym-membership-lifecycle'))`);
-    await client.query(
+
+    const { rows: [maxNotifBefore] } = await client.query(
+      'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+    ).catch(() => ({ rows: [{ max_id: 0 }] }));
+    const maxBeforeId = Number(maxNotifBefore?.max_id ?? 0);
+
+    const expiredActiveGym = await client.query(
       `UPDATE member_memberships SET status = 'EXPIRED', expired_at = now()
-       WHERE status = 'ACTIVE' AND end_date < $1::date`, [businessDate],
+       WHERE status = 'ACTIVE' AND end_date < $1::date
+       RETURNING id, member_id, end_date::text AS end_date,
+                 (SELECT plan_name_snapshot FROM payments WHERE id = source_payment_id) AS plan_name`,
+      [businessDate],
     );
-    await client.query(
+    const expiredScheduledGym = await client.query(
       `UPDATE member_memberships SET status = 'EXPIRED',
        activated_at = start_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
        expired_at = now()
-       WHERE status = 'SCHEDULED' AND end_date < $1::date`, [businessDate],
+       WHERE status = 'SCHEDULED' AND end_date < $1::date
+       RETURNING id, member_id, end_date::text AS end_date,
+                 (SELECT plan_name_snapshot FROM payments WHERE id = source_payment_id) AS plan_name`,
+      [businessDate],
     );
-    await client.query(
+    const activatedScheduledGym = await client.query(
       `UPDATE member_memberships SET status = 'ACTIVE', activated_at = now()
        WHERE status = 'SCHEDULED' AND start_date <= $1::date
-       AND end_date >= $1::date`, [businessDate],
+       AND end_date >= $1::date
+       RETURNING id, member_id, start_date::text AS start_date, end_date::text AS end_date,
+                 (SELECT plan_name_snapshot FROM payments WHERE id = source_payment_id) AS plan_name`,
+      [businessDate],
     );
+
+    for (const m of [...expiredActiveGym.rows, ...expiredScheduledGym.rows]) {
+      await dispatchNotification({
+        database: client,
+        client,
+        collector,
+        userId: m.member_id,
+        kind: 'MEMBERSHIP_EXPIRED',
+        category: 'SYSTEM',
+        subjectId: m.id,
+        title: 'Gói tập Gym đã hết hạn',
+        body: `Gói "${m.plan_name || 'Gói tập Gym'}" đã hết hạn sau ngày ${m.end_date}. Gia hạn để tiếp tục tập luyện.`,
+        actionRoute: '/member/features/membership',
+        metadata: { membershipId: m.id, endDate: m.end_date, status: 'EXPIRED' },
+        dedupeKey: `gym_expired:${m.id}:${m.end_date}`,
+        highPriority: true,
+      });
+    }
+    for (const m of activatedScheduledGym.rows) {
+      await dispatchNotification({
+        database: client,
+        client,
+        collector,
+        userId: m.member_id,
+        kind: 'MEMBERSHIP_ACTIVE',
+        category: 'SYSTEM',
+        subjectId: m.id,
+        title: 'Gói tập Gym đã kích hoạt',
+        body: `Gói "${m.plan_name || 'Gói tập Gym'}" đã bắt đầu hiệu lực từ hôm nay đến ${m.end_date}.`,
+        actionRoute: '/member/features/membership',
+        metadata: { membershipId: m.id, startDate: m.start_date, endDate: m.end_date, status: 'ACTIVE' },
+        dedupeKey: `gym_activated:${m.id}:${m.start_date}`,
+        highPriority: true,
+      });
+    }
+
     const paused = await client.query(
       `UPDATE coach_relationships r SET status = 'PAUSED', paused_at = now(),
        pause_reason = 'MEMBERSHIP_EXPIRED'
@@ -179,7 +240,33 @@ async function runReconciliation(database, businessDate) {
          VALUES (escalated.requested_by_user_id), (escalated.counterparty_user_id)
        ) AS recipient(user_id)`,
     );
+
+    const emittedRows = await client.query(
+      `SELECT * FROM coach_notifications
+       WHERE id > $1 AND kind IN ('PACKAGE_EXTENDED', 'PACKAGE_ACTIVE', 'PACKAGE_ENDED', 'TERMINATION_DISPUTED')
+       ORDER BY id ASC`,
+      [maxBeforeId],
+    ).catch(() => ({ rows: [] }));
+
+    for (const row of emittedRows.rows) {
+      const actionRoute = '/member/features/my-coach';
+      if (!row.action_route) {
+        await client.query(
+          `UPDATE coach_notifications SET action_route = $2 WHERE id = $1`,
+          [row.id, actionRoute],
+        ).catch(() => {});
+      }
+      collector.add({
+        userId: row.user_id,
+        notification: formatNotificationRow({ ...row, action_route: row.action_route ?? actionRoute }),
+        highPriority: true,
+      });
+    }
+
     await client.query('COMMIT');
+    if (collector.size > 0 && (realtime || fcm)) {
+      void collector.flush({ database, realtime, fcm }).catch(() => {});
+    }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;

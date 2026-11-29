@@ -248,7 +248,9 @@ GoRouter createAppRouter({
                         : 'VNPAY',
                   )
                 : destination.path == '/member/features/payments'
-                ? const PaymentHistoryPage()
+                ? PaymentHistoryPage(
+                    initialPaymentId: state.uri.queryParameters['paymentId'],
+                  )
                 : destination.path == '/member/features/gym'
                 ? const GymEquipmentPage()
                 : destination.path == '/member/features/coaching'
@@ -260,7 +262,9 @@ GoRouter createAppRouter({
                 : destination.path == '/member/features/nutrition'
                 ? const MemberNutritionPage(structured: true)
                 : destination.path == '/member/features/sessions'
-                ? const CoachBookingPage()
+                ? CoachBookingPage(
+                    initialBookingId: state.uri.queryParameters['bookingId'],
+                  )
                 : destination.path == '/member/features/progress'
                 ? const MemberProgressPage()
                 : destination.path == '/member/features/workouts'
@@ -270,7 +274,11 @@ GoRouter createAppRouter({
                 : destination.path == '/member/features/photos'
                 ? const MemberPhotoPage()
                 : destination.path == '/member/features/messages'
-                ? ConversationsPage(currentUserId: sessionController.user!.id)
+                ? ConversationsPage(
+                    currentUserId: sessionController.user!.id,
+                    initialConversationId:
+                        state.uri.queryParameters['conversationId'],
+                  )
                 : destination.path == '/member/features/calls'
                 ? CallsPage(currentUserId: sessionController.user!.id)
                 : destination.path == '/member/features/ai'
@@ -296,12 +304,15 @@ GoRouter createAppRouter({
                 ? CoachSessionsPage(
                     coachBooking: CoachBookingPage(
                       coachId: sessionController.user!.id,
+                      initialBookingId: state.uri.queryParameters['bookingId'],
                     ),
                   )
                 : destination.path == '/coach/features/messages'
                 ? ConversationsPage(
                     currentUserId: sessionController.user!.id,
                     coachMode: true,
+                    initialConversationId:
+                        state.uri.queryParameters['conversationId'],
                   )
                 : destination.path == '/coach/features/calls'
                 ? CallsPage(currentUserId: sessionController.user!.id)

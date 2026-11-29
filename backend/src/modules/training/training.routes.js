@@ -296,6 +296,8 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
         title: 'Coach đã cập nhật giáo trình tập',
         body: `Giáo trình "${title}" vừa được cập nhật. Mở mục Tập luyện để xem chi tiết.`,
         actionRoute: '/member/features/training',
+        metadata: { planId: id },
+        highPriority: true,
       }).catch(() => {});
       return response.json({ data: plan });
     } catch (error) {
@@ -607,7 +609,25 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
           parsed.data.publish ? new Date() : null, row.id],
       );
       await client.query('COMMIT');
-      return response.json({ data: guideView(updated.rows[0]) });
+      const guide = updated.rows[0];
+      if (parsed.data.publish && guide) {
+        void dispatchNotification({
+          database,
+          realtime,
+          fcm,
+          userId: guide.member_id,
+          kind: 'NUTRITION_UPDATED',
+          category: 'TRAINING',
+          subjectId: guide.id,
+          title: 'Coach đã cập nhật thực đơn',
+          body: `Hướng dẫn dinh dưỡng "${guide.title}" đã sẵn sàng trong mục Dinh dưỡng.`,
+          actionRoute: '/member/features/nutrition',
+          metadata: { guideId: guide.id },
+          dedupeKey: `nutrition_guide_pub:${guide.id}`,
+          highPriority: true,
+        }).catch(() => {});
+      }
+      return response.json({ data: guideView(guide) });
     } catch {
       await client.query('ROLLBACK').catch(() => {});
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không sửa được hướng dẫn');

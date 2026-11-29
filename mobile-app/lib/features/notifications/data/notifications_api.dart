@@ -2,9 +2,17 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 
 class NotificationsApi {
-  const NotificationsApi(this._api);
+  const NotificationsApi(this._api) : _accessToken = null;
+
+  const NotificationsApi._forSession(this._api, this._accessToken);
 
   final ApiClient _api;
+  final String? _accessToken;
+
+  bool get isLocalDemoMode => _api.isLocalDemoMode;
+
+  NotificationsApi forSession(String accessToken) =>
+      NotificationsApi._forSession(_api, accessToken);
 
   Future<List<AppNotification>> listNotifications({
     NotificationCategory category = NotificationCategory.all,
@@ -106,6 +114,9 @@ class NotificationsApi {
   }) async {
     await _api.post<Object?>(
       '/notifications/device-tokens',
+      headers: _accessToken == null
+          ? null
+          : {'authorization': 'Bearer $_accessToken'},
       body: <String, dynamic>{
         'token': token,
         'platform': platform,
@@ -119,6 +130,9 @@ class NotificationsApi {
   Future<void> unregisterDeviceToken(String token) async {
     await _api.delete<Object?>(
       '/notifications/device-tokens',
+      headers: _accessToken == null
+          ? null
+          : {'authorization': 'Bearer $_accessToken'},
       body: <String, dynamic>{'token': token},
       decode: (value) => value,
     );

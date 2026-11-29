@@ -317,11 +317,16 @@ export function createMessagingRouter({ database, jwtSecret, realtime, fcm }) {
           subjectId: found.id,
           title: senderName ? `Tin nhắn mới từ ${senderName}` : 'Bạn có tin nhắn mới',
           body: previewBody || 'Mở mục Tin nhắn để xem và phản hồi ngay.',
-          actionRoute: recipientIsCoach ? '/coach/features/messages' : '/member/features/messages',
+          actionRoute: recipientIsCoach
+            ? `/coach/features/messages?conversationId=${encodeURIComponent(found.id)}`
+            : `/member/features/messages?conversationId=${encodeURIComponent(found.id)}`,
           metadata: {
             conversationId: found.id,
+            messageId: result.rows[0].id,
             senderId: request.authUser.id,
           },
+          dedupeKey: `new_message:${result.rows[0].id}`,
+          highPriority: true,
         });
       })().catch(() => {});
       return response.status(201).json({ data: view(result.rows[0]) });

@@ -1192,7 +1192,8 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final unreadCount = _records.where(_isUnread).length;
+    final unreadCount =
+        _controller?.unreadCount ?? _records.where(_isUnread).length;
     final filtered = _records.where(_matchesFilter).toList();
     final todayItems = filtered.where(_isToday).toList();
     final earlierItems = filtered.where((item) => !_isToday(item)).toList();
