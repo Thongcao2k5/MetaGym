@@ -26,7 +26,9 @@ class NotificationsController extends ChangeNotifier {
            localNotifications ??
            (MetaGymTheme.isFlutterTestEnvironment
                ? const NoopLocalNotificationService()
-               : FlutterLocalNotificationService()),
+               : FlutterLocalNotificationService(
+                   scheduleReminders: api.isLocalDemoMode,
+                 )),
        _fcmPush =
            fcmPush ??
            (MetaGymTheme.isFlutterTestEnvironment

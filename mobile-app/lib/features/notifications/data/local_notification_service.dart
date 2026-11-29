@@ -65,6 +65,10 @@ class NoopLocalNotificationService implements LocalNotificationService {
 }
 
 class FlutterLocalNotificationService implements LocalNotificationService {
+  FlutterLocalNotificationService({this.scheduleReminders = false});
+
+  // Live accounts receive reminders from the backend scheduler.
+  final bool scheduleReminders;
   static const int _workoutDailyId = 1001;
   static const int _nutritionLunchId = 1002;
   static const int _nutritionDinnerId = 1003;
@@ -107,6 +111,16 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       );
       await _createAndroidChannels();
       _initialized = true;
+      if (!scheduleReminders) {
+        for (final id in [
+          _workoutDailyId,
+          _nutritionLunchId,
+          _nutritionDinnerId,
+          for (var i = 0; i < _maxBookingIds; i++) _bookingBaseId + i,
+        ]) {
+          await _plugin.cancel(id: id);
+        }
+      }
       final launchDetails = await _plugin.getNotificationAppLaunchDetails();
       final launchPayload = launchDetails?.notificationResponse?.payload;
       if (launchDetails?.didNotificationLaunchApp == true &&
@@ -210,7 +224,8 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       await _plugin.cancel(id: _nutritionLunchId);
       await _plugin.cancel(id: _nutritionDinnerId);
 
-      if (isCoach ||
+      if (!scheduleReminders ||
+          isCoach ||
           (!preferences.workoutRemindersEnabled &&
               !preferences.nutritionRemindersEnabled)) {
         return;
@@ -273,7 +288,7 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       for (var i = 0; i < _maxBookingIds; i++) {
         await _plugin.cancel(id: _bookingBaseId + i);
       }
-      if (beforeMinutes <= 0) return;
+      if (!scheduleReminders || beforeMinutes <= 0) return;
 
       final location = tz.local;
       final now = tz.TZDateTime.now(location);

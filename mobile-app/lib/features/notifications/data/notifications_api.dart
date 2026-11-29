@@ -9,6 +9,8 @@ class NotificationsApi {
   final ApiClient _api;
   final String? _accessToken;
 
+  bool get isLocalDemoMode => _api.isLocalDemoMode;
+
   NotificationsApi forSession(String accessToken) =>
       NotificationsApi._forSession(_api, accessToken);
 
