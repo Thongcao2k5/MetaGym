@@ -197,6 +197,254 @@ function accumulateRevenueByDay({
   };
 }
 
+const CHECKIN_HOUR_BUCKETS = [
+  { key: '05-08', label: '05h–08h', min: 5, max: 7 },
+  { key: '08-11', label: '08h–11h', min: 8, max: 10 },
+  { key: '11-14', label: '11h–14h', min: 11, max: 13 },
+  { key: '14-17', label: '14h–17h', min: 14, max: 16 },
+  { key: '17-20', label: '17h–20h', min: 17, max: 19 },
+  { key: '20-23', label: '20h–23h', min: 20, max: 23 },
+];
+
+async function fetchDashboardAnalytics(database, from, to) {
+  const checkinEnd = to;
+  const checkinStart = shiftIsoDate(checkinEnd, -13);
+
+  const [
+    paymentMethodsRes,
+    topPackagesRes,
+    checkinsByDayRes,
+    checkinsByHourRes,
+    coachCapacityRes,
+    recentTransactionsRes,
+    expiringMembershipsRes,
+  ] = await Promise.all([
+    database.query(
+      `SELECT p.method,
+              count(*)::int AS count,
+              coalesce(sum(p.amount), 0)::text AS amount
+       FROM public.payments p
+       WHERE p.status = 'SUCCESS'
+         AND (p.confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
+       GROUP BY p.method
+       ORDER BY coalesce(sum(p.amount), 0) DESC, count(*) DESC`,
+      [from, to],
+    ),
+    database.query(
+      `SELECT name, kind, sales_count, revenue::text AS revenue
+       FROM (
+         SELECT p.plan_name_snapshot AS name,
+                'GYM'::text AS kind,
+                count(*)::int AS sales_count,
+                coalesce(sum(p.amount), 0) AS revenue
+         FROM public.payments p
+         WHERE p.status = 'SUCCESS'
+           AND (p.confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
+         GROUP BY p.plan_name_snapshot
+         UNION ALL
+         SELECT h.plan_name AS name,
+                'COACH'::text AS kind,
+                count(*)::int AS sales_count,
+                coalesce(sum(h.amount), 0) AS revenue
+         FROM public.coach_payment_holds h
+         WHERE h.status = 'CONSUMED'
+           AND (coalesce(h.settled_at, h.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
+         GROUP BY h.plan_name
+       ) combined_pkgs
+       ORDER BY revenue DESC, sales_count DESC, name ASC
+       LIMIT 6`,
+      [from, to],
+    ),
+    database.query(
+      `SELECT v.visit_day::text AS day,
+              count(*)::int AS count
+       FROM public.gym_visits v
+       WHERE v.visit_day BETWEEN $1::date AND $2::date
+       GROUP BY v.visit_day
+       ORDER BY v.visit_day ASC`,
+      [checkinStart, checkinEnd],
+    ),
+    database.query(
+      `SELECT EXTRACT(HOUR FROM (v.checked_in_at AT TIME ZONE 'Asia/Ho_Chi_Minh'))::int AS hour,
+              count(*)::int AS count
+       FROM public.gym_visits v
+       WHERE v.visit_day BETWEEN $1::date AND $2::date
+       GROUP BY hour
+       ORDER BY hour ASC`,
+      [from, to],
+    ),
+    database.query(
+      `SELECT u.full_name,
+              cp.specialties,
+              coalesce(rel_counts.used_slots, 0)::int AS used_slots,
+              coalesce(hold_counts.open_holds, 0)::int AS open_holds,
+              coalesce(book_counts.completed_sessions, 0)::int AS completed_sessions,
+              coalesce(rev_counts.period_revenue, 0)::text AS period_revenue
+       FROM public.coach_profiles cp
+       JOIN public.users u ON u.id = cp.user_id
+       LEFT JOIN (
+         SELECT coach_id, count(*)::int AS used_slots
+         FROM public.coach_relationships
+         WHERE status IN ('ACTIVE', 'PAUSED')
+         GROUP BY coach_id
+       ) rel_counts ON rel_counts.coach_id = u.id
+       LEFT JOIN (
+         SELECT coach_id, count(*)::int AS open_holds
+         FROM public.coach_payment_holds
+         WHERE status = 'HELD' AND expires_at > statement_timestamp()
+         GROUP BY coach_id
+       ) hold_counts ON hold_counts.coach_id = u.id
+       LEFT JOIN (
+         SELECT coach_id, count(*)::int AS completed_sessions
+         FROM public.coach_bookings
+         WHERE status = 'COMPLETED'
+           AND booking_date BETWEEN $1::date AND $2::date
+         GROUP BY coach_id
+       ) book_counts ON book_counts.coach_id = u.id
+       LEFT JOIN (
+         SELECT coach_id, coalesce(sum(amount), 0) AS period_revenue
+         FROM public.coach_payment_holds
+         WHERE status = 'CONSUMED'
+           AND (coalesce(settled_at, created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
+         GROUP BY coach_id
+       ) rev_counts ON rev_counts.coach_id = u.id
+       WHERE u.role = 'COACH' AND u.status = 'ACTIVE'
+       ORDER BY coalesce(rev_counts.period_revenue, 0) DESC,
+                coalesce(rel_counts.used_slots, 0) DESC,
+                u.full_name ASC
+       LIMIT 6`,
+      [from, to],
+    ),
+    database.query(
+      `SELECT member_name, kind, label, method, amount::text AS amount, transaction_code, occurred_at
+       FROM (
+         SELECT u.full_name AS member_name,
+                'GYM'::text AS kind,
+                p.plan_name_snapshot AS label,
+                p.method AS method,
+                p.amount AS amount,
+                p.transaction_code AS transaction_code,
+                p.confirmed_at AS occurred_at
+         FROM public.payments p
+         JOIN public.users u ON u.id = p.member_id
+         WHERE p.status = 'SUCCESS'
+         UNION ALL
+         SELECT u.full_name AS member_name,
+                'COACH'::text AS kind,
+                h.plan_name AS label,
+                'APP_PT'::text AS method,
+                h.amount AS amount,
+                h.plan_code AS transaction_code,
+                coalesce(h.settled_at, h.created_at) AS occurred_at
+         FROM public.coach_payment_holds h
+         JOIN public.users u ON u.id = h.member_id
+         WHERE h.status = 'CONSUMED'
+         UNION ALL
+         SELECT u.full_name AS member_name,
+                'REFUND'::text AS kind,
+                ('Hoàn PT · ' || coalesce(sr.entitlement_kind, 'ACTIVE'))::text AS label,
+                'SIMULATED_REFUND'::text AS method,
+                (-sr.refund_amount) AS amount,
+                ''::text AS transaction_code,
+                sr.created_at AS occurred_at
+         FROM public.simulated_refunds sr
+         JOIN public.users u ON u.id = sr.member_id
+         WHERE sr.status = 'COMPLETED'
+         UNION ALL
+         SELECT u.full_name AS member_name,
+                'VOID'::text AS kind,
+                'Đảo giao dịch quầy'::text AS label,
+                'VOID_REVERSAL'::text AS method,
+                (-pa.reversed_amount) AS amount,
+                ''::text AS transaction_code,
+                pa.created_at AS occurred_at
+         FROM public.payment_adjustments pa
+         JOIN public.users u ON u.id = pa.member_id
+         WHERE pa.adjustment_type = 'VOID_REVERSAL'
+       ) recent_tx
+       WHERE occurred_at IS NOT NULL
+       ORDER BY occurred_at DESC
+       LIMIT 8`,
+    ),
+    database.query(
+      `SELECT u.full_name AS member_name,
+              mp.name AS plan_name,
+              mm.end_date::text AS end_date,
+              (mm.end_date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_left
+       FROM public.member_memberships mm
+       JOIN public.users u ON u.id = mm.member_id
+       JOIN public.membership_plans mp ON mp.id = mm.plan_id
+       WHERE mm.status = 'ACTIVE'
+         AND mm.end_date BETWEEN (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                             AND ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 7)
+       ORDER BY mm.end_date ASC, u.full_name ASC
+       LIMIT 6`,
+    ),
+  ]);
+
+  const checkinDayCounts = new Map(
+    (checkinsByDayRes.rows || [])
+      .filter((r) => r && r.day)
+      .map((r) => [String(r.day).slice(0, 10), Number(r.count ?? 0)]),
+  );
+  const checkinsByDay = [];
+  for (let i = 0; i < 14; i += 1) {
+    const day = shiftIsoDate(checkinStart, i);
+    checkinsByDay.push({ day, count: checkinDayCounts.get(day) ?? 0 });
+  }
+
+  const rawHourRows = checkinsByHourRes.rows || [];
+  const checkinsByHour = CHECKIN_HOUR_BUCKETS.map((bucket) => {
+    let count = 0;
+    for (const row of rawHourRows) {
+      const hr = Number(row.hour);
+      if (hr >= bucket.min && hr <= bucket.max) {
+        count += Number(row.count ?? 0);
+      }
+    }
+    return { key: bucket.key, label: bucket.label, count };
+  });
+
+  return {
+    paymentMethods: (paymentMethodsRes.rows || []).map((row) => ({
+      method: row.method,
+      count: Number(row.count ?? 0),
+      amount: Number(row.amount ?? 0),
+    })),
+    topPackages: (topPackagesRes.rows || []).map((row) => ({
+      name: row.name,
+      kind: row.kind,
+      salesCount: Number(row.sales_count ?? 0),
+      revenue: Number(row.revenue ?? 0),
+    })),
+    checkinsByDay,
+    checkinsByHour,
+    coachCapacity: (coachCapacityRes.rows || []).map((row) => ({
+      fullName: row.full_name,
+      specialties: Array.isArray(row.specialties) ? row.specialties.slice(0, 2) : [],
+      usedSlots: Number(row.used_slots ?? 0) + Number(row.open_holds ?? 0),
+      openHoldCount: Number(row.open_holds ?? 0),
+      completedSessions: Number(row.completed_sessions ?? 0),
+      periodRevenue: Number(row.period_revenue ?? 0),
+    })),
+    recentTransactions: (recentTransactionsRes.rows || []).map((row) => ({
+      memberName: row.member_name,
+      kind: row.kind,
+      label: row.label,
+      method: row.method,
+      amount: Number(row.amount ?? 0),
+      transactionCode: row.transaction_code || '',
+      occurredAt: row.occurred_at,
+    })),
+    expiringMemberships: (expiringMembershipsRes.rows || []).map((row) => ({
+      memberName: row.member_name,
+      planName: row.plan_name,
+      endDate: row.end_date,
+      daysLeft: Number(row.days_left ?? 0),
+    })),
+  };
+}
+
 async function fetchDashboardSnapshot(database, from, to) {
   const chartTo = formatVietnamDate(new Date());
   const chartFrom = subtractMonthsIso(chartTo, 6);
@@ -217,6 +465,7 @@ async function fetchDashboardSnapshot(database, from, to) {
     chartVoidReversalsResult,
     chartCoachPaymentsResult,
     chartSimulatedRefundsResult,
+    analytics,
   ] = await Promise.all([
     database.query(
       `SELECT role, status, count(*)::int AS count
@@ -349,11 +598,12 @@ async function fetchDashboardSnapshot(database, from, to) {
            FROM simulated_refunds
            WHERE status = 'COMPLETED'
              AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $1::date AND $2::date
-           GROUP BY day
-           ORDER BY day`,
-          [chartFrom, chartTo],
-        ),
-      ]);
+             GROUP BY day
+             ORDER BY day`,
+            [chartFrom, chartTo],
+          ),
+          fetchDashboardAnalytics(database, from, to),
+        ]);
 
   const userCounts = Object.fromEntries(
     usersResult.rows.map((row) => [`${row.role}_${row.status}`, row.count]),
@@ -426,6 +676,7 @@ async function fetchDashboardSnapshot(database, from, to) {
       byDay: revenueChartData.byDay,
     },
     newMembersByDay: newMembersResult.rows,
+    analytics,
   };
 }
 

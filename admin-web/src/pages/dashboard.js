@@ -1,5 +1,16 @@
 import { api, buildQuery } from '../services/api.js';
-import { daysAgoVN, esc, formatDateVN, isoDateVN, vnd } from '../components/format.js';
+import {
+  daysAgoVN,
+  esc,
+  formatDateTimeVN,
+  formatDateVN,
+  initials,
+  isoDateVN,
+  methodLabel,
+  seatMeterHtml,
+  statusBadge,
+  vnd,
+} from '../components/format.js';
 import {
   bindDatePickers,
   bindDateRangePicker,
@@ -12,9 +23,11 @@ import { renderDashboardSkeleton, renderEmptyState } from '../components/states.
 import { toast } from '../components/toast.js';
 import { updateQuery } from '../state/router.js';
 
-let activeChart = null;
+const activeCharts = new Map();
 let chartGranularity = 'day'; // day | week | month
 let chartType = 'line'; // line | bar
+let mixTab = 'source'; // source | methods | packages
+let checkinTab = 'days'; // days | hours
 
 function formatShortDay(isoDay) {
   const s = String(isoDay || '');
@@ -126,11 +139,294 @@ function renderTrendLine(metricComparison, { invertTrend = false, formatPrev } =
   </div>`;
 }
 
-export function destroyDashboardChart() {
-  if (activeChart?.destroy) {
-    activeChart.destroy();
+function destroyChartSlot(slotKey) {
+  const chart = activeCharts.get(slotKey);
+  if (chart?.destroy) {
+    chart.destroy();
   }
-  activeChart = null;
+  activeCharts.delete(slotKey);
+}
+
+export function destroyDashboardChart() {
+  for (const key of Array.from(activeCharts.keys())) {
+    destroyChartSlot(key);
+  }
+}
+
+function getMethodColor(method) {
+  return ({
+    VNPAY: '#70AEE8',
+    FRONT_DESK: '#2ECC71',
+    MOMO: '#F15B64',
+    ZALOPAY: '#A9C7E8',
+    MOCK_QR: '#F5B041',
+  })[method] || '#FF5E36';
+}
+
+function renderRevenueMixBody({
+  tab,
+  grossRevenue,
+  gymNetGross,
+  coachGross,
+  totalRefunds,
+  paymentMethods,
+  topPackages,
+}) {
+  if (tab === 'methods') {
+    if (!paymentMethods.length) {
+      return renderEmptyState({
+        iconName: 'card',
+        title: 'Chưa có giao dịch theo kênh trong kỳ',
+        description: 'Thử mở rộng khoảng ngày để xem phân bổ cổng thanh toán.',
+      });
+    }
+    const totalAmt = paymentMethods.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const maxAmt = Math.max(...paymentMethods.map((item) => Number(item.amount || 0)), 1);
+    return `<div class="dash-rank-list">
+      ${paymentMethods.map((item) => {
+        const amt = Number(item.amount || 0);
+        const sharePct = totalAmt > 0 ? Math.round((amt / totalAmt) * 100) : 0;
+        const barPct = Math.max(4, Math.round((amt / maxAmt) * 100));
+        const color = getMethodColor(item.method);
+        return `<div class="dash-rank-item">
+          <div class="dash-rank-top">
+            <span class="dash-rank-title">
+              <span class="chart-legend-dot" style="background:${color}"></span>
+              <span>${esc(methodLabel(item.method))}</span>
+            </span>
+            <span class="dash-rank-meta tabular">${esc(vnd(amt))}</span>
+          </div>
+          <div class="dash-rank-track"><div class="dash-rank-fill" style="width:${barPct}%;background:${color}"></div></div>
+          <div class="dash-rank-top">
+            <span class="dash-rank-sub tabular">${Number(item.count || 0)} giao dịch</span>
+            <span class="dash-rank-sub tabular">${sharePct}% tổng tiền Gym</span>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  if (tab === 'packages') {
+    if (!topPackages.length) {
+      return renderEmptyState({
+        iconName: 'award',
+        title: 'Chưa phát sinh lượt bán gói trong kỳ',
+        description: 'Gói Gym & gói Coach bán chạy nhất sẽ hiển thị tại đây.',
+      });
+    }
+    const maxRev = Math.max(...topPackages.map((item) => Number(item.revenue || 0)), 1);
+    return `<div class="dash-rank-list">
+      ${topPackages.map((pkg) => {
+        const rev = Number(pkg.revenue || 0);
+        const barPct = Math.max(4, Math.round((rev / maxRev) * 100));
+        const isCoach = pkg.kind === 'COACH';
+        const barColor = isCoach ? '#F5B041' : '#FF5E36';
+        return `<div class="dash-rank-item">
+          <div class="dash-rank-top">
+            <span class="dash-rank-title">
+              <span>${esc(pkg.name)}</span>
+              <span class="meta-badge ${isCoach ? 'meta-badge-warning' : 'meta-badge-coral'}" style="padding:2px 7px;font-size:10.5px">${isCoach ? 'Coach' : 'Gym'}</span>
+            </span>
+            <span class="dash-rank-meta tabular">${esc(vnd(rev))}</span>
+          </div>
+          <div class="dash-rank-track"><div class="dash-rank-fill" style="width:${barPct}%;background:${barColor}"></div></div>
+          <div class="dash-rank-top">
+            <span class="dash-rank-sub tabular">${Number(pkg.salesCount || 0)} lượt đăng ký</span>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  // Default tab: 'source' (Doughnut Chart)
+  const items = [
+    { label: 'Gói tập Gym', amount: gymNetGross, color: '#FF5E36' },
+    { label: 'Thuê Coach (PT)', amount: coachGross, color: '#F5B041' },
+    ...(totalRefunds > 0 ? [{ label: 'Hoàn mô phỏng', amount: totalRefunds, color: '#F15B64' }] : []),
+  ];
+  const baseTotal = items.reduce((sum, item) => sum + Math.max(0, Number(item.amount || 0)), 0);
+  if (baseTotal <= 0) {
+    return renderEmptyState({
+      iconName: 'chartBar',
+      title: 'Chưa có cơ cấu nguồn thu trong kỳ',
+      description: 'Dữ liệu tỷ trọng Gói Gym và Thuê Coach sẽ tự động cập nhật khi có giao dịch.',
+    });
+  }
+
+  return `<div class="dash-mix-body">
+    <div class="dash-donut-wrap">
+      <canvas id="revenue-mix-chart" aria-label="Biểu đồ cơ cấu doanh thu"></canvas>
+      <div class="dash-donut-center">
+        <span class="dash-donut-sub">Tổng thu</span>
+        <span class="dash-donut-val tabular">${esc(formatCompactVnd(grossRevenue))}</span>
+      </div>
+    </div>
+    <div class="dash-mix-list">
+      ${items.map((item) => {
+        const val = Math.max(0, Number(item.amount || 0));
+        const pct = baseTotal > 0 ? Math.round((val / baseTotal) * 100) : 0;
+        return `<div class="dash-mix-row">
+          <span class="dash-mix-label"><span class="chart-legend-dot" style="background:${item.color}"></span>${esc(item.label)}</span>
+          <span class="dash-mix-right">
+            <span class="dash-mix-pct tabular">${pct}%</span>
+            <span class="tabular">${esc(vnd(val))}</span>
+          </span>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function renderCheckinStatPills({ tab, todayCheckins, checkinsByDay, checkinsByHour }) {
+  const sum14 = checkinsByDay.reduce((sum, row) => sum + Number(row.count || 0), 0);
+  const peakHour = checkinsByHour.reduce(
+    (best, row) => (Number(row.count || 0) > Number(best.count || 0) ? row : best),
+    checkinsByHour[0] || { label: '—', count: 0 },
+  );
+  return `<div class="dash-stat-pills">
+    <span class="dash-stat-pill">Hôm nay: <strong class="tabular">${todayCheckins} lượt</strong></span>
+    ${tab === 'hours'
+      ? `<span class="dash-stat-pill">Giờ cao điểm: <strong class="tabular">${esc(peakHour.label)} (${Number(peakHour.count || 0)} lượt)</strong></span>`
+      : `<span class="dash-stat-pill">14 ngày gần nhất: <strong class="tabular">${sum14} lượt</strong></span>`}
+  </div>`;
+}
+
+function renderCoachCapacityTable(coaches) {
+  if (!coaches.length) {
+    return renderEmptyState({
+      iconName: 'award',
+      title: 'Chưa có Huấn luyện viên đang hoạt động',
+      description: 'Tạo hồ sơ Coach để theo dõi suất học viên (tối đa 8) và doanh thu PT.',
+    });
+  }
+  return `<div class="table-wrap dash-table-wrap">
+    <table class="meta-table meta-data-table dash-table">
+      <thead>
+        <tr>
+          <th>Huấn luyện viên</th>
+          <th>Tải học viên</th>
+          <th class="text-end">Buổi PT</th>
+          <th class="text-end">Doanh thu PT</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${coaches.map((coach) => {
+          const specText = Array.isArray(coach.specialties) && coach.specialties.length
+            ? coach.specialties.join(' · ')
+            : 'Huấn luyện cá nhân';
+          return `<tr>
+            <td data-label="Huấn luyện viên">
+              <div class="person-cell">
+                <span class="meta-avatar meta-avatar-coach">${esc(initials(coach.fullName))}</span>
+                <div style="min-width:0">
+                  <span class="person-name">${esc(coach.fullName)}</span>
+                  <span class="person-sub">${esc(specText)}</span>
+                </div>
+              </div>
+            </td>
+            <td data-label="Tải học viên">${seatMeterHtml(coach.usedSlots, 8, coach.openHoldCount)}</td>
+            <td data-label="Buổi PT" class="text-end tabular">${Number(coach.completedSessions || 0)} buổi</td>
+            <td data-label="Doanh thu PT" class="text-end tabular" style="font-weight:700;color:var(--meta-text-strong)">${esc(vnd(coach.periodRevenue || 0))}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function renderTxKindBadge(kind) {
+  if (kind === 'COACH') return '<span class="meta-badge meta-badge-warning"><span class="badge-dot"></span>Thuê Coach</span>';
+  if (kind === 'REFUND') return statusBadge('SIMULATED_REFUND');
+  if (kind === 'VOID') return statusBadge('VOID_REVERSAL', 'Đảo giao dịch');
+  return '<span class="meta-badge meta-badge-coral"><span class="badge-dot"></span>Gói Gym</span>';
+}
+
+function renderRecentTransactionsTable(transactions) {
+  if (!transactions.length) {
+    return renderEmptyState({
+      iconName: 'receipt',
+      title: 'Chưa có giao dịch gần đây',
+      description: 'Các giao dịch gói Gym, thuê Coach và hoàn tiền sẽ tự động hiển thị tại đây.',
+    });
+  }
+  return `<div class="table-wrap dash-table-wrap">
+    <table class="meta-table meta-data-table dash-table">
+      <thead>
+        <tr>
+          <th>Hội viên &amp; Nội dung</th>
+          <th>Phân loại</th>
+          <th>Kênh / Thời gian</th>
+          <th class="text-end">Số tiền</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${transactions.map((tx) => {
+          const amt = Number(tx.amount || 0);
+          const isNeg = amt < 0;
+          const amountText = `${isNeg ? '' : '+'}${vnd(amt)}`;
+          return `<tr>
+            <td data-label="Hội viên & Nội dung">
+              <div style="min-width:0">
+                <span class="person-name">${esc(tx.memberName)}</span>
+                <span class="person-sub">${esc(tx.label)}${tx.transactionCode ? ` · ${esc(tx.transactionCode)}` : ''}</span>
+              </div>
+            </td>
+            <td data-label="Phân loại">${renderTxKindBadge(tx.kind)}</td>
+            <td data-label="Kênh / Thời gian">
+              <div style="min-width:0">
+                <span class="person-name" style="font-size:12.5px">${esc(methodLabel(tx.method))}</span>
+                <span class="person-sub tabular">${esc(formatDateTimeVN(tx.occurredAt))}</span>
+              </div>
+            </td>
+            <td data-label="Số tiền" class="text-end tabular ${isNeg ? 'dash-amount-neg' : 'dash-amount-pos'}">${esc(amountText)}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function renderExpiringAndQueuePanel({
+  expiringMemberships,
+  coachLockedWaiting,
+  disputedCount,
+}) {
+  const queueHtml = (coachLockedWaiting > 0 || disputedCount > 0) ? `<div class="dash-queue-alerts">
+    ${coachLockedWaiting > 0 ? `<a class="dash-queue-alert is-warn" href="#/admin/incidents">
+      <span>${icon('alert', 16)} <strong>${coachLockedWaiting} hội viên</strong> đang chờ xử lý Coach bị khóa</span>
+      <span class="kpi-link-hint">Xử lý →</span>
+    </a>` : ''}
+    ${disputedCount > 0 ? `<a class="dash-queue-alert is-danger" href="#/admin/relationships?tab=terminations&status=DISPUTED">
+      <span>${icon('shield', 16)} <strong>${disputedCount} yêu cầu</strong> tranh chấp kết thúc sớm</span>
+      <span class="kpi-link-hint">Phân xử →</span>
+    </a>` : ''}
+  </div>` : '';
+
+  if (!expiringMemberships.length) {
+    return `${queueHtml}${renderEmptyState({
+      iconName: 'check',
+      title: 'Không có gói Gym sắp hết hạn trong 7 ngày tới',
+      description: 'Tất cả hội viên đang hoạt động đều còn hạn sử dụng trên 7 ngày.',
+    })}`;
+  }
+
+  return `${queueHtml}<div class="dash-exp-list">
+    ${expiringMemberships.map((item) => {
+      const daysLeft = Number(item.daysLeft ?? 0);
+      const badgeCls = daysLeft <= 1 ? 'meta-badge-danger' : daysLeft <= 3 ? 'meta-badge-warning' : 'meta-badge-info';
+      const daysText = daysLeft <= 0 ? 'Hết hạn hôm nay' : `Còn ${daysLeft} ngày`;
+      return `<div class="dash-exp-item">
+        <div class="dash-exp-info">
+          <span class="person-name">${esc(item.memberName)}</span>
+          <span class="person-sub">${esc(item.planName)} · Hạn <span class="tabular">${esc(formatDateVN(item.endDate))}</span></span>
+        </div>
+        <div class="dash-exp-right">
+          <span class="meta-badge ${badgeCls} tabular"><span class="badge-dot"></span>${esc(daysText)}</span>
+          <a class="dash-card-link" href="#/admin/plans?tab=entitlements&amp;expiringDays=7">Gia hạn →</a>
+        </div>
+      </div>`;
+    }).join('')}
+  </div>`;
 }
 
 function buildDashboardPeriodFormHtml({
@@ -238,12 +534,28 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
     const voidReversalCount = Number(rev.voidReversalCount ?? 0);
     const simulatedRefundCount = Number(rev.simulatedRefundCount ?? 0);
     const netRevenue = Number(rev.netRevenue ?? (grossRevenue - totalRefunds));
+    const gymGrossRaw = Number(rev.gymGrossPayments ?? 0);
+    const coachGross = Number(rev.coachGrossPayments ?? 0);
+    const gymNetGross = rev.gymGrossPayments !== undefined
+      ? Math.max(0, gymGrossRaw - totalVoidReversals)
+      : Math.max(0, grossRevenue - coachGross);
+
     const revChart = data?.revenueChart || {};
     const chartByDay = Array.isArray(revChart.byDay)
       ? revChart.byDay
       : (Array.isArray(rev.byDay) ? rev.byDay : []);
     const chartFrom = revChart.from || shiftIsoDate(today, -180);
     const chartTo = revChart.to || today;
+
+    const analytics = data?.analytics || {};
+    const todayCheckins = Number(data?.todayCheckins ?? 0);
+    const paymentMethods = Array.isArray(analytics.paymentMethods) ? analytics.paymentMethods : [];
+    const topPackages = Array.isArray(analytics.topPackages) ? analytics.topPackages : [];
+    const checkinsByDay = Array.isArray(analytics.checkinsByDay) ? analytics.checkinsByDay : [];
+    const checkinsByHour = Array.isArray(analytics.checkinsByHour) ? analytics.checkinsByHour : [];
+    const coachCapacity = Array.isArray(analytics.coachCapacity) ? analytics.coachCapacity : [];
+    const recentTransactions = Array.isArray(analytics.recentTransactions) ? analytics.recentTransactions : [];
+    const expiringMemberships = Array.isArray(analytics.expiringMemberships) ? analytics.expiringMemberships : [];
 
     const kpis = [
       {
@@ -259,7 +571,7 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
       {
         label: 'Huấn luyện viên hoạt động',
         value: String(coachesActive),
-        meta: `${coachesDisabled} đang bị khóa`,
+        meta: `${coachesDisabled} đang bị khóa · ${activeCoachRels} quan hệ active`,
         iconName: 'award',
         variant: 'is-gold',
         href: '#/admin/coaches?status=ACTIVE',
@@ -289,6 +601,19 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
       <span class="chart-legend-item"><span class="chart-legend-dot" style="background:#FF5E36"></span>Tổng thu</span>
       ${chartHasRefunds ? '<span class="chart-legend-item"><span class="chart-legend-dot" style="background:#F15B64"></span>Tiền đã hoàn</span>' : ''}
     </div>` : '';
+
+    const hasCheckinData = checkinsByDay.some((r) => Number(r.count || 0) > 0)
+      || checkinsByHour.some((r) => Number(r.count || 0) > 0);
+
+    const mixBodyHtml = renderRevenueMixBody({
+      tab: mixTab,
+      grossRevenue,
+      gymNetGross,
+      coachGross,
+      totalRefunds,
+      paymentMethods,
+      topPackages,
+    });
 
     const contentHtml = `<div class="stack-20">
       ${buildDashboardPeriodFormHtml({
@@ -339,33 +664,108 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
         </a>`).join('')}
       </div>
 
-      <section class="meta-card" aria-label="Biểu đồ doanh thu">
-        <div class="card-header-row">
-          <div>
-            <h2 class="card-title-text">Doanh thu theo thời gian (6 tháng gần nhất: ${formatDateVN(chartFrom)} – ${formatDateVN(chartTo)})</h2>
-            <p class="card-sub">Tổng thu, tiền đã hoàn và doanh thu thực nhận trong vòng 6 tháng gần nhất (không phụ thuộc bộ lọc kỳ phía trên).</p>
+      <div class="dash-grid-t2">
+        <section class="meta-card dash-panel" aria-label="Biểu đồ doanh thu">
+          <div class="card-header-row">
+            <div>
+              <h2 class="card-title-text">Doanh thu theo thời gian (6 tháng gần nhất: ${formatDateVN(chartFrom)} – ${formatDateVN(chartTo)})</h2>
+              <p class="card-sub">Tổng thu, tiền đã hoàn và doanh thu thực nhận trong 6 tháng gần nhất.</p>
+            </div>
+            ${chartByDay.length > 0 ? `<div class="chart-controls">
+              <div class="chart-segmented" role="group" aria-label="Nhóm thời gian">
+                <button type="button" class="chart-seg-btn ${chartGranularity === 'month' ? 'active' : ''}" data-chart-gran="month">Tháng</button>
+                <button type="button" class="chart-seg-btn ${chartGranularity === 'week' ? 'active' : ''}" data-chart-gran="week">Tuần</button>
+                <button type="button" class="chart-seg-btn ${chartGranularity === 'day' ? 'active' : ''}" data-chart-gran="day">Ngày</button>
+              </div>
+              <div class="chart-segmented" role="group" aria-label="Kiểu biểu đồ">
+                <button type="button" class="chart-seg-btn chart-seg-icon ${chartType === 'bar' ? 'active' : ''}" data-chart-type="bar" aria-label="Biểu đồ cột" title="Biểu đồ cột">${icon('chartBar', 16)}</button>
+                <button type="button" class="chart-seg-btn chart-seg-icon ${chartType === 'line' ? 'active' : ''}" data-chart-type="line" aria-label="Biểu đồ đường" title="Biểu đồ đường">${icon('chartLine', 16)}</button>
+              </div>
+            </div>` : ''}
           </div>
-          ${chartByDay.length > 0 ? `<div class="chart-controls">
-            <div class="chart-segmented" role="group" aria-label="Nhóm thời gian">
-              <button type="button" class="chart-seg-btn ${chartGranularity === 'month' ? 'active' : ''}" data-chart-gran="month">Tháng</button>
-              <button type="button" class="chart-seg-btn ${chartGranularity === 'week' ? 'active' : ''}" data-chart-gran="week">Tuần</button>
-              <button type="button" class="chart-seg-btn ${chartGranularity === 'day' ? 'active' : ''}" data-chart-gran="day">Ngày</button>
+          ${chartLegendHtml}
+          ${chartByDay.length === 0
+            ? renderEmptyState({
+              iconName: 'receipt',
+              title: 'Chưa phát sinh doanh thu trong 6 tháng gần nhất',
+              description: 'Ghi nhận giao dịch gói Gym hoặc gói Coach tại quầy để hiển thị biểu đồ.',
+            })
+            : '<div class="chart-scroll" id="revenue-chart-scroll"><div class="chart-wrap" id="revenue-chart-wrap"><canvas id="revenue-chart"></canvas></div></div>'}
+        </section>
+
+        <section class="meta-card dash-panel" aria-label="Cơ cấu và kênh doanh thu">
+          <div class="dash-card-head">
+            <div>
+              <h2 class="card-title-text">Cơ cấu &amp; Kênh thu</h2>
+              <p class="card-sub">Phân bổ trong kỳ đang chọn.</p>
             </div>
-            <div class="chart-segmented" role="group" aria-label="Kiểu biểu đồ">
-              <button type="button" class="chart-seg-btn chart-seg-icon ${chartType === 'bar' ? 'active' : ''}" data-chart-type="bar" aria-label="Biểu đồ cột" title="Biểu đồ cột">${icon('chartBar', 16)}</button>
-              <button type="button" class="chart-seg-btn chart-seg-icon ${chartType === 'line' ? 'active' : ''}" data-chart-type="line" aria-label="Biểu đồ đường" title="Biểu đồ đường">${icon('chartLine', 16)}</button>
+            <div class="chart-segmented" role="group" aria-label="Chế độ cơ cấu doanh thu">
+              <button type="button" class="chart-seg-btn ${mixTab === 'source' ? 'active' : ''}" data-mix-tab="source">Nguồn</button>
+              <button type="button" class="chart-seg-btn ${mixTab === 'methods' ? 'active' : ''}" data-mix-tab="methods">Kênh TT</button>
+              <button type="button" class="chart-seg-btn ${mixTab === 'packages' ? 'active' : ''}" data-mix-tab="packages">Top gói</button>
             </div>
-          </div>` : ''}
-        </div>
-        ${chartLegendHtml}
-        ${chartByDay.length === 0
-          ? renderEmptyState({
-            iconName: 'receipt',
-            title: 'Chưa phát sinh doanh thu trong 6 tháng gần nhất',
-            description: 'Ghi nhận giao dịch gói Gym hoặc gói Coach tại quầy để hiển thị biểu đồ.',
-          })
-          : '<div class="chart-scroll" id="revenue-chart-scroll"><div class="chart-wrap" id="revenue-chart-wrap"><canvas id="revenue-chart"></canvas></div></div>'}
-      </section>
+          </div>
+          <div id="dash-mix-content">${mixBodyHtml}</div>
+        </section>
+      </div>
+
+      <div class="dash-grid-t3">
+        <section class="meta-card dash-panel" aria-label="Lưu lượng check-in phòng tập">
+          <div class="dash-card-head">
+            <div>
+              <h2 class="card-title-text">Lưu lượng Check-in &amp; Giờ cao điểm</h2>
+              <p class="card-sub">Theo dõi tần suất hội viên quét QR vào phòng tập.</p>
+            </div>
+            <div class="chart-segmented" role="group" aria-label="Chế độ check-in">
+              <button type="button" class="chart-seg-btn ${checkinTab === 'days' ? 'active' : ''}" data-checkin-tab="days">14 ngày</button>
+              <button type="button" class="chart-seg-btn ${checkinTab === 'hours' ? 'active' : ''}" data-checkin-tab="hours">Khung giờ</button>
+            </div>
+          </div>
+          <div id="dash-checkin-pills">${renderCheckinStatPills({ tab: checkinTab, todayCheckins, checkinsByDay, checkinsByHour })}</div>
+          ${hasCheckinData
+            ? '<div class="dash-checkin-chart-wrap"><canvas id="checkins-chart" aria-label="Biểu đồ lưu lượng check-in"></canvas></div>'
+            : renderEmptyState({
+              iconName: 'clock',
+              title: 'Chưa có lượt check-in nào trong kỳ',
+              description: 'Hội viên quét mã QR tại quầy lễ tân sẽ xuất hiện trên biểu đồ.',
+            })}
+        </section>
+
+        <section class="meta-card dash-panel" aria-label="Công suất Huấn luyện viên">
+          <div class="dash-card-head">
+            <div>
+              <h2 class="card-title-text">Công suất Huấn luyện viên</h2>
+              <p class="card-sub">Giới hạn cứng 8 học viên/Coach · Buổi PT &amp; doanh thu trong kỳ.</p>
+            </div>
+            <a class="dash-card-link" href="#/admin/coaches?status=ACTIVE">Xem tất cả →</a>
+          </div>
+          ${renderCoachCapacityTable(coachCapacity)}
+        </section>
+      </div>
+
+      <div class="dash-grid-t4">
+        <section class="meta-card dash-panel" aria-label="Giao dịch gần nhất">
+          <div class="dash-card-head">
+            <div>
+              <h2 class="card-title-text">Giao dịch gần nhất</h2>
+              <p class="card-sub">Gói Gym tại quầy/cổng thanh toán, thuê Coach PT và hoàn tiền.</p>
+            </div>
+            <a class="dash-card-link" href="${paymentsLink}">Tất cả giao dịch →</a>
+          </div>
+          ${renderRecentTransactionsTable(recentTransactions)}
+        </section>
+
+        <section class="meta-card dash-panel" aria-label="Gói sắp hết hạn và hàng đợi">
+          <div class="dash-card-head">
+            <div>
+              <h2 class="card-title-text">Sắp hết hạn (7 ngày) &amp; Hàng đợi</h2>
+              <p class="card-sub">Ưu tiên nhắc gia hạn hội viên và xử lý ngoại lệ Coach.</p>
+            </div>
+            <a class="dash-card-link" href="#/admin/plans?tab=entitlements&amp;expiringDays=7">Gia hạn →</a>
+          </div>
+          ${renderExpiringAndQueuePanel({ expiringMemberships, coachLockedWaiting, disputedCount })}
+        </section>
+      </div>
     </div>`;
 
     shell({
@@ -463,10 +863,31 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
       };
     }
 
-    const drawChart = () => {
+    const getChartTheme = () => {
+      const isLight = globalThis.document?.documentElement?.getAttribute?.('data-bs-theme') === 'light';
+      return {
+        isLight,
+        surfaceColor: isLight ? '#FFFFFF' : '#181B22',
+        tickColor: isLight ? '#4D5968' : '#8E95A5',
+        gridColor: isLight ? 'rgba(17, 21, 26, 0.08)' : 'rgba(255, 255, 255, 0.08)',
+        tooltipBg: isLight ? '#11151A' : '#1F232C',
+      };
+    };
+
+    const bindCanvasLeave = (canvas, slotKey) => {
+      canvas.onmouseleave = () => {
+        const chart = activeCharts.get(slotKey);
+        if (!chart) return;
+        chart.setActiveElements?.([]);
+        chart.tooltip?.setActiveElements?.([], { x: 0, y: 0 });
+        chart.update?.('none');
+      };
+    };
+
+    const drawRevenueChart = () => {
       const canvas = root.querySelector('#revenue-chart');
       if (!canvas || chartByDay.length === 0 || !ChartCtor) return;
-      destroyDashboardChart();
+      destroyChartSlot('revenue');
 
       const series = groupRevenueSeries(chartByDay, chartGranularity);
       const pxPerPoint = chartGranularity === 'month' ? 96 : chartGranularity === 'week' ? 84 : 56;
@@ -476,16 +897,13 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
         const minTrackWidth = Math.max(series.length * pxPerPoint, 0);
         chartWrap.style.width = minTrackWidth > 0 ? `${minTrackWidth}px` : '100%';
       }
-      const isLight = globalThis.document?.documentElement?.getAttribute?.('data-bs-theme') === 'light';
-      const surfaceColor = isLight ? '#FFFFFF' : '#181B22';
-      const tickColor = isLight ? '#4D5968' : '#8E95A5';
-      const gridColor = isLight ? 'rgba(17, 21, 26, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+      const { surfaceColor, tickColor, gridColor, tooltipBg } = getChartTheme();
       const isLine = chartType === 'line';
       const hasRefunds = series.some((row) => row.refund > 0);
       const netData = series.map((row) => row.net);
 
       try {
-        activeChart = new ChartCtor(canvas, {
+        const chart = new ChartCtor(canvas, {
           type: chartType,
           data: {
             labels: series.map((row) => row.label),
@@ -544,12 +962,10 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
             interaction: { mode: 'index', intersect: false },
             hover: { mode: 'index', intersect: false, animationDuration: 0 },
             plugins: {
-              legend: {
-                display: false,
-              },
+              legend: { display: false },
               tooltip: {
                 animation: false,
-                backgroundColor: isLight ? '#11151A' : '#1F232C',
+                backgroundColor: tooltipBg,
                 titleFont: { family: 'Be Vietnam Pro', size: 12, weight: '700' },
                 bodyFont: { family: 'Be Vietnam Pro', size: 12 },
                 padding: 10,
@@ -582,13 +998,8 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
             },
           },
         });
-
-        canvas.onmouseleave = () => {
-          if (!activeChart) return;
-          activeChart.setActiveElements?.([]);
-          activeChart.tooltip?.setActiveElements?.([], { x: 0, y: 0 });
-          activeChart.update?.('none');
-        };
+        activeCharts.set('revenue', chart);
+        bindCanvasLeave(canvas, 'revenue');
 
         if (chartScroll && typeof chartScroll.scrollWidth === 'number') {
           chartScroll.scrollLeft = chartScroll.scrollWidth;
@@ -598,7 +1009,137 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
       }
     };
 
-    drawChart();
+    const drawMixChart = () => {
+      destroyChartSlot('mix');
+      if (mixTab !== 'source' || !ChartCtor) return;
+      const canvas = root.querySelector('#revenue-mix-chart');
+      if (!canvas) return;
+      const { surfaceColor, tooltipBg } = getChartTheme();
+      const slices = [
+        { label: 'Gói tập Gym', value: gymNetGross, color: '#FF5E36' },
+        { label: 'Thuê Coach (PT)', value: coachGross, color: '#F5B041' },
+        ...(totalRefunds > 0 ? [{ label: 'Hoàn mô phỏng', value: totalRefunds, color: '#F15B64' }] : []),
+      ].filter((s) => s.value >= 0);
+
+      try {
+        const chart = new ChartCtor(canvas, {
+          type: 'doughnut',
+          data: {
+            labels: slices.map((s) => s.label),
+            datasets: [{
+              data: slices.map((s) => s.value),
+              backgroundColor: slices.map((s) => s.color),
+              borderColor: surfaceColor,
+              borderWidth: 2,
+              hoverOffset: 4,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '70%',
+            animation: { duration: 180 },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                animation: false,
+                backgroundColor: tooltipBg,
+                titleFont: { family: 'Be Vietnam Pro', size: 12, weight: '700' },
+                bodyFont: { family: 'Be Vietnam Pro', size: 12 },
+                padding: 10,
+                cornerRadius: 10,
+                callbacks: {
+                  label: (ctx) => `${ctx.label}: ${vnd(ctx.parsed)}`,
+                },
+              },
+            },
+          },
+        });
+        activeCharts.set('mix', chart);
+        bindCanvasLeave(canvas, 'mix');
+      } catch {
+        // Ignore headless canvas context errors in unit test harnesses
+      }
+    };
+
+    const drawCheckinsChart = () => {
+      destroyChartSlot('checkins');
+      if (!hasCheckinData || !ChartCtor) return;
+      const canvas = root.querySelector('#checkins-chart');
+      if (!canvas) return;
+      const { tickColor, gridColor, tooltipBg } = getChartTheme();
+      const rows = checkinTab === 'hours' ? checkinsByHour : checkinsByDay;
+      const labels = checkinTab === 'hours'
+        ? rows.map((r) => r.label)
+        : rows.map((r) => formatShortDay(r.day));
+      const counts = rows.map((r) => Number(r.count || 0));
+      const peakVal = Math.max(...counts, 0);
+
+      try {
+        const chart = new ChartCtor(canvas, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Lượt check-in',
+              data: counts,
+              backgroundColor: counts.map((v) => (v > 0 && v === peakVal ? '#FF5E36' : 'rgba(112, 174, 232, 0.72)')),
+              borderRadius: 6,
+              maxBarThickness: 28,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: { duration: 180 },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                animation: false,
+                backgroundColor: tooltipBg,
+                titleFont: { family: 'Be Vietnam Pro', size: 12, weight: '700' },
+                bodyFont: { family: 'Be Vietnam Pro', size: 12 },
+                padding: 10,
+                cornerRadius: 10,
+                callbacks: {
+                  label: (ctx) => `${ctx.parsed.y} lượt check-in`,
+                },
+              },
+            },
+            scales: {
+              x: {
+                ticks: {
+                  color: tickColor,
+                  font: { family: 'Be Vietnam Pro', size: 11 },
+                  maxRotation: 0,
+                  autoSkip: false,
+                },
+                grid: { display: false },
+                border: { display: false },
+              },
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  precision: 0,
+                  color: tickColor,
+                  font: { family: 'Be Vietnam Pro', size: 11.5 },
+                },
+                grid: { color: gridColor, tickLength: 0 },
+                border: { display: false },
+              },
+            },
+          },
+        });
+        activeCharts.set('checkins', chart);
+        bindCanvasLeave(canvas, 'checkins');
+      } catch {
+        // Ignore headless canvas context errors in unit test harnesses
+      }
+    };
+
+    drawRevenueChart();
+    drawMixChart();
+    drawCheckinsChart();
 
     root.querySelectorAll('[data-chart-gran]').forEach((btn) => {
       btn.onclick = () => {
@@ -606,7 +1147,7 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
         root.querySelectorAll('[data-chart-gran]').forEach((b) => {
           b.classList.toggle('active', b === btn);
         });
-        drawChart();
+        drawRevenueChart();
       };
     });
 
@@ -616,7 +1157,48 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
         root.querySelectorAll('[data-chart-type]').forEach((b) => {
           b.classList.toggle('active', b === btn);
         });
-        drawChart();
+        drawRevenueChart();
+      };
+    });
+
+    root.querySelectorAll('[data-mix-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        mixTab = btn.dataset.mixTab || 'source';
+        root.querySelectorAll('[data-mix-tab]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        const container = root.querySelector('#dash-mix-content');
+        if (container) {
+          container.innerHTML = renderRevenueMixBody({
+            tab: mixTab,
+            grossRevenue,
+            gymNetGross,
+            coachGross,
+            totalRefunds,
+            paymentMethods,
+            topPackages,
+          });
+          drawMixChart();
+        }
+      };
+    });
+
+    root.querySelectorAll('[data-checkin-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        checkinTab = btn.dataset.checkinTab || 'days';
+        root.querySelectorAll('[data-checkin-tab]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        const pillsEl = root.querySelector('#dash-checkin-pills');
+        if (pillsEl) {
+          pillsEl.innerHTML = renderCheckinStatPills({
+            tab: checkinTab,
+            todayCheckins,
+            checkinsByDay,
+            checkinsByHour,
+          });
+        }
+        drawCheckinsChart();
       };
     });
   } catch (error) {
