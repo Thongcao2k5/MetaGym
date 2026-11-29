@@ -8,13 +8,13 @@ import { toast } from '../components/toast.js';
 import { updateQuery } from '../state/router.js';
 
 const ALL_SCOPES = [
-  { id: 'images:read', label: 'images:read (Xem & tải ảnh)' },
-  { id: 'images:write', label: 'images:write (Upload, sửa & transform)' },
-  { id: 'images:delete', label: 'images:delete (Xóa ảnh & biến thể)' },
-  { id: 'folders:read', label: 'folders:read (Xem thư mục)' },
-  { id: 'folders:write', label: 'folders:write (Tạo/sửa/xóa thư mục)' },
-  { id: 'albums:read', label: 'albums:read (Xem album)' },
-  { id: 'albums:write', label: 'albums:write (Quản lý album)' },
+  { id: 'images:read', label: 'Xem & tải ảnh (images:read)' },
+  { id: 'images:write', label: 'Tải lên, sửa & chuyển đổi ảnh (images:write)' },
+  { id: 'images:delete', label: 'Xóa ảnh & bản thu nhỏ (images:delete)' },
+  { id: 'folders:read', label: 'Xem thư mục (folders:read)' },
+  { id: 'folders:write', label: 'Tạo/sửa/xóa thư mục (folders:write)' },
+  { id: 'albums:read', label: 'Xem bộ sưu tập (albums:read)' },
+  { id: 'albums:write', label: 'Quản lý bộ sưu tập (albums:write)' },
 ];
 
 function resolveFullUrl(path) {
@@ -38,13 +38,13 @@ async function copyText(text, label) {
 export async function renderMediaSharingPage({ root, params, shell }) {
   const tab = params?.get('tab') === 'api-keys' ? 'api-keys' : 'shares';
 
-  const tabsHtml = `<div class="media-subnav" role="tablist" aria-label="Chia sẻ và API Keys">
+  const tabsHtml = `<div class="media-subnav" role="tablist" aria-label="Chia sẻ và Khóa API">
     <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'shares'}" data-share-tab="shares">${icon('share', 15)} Liên kết chia sẻ</button>
-    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'api-keys'}" data-share-tab="api-keys">${icon('key', 15)} API Keys & Public API</button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'api-keys'}" data-share-tab="api-keys">${icon('key', 15)} Khóa API &amp; Tích hợp</button>
   </div>`;
 
-  const topbarActionsHtml = `<a class="btn btn-graphite btn-sm" href="/api-docs" target="_blank" rel="noopener">${icon('externalLink', 15)} Swagger API Docs</a>
-    ${tab === 'api-keys' ? `<button type="button" class="btn btn-primary btn-sm" id="btn-create-apikey">${icon('plus', 15)} Tạo API Key</button>` : ''}`;
+  const topbarActionsHtml = `<a class="btn btn-graphite btn-sm" href="/api-docs" target="_blank" rel="noopener">${icon('externalLink', 15)} Tài liệu API</a>
+    ${tab === 'api-keys' ? `<button type="button" class="btn btn-primary btn-sm" id="btn-create-apikey">${icon('plus', 15)} Tạo khóa API</button>` : ''}`;
 
   shell({
     section: 'media-sharing',
@@ -101,7 +101,7 @@ export async function renderMediaSharingPage({ root, params, shell }) {
             <td>${statusHtml}</td>
             <td>
               <div class="d-flex gap-1">
-                <button type="button" class="btn btn-graphite btn-icon btn-sm share-copy-btn" data-url="${esc(fullUrl)}" title="Copy link">${icon('copy', 15)}</button>
+                <button type="button" class="btn btn-graphite btn-icon btn-sm share-copy-btn" data-url="${esc(fullUrl)}" title="Sao chép liên kết">${icon('copy', 15)}</button>
                 ${!isRevoked ? `<button type="button" class="btn btn-graphite btn-icon btn-sm share-revoke-btn" data-id="${esc(s.id)}" data-label="${esc(s.targetLabel)}" title="Thu hồi">${icon('trash', 15)}</button>` : ''}
               </div>
             </td>
@@ -158,11 +158,11 @@ export async function renderMediaSharingPage({ root, params, shell }) {
             })
           : `<div class="meta-card p-0 overflow-hidden"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
               <thead><tr>
-                <th>Tên Key</th>
-                <th>Prefix</th>
-                <th>Phạm vi (Scopes)</th>
-                <th>Rate Limit</th>
-                <th>Requests</th>
+                <th>Tên khóa</th>
+                <th>Tiền tố</th>
+                <th>Phạm vi quyền</th>
+                <th>Giới hạn/phút</th>
+                <th>Lượt gọi</th>
                 <th>Dùng lần cuối</th>
                 <th>Trạng thái</th>
                 <th>Thao tác</th>
@@ -205,26 +205,26 @@ export async function renderMediaSharingPage({ root, params, shell }) {
               const uRes = await api(`/api-keys/${id}/usage`);
               const u = uRes.data;
               openDrawer({
-                title: `Usage — ${u.name}`,
+                title: `Lượt sử dụng — ${u.name}`,
                 bodyHtml: `<div class="meta-card p-3 mb-3">
                   <dl class="detail-kv tabular mb-0">
-                    <div><dt>Prefix</dt><dd><code>${esc(u.keyPrefix)}…</code></dd></div>
-                    <div><dt>Tổng Request</dt><dd>${Number(u.requestCount || 0)}</dd></div>
+                    <div><dt>Tiền tố</dt><dd><code>${esc(u.keyPrefix)}…</code></dd></div>
+                    <div><dt>Tổng lượt gọi</dt><dd>${Number(u.requestCount || 0)}</dd></div>
                     <div><dt>Thành công (2xx/3xx)</dt><dd>${Number(u.summary?.ok_count || 0)}</dd></div>
-                    <div><dt>Lỗi Client / Server</dt><dd>${Number(u.summary?.client_err_count || 0)} / ${Number(u.summary?.server_err_count || 0)}</dd></div>
+                    <div><dt>Lỗi máy khách / máy chủ</dt><dd>${Number(u.summary?.client_err_count || 0)} / ${Number(u.summary?.server_err_count || 0)}</dd></div>
                     <div><dt>Thời gian TB</dt><dd>${Math.round(Number(u.summary?.avg_ms || 0))} ms</dd></div>
                   </dl>
                 </div>
-                <h5 class="card-title mb-2">30 Request gần nhất</h5>
+                <h5 class="card-title mb-2">30 yêu cầu gần nhất</h5>
                 ${!u.recentLogs?.length
-                  ? '<p class="text-secondary">Chưa có log API nào.</p>'
+                  ? '<p class="text-secondary">Chưa có nhật ký gọi API nào.</p>'
                   : `<div class="table-responsive"><table class="table table-sm tabular">
-                    <thead><tr><th>Method</th><th>Endpoint</th><th>Status</th><th>ms</th></tr></thead>
+                    <thead><tr><th>Phương thức</th><th>Đường dẫn</th><th>Mã trạng thái</th><th>ms</th></tr></thead>
                     <tbody>${u.recentLogs.map((l) => `<tr><td><code>${esc(l.method)}</code></td><td><code>${esc(l.endpoint)}</code></td><td>${l.status_code}</td><td>${l.response_time_ms ?? 0}</td></tr>`).join('')}</tbody>
                   </table></div>`}`,
               });
             } catch (err) {
-              openDrawer({ title: 'Thống kê API Key', bodyHtml: renderErrorState({ title: 'Lỗi tải usage', message: err.message }) });
+              openDrawer({ title: 'Thống kê khóa API', bodyHtml: renderErrorState({ title: 'Không tải được lượt sử dụng', message: err.message }) });
             }
           });
         });
@@ -254,19 +254,19 @@ export async function renderMediaSharingPage({ root, params, shell }) {
 
     root.querySelector('#btn-create-apikey')?.addEventListener('click', () => {
       openModal({
-        title: 'Tạo API Key mới',
+        title: 'Tạo khóa API mới',
         maxWidth: '520px',
         bodyHtml: `<form id="create-apikey-form" class="meta-form-stack">
           <div class="mb-3">
-            <label class="form-label" for="ak-name">Tên API Key</label>
-            <input type="text" id="ak-name" class="form-control" required maxlength="120" placeholder="Ví dụ: Mobile App Production" />
+            <label class="form-label" for="ak-name">Tên khóa API</label>
+            <input type="text" id="ak-name" class="form-control" required maxlength="120" placeholder="Ví dụ: Ứng dụng di động chính thức" />
           </div>
           <div class="mb-3">
-            <label class="form-label" for="ak-rate">Giới hạn (requests / phút)</label>
+            <label class="form-label" for="ak-rate">Giới hạn (lượt gọi / phút)</label>
             <input type="number" id="ak-rate" class="form-control tabular" min="1" max="10000" value="60" required />
           </div>
           <div class="mb-2">
-            <span class="form-label d-block">Phạm vi quyền (Scopes)</span>
+            <span class="form-label d-block">Phạm vi quyền truy cập</span>
             <div class="d-flex flex-column gap-1">
               ${ALL_SCOPES.map((sc) => `<label class="form-check">
                 <input type="checkbox" class="form-check-input ak-scope-cb" value="${esc(sc.id)}" ${sc.id === 'images:read' || sc.id === 'images:write' ? 'checked' : ''} />
@@ -276,7 +276,7 @@ export async function renderMediaSharingPage({ root, params, shell }) {
           </div>
         </form>`,
         footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Hủy</button>
-          <button type="submit" form="create-apikey-form" class="btn btn-primary">${icon('key', 15)} Tạo API Key</button>`,
+          <button type="submit" form="create-apikey-form" class="btn btn-primary">${icon('key', 15)} Tạo khóa API</button>`,
         onMount: (modal) => {
           modal.dialog.querySelector('#create-apikey-form')?.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -284,7 +284,7 @@ export async function renderMediaSharingPage({ root, params, shell }) {
               .filter((cb) => cb.checked)
               .map((cb) => cb.value);
             if (!scopes.length) {
-              toast('Vui lòng chọn ít nhất 1 quyền (scope).', 'warning');
+              toast('Vui lòng chọn ít nhất 1 quyền truy cập.', 'warning');
               return;
             }
             try {
@@ -293,7 +293,7 @@ export async function renderMediaSharingPage({ root, params, shell }) {
                 rateLimitPerMinute: Number(modal.dialog.querySelector('#ak-rate')?.value || 60),
                 scopes,
               });
-              toast('Đã tạo API Key mới.', 'success');
+              toast('Đã tạo khóa API mới.', 'success');
               modal.close();
               await renderKeyList(res.data);
             } catch (err) {

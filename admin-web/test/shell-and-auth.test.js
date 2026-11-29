@@ -256,7 +256,9 @@ test('T8 Audit Logs page loads GET /admin/audit-logs and displays technical UUID
 
   const tableHtml = env.root.querySelector('table')?.innerHTML || '';
   assert.equal(tableHtml.includes('Meta Gym Admin'), true);
-  assert.equal(tableHtml.includes('PAYMENT_VOID_REVERSED'), true);
+  assert.equal(tableHtml.includes('Đảo giao dịch tại quầy'), true);
+  assert.equal(tableHtml.includes('Thanh toán'), true);
+  assert.equal(tableHtml.includes('data-action="PAYMENT_VOID_REVERSED"'), true);
   assert.equal(tableHtml.includes('pay-uuid-8888'), false, 'List table must not show raw target UUID');
 
   env.root.querySelector('.view-audit').click();

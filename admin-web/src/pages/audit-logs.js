@@ -19,10 +19,15 @@ const ACTION_BADGE_MAP = {
   USER_DISABLED: 'meta-badge-danger',
   USER_ENABLED: 'meta-badge-success',
   COACH_CREATED: 'meta-badge-info',
+  USER_UPDATED: 'meta-badge-info',
   COACH_PASSWORD_RESET: 'meta-badge-warning',
+  STAFF_CREATED: 'meta-badge-info',
+  STAFF_UPDATED: 'meta-badge-info',
+  STAFF_TEMP_PASSWORD_ISSUED: 'meta-badge-warning',
   COACH_TRANSFERRED: 'meta-badge-info',
   SIMULATED_REFUND_CREATED: 'meta-badge-danger',
   PAYMENT_VOID_REVERSED: 'meta-badge-danger',
+  PAYMENT_DECIDED: 'meta-badge-warning',
   FRONT_DESK_PAYMENT_CONFIRMED: 'meta-badge-success',
   TERMINATION_DISPUTE_DECIDED: 'meta-badge-coral',
   MEMBERSHIP_PLAN_CREATED: 'meta-badge-info',
@@ -37,32 +42,105 @@ const ACTION_BADGE_MAP = {
   EXERCISES_UPDATED: 'meta-badge-info',
   GYM_PROFILE_UPDATED: 'meta-badge-info',
   GYM_CHECKIN_CODE_ROTATED: 'meta-badge-warning',
+  VOUCHER_CREATED: 'meta-badge-info',
+  VOUCHER_UPDATED: 'meta-badge-info',
+  VOUCHER_DELETED: 'meta-badge-danger',
+  SYSTEM_INFO_UPDATED: 'meta-badge-info',
+  NOTIFICATION_BROADCAST_SENT: 'meta-badge-info',
+  API_KEY_CREATED: 'meta-badge-info',
+  API_KEY_REVOKED: 'meta-badge-danger',
+  IMAGE_DELETED_PERMANENT: 'meta-badge-danger',
+  ORPHAN_FILES_CLEANED: 'meta-badge-warning',
+  SUPABASE_STORAGE_SYNCED: 'meta-badge-info',
+  METADATA_RESTORED: 'meta-badge-warning',
+  SYSTEM_SETTINGS_UPDATED: 'meta-badge-info',
+  USER_QUOTA_UPDATED: 'meta-badge-info',
 };
 
-const KNOWN_ACTIONS = [
-  'USER_DISABLED',
-  'USER_ENABLED',
-  'COACH_CREATED',
-  'USER_UPDATED',
-  'COACH_PASSWORD_RESET',
-  'MEMBERSHIP_PLAN_CREATED',
-  'MEMBERSHIP_PLAN_UPDATED',
-  'COACH_PACKAGE_CREATED',
-  'COACH_PACKAGE_UPDATED',
-  'FRONT_DESK_PAYMENT_CONFIRMED',
-  'PAYMENT_VOID_REVERSED',
-  'COACH_TRANSFERRED',
-  'SIMULATED_REFUND_CREATED',
-  'TERMINATION_DISPUTE_DECIDED',
-  'NUTRITION_FOOD_CREATED',
-  'NUTRITION_FOOD_UPDATED',
-  'EQUIPMENT_CREATED',
-  'EQUIPMENT_UPDATED',
-  'EXERCISES_CREATED',
-  'EXERCISES_UPDATED',
-  'GYM_PROFILE_UPDATED',
-  'GYM_CHECKIN_CODE_ROTATED',
-];
+const ACTION_LABELS = {
+  USER_DISABLED: 'Khóa tài khoản',
+  USER_ENABLED: 'Mở khóa tài khoản',
+  COACH_CREATED: 'Tạo huấn luyện viên',
+  USER_UPDATED: 'Cập nhật tài khoản',
+  COACH_PASSWORD_RESET: 'Cấp mật khẩu tạm huấn luyện viên',
+  STAFF_CREATED: 'Thêm nhân sự',
+  STAFF_UPDATED: 'Cập nhật nhân sự',
+  STAFF_TEMP_PASSWORD_ISSUED: 'Cấp mật khẩu tạm nhân sự',
+  MEMBERSHIP_PLAN_CREATED: 'Tạo gói tập Gym',
+  MEMBERSHIP_PLAN_UPDATED: 'Cập nhật gói tập Gym',
+  COACH_PACKAGE_CREATED: 'Tạo gói huấn luyện viên',
+  COACH_PACKAGE_UPDATED: 'Cập nhật gói huấn luyện viên',
+  FRONT_DESK_PAYMENT_CONFIRMED: 'Thu tiền tại quầy',
+  PAYMENT_DECIDED: 'Cập nhật trạng thái giao dịch',
+  PAYMENT_VOID_REVERSED: 'Đảo giao dịch tại quầy',
+  COACH_TRANSFERRED: 'Chuyển đổi huấn luyện viên',
+  SIMULATED_REFUND_CREATED: 'Hoàn tiền mô phỏng',
+  TERMINATION_DISPUTE_DECIDED: 'Phân xử tranh chấp kết thúc sớm',
+  NUTRITION_FOOD_CREATED: 'Thêm thực phẩm dinh dưỡng',
+  NUTRITION_FOOD_UPDATED: 'Cập nhật thực phẩm dinh dưỡng',
+  EQUIPMENT_CREATED: 'Thêm thiết bị phòng tập',
+  EQUIPMENT_UPDATED: 'Cập nhật thiết bị phòng tập',
+  EXERCISES_CREATED: 'Thêm bài tập',
+  EXERCISES_UPDATED: 'Cập nhật bài tập',
+  GYM_PROFILE_UPDATED: 'Cập nhật hồ sơ phòng gym',
+  GYM_CHECKIN_CODE_ROTATED: 'Đổi mã QR điểm danh',
+  VOUCHER_CREATED: 'Tạo mã giảm giá',
+  VOUCHER_UPDATED: 'Cập nhật mã giảm giá',
+  VOUCHER_DELETED: 'Xóa mã giảm giá',
+  SYSTEM_INFO_UPDATED: 'Cập nhật thông tin hệ thống',
+  NOTIFICATION_BROADCAST_SENT: 'Gửi thông báo hàng loạt',
+  API_KEY_CREATED: 'Tạo khóa API',
+  API_KEY_REVOKED: 'Thu hồi khóa API',
+  IMAGE_DELETED_PERMANENT: 'Xóa vĩnh viễn hình ảnh',
+  ORPHAN_FILES_CLEANED: 'Dọn tệp dư thừa lưu trữ',
+  SUPABASE_STORAGE_SYNCED: 'Đồng bộ kho lưu trữ Supabase',
+  METADATA_RESTORED: 'Khôi phục dữ liệu thư viện ảnh',
+  SYSTEM_SETTINGS_UPDATED: 'Cập nhật cấu hình lưu trữ ảnh',
+  USER_QUOTA_UPDATED: 'Cập nhật hạn mức lưu trữ',
+};
+
+const ENTITY_TYPE_LABELS = {
+  USER: 'Tài khoản',
+  PAYMENT: 'Thanh toán',
+  MEMBERSHIP_PLAN: 'Gói tập Gym',
+  COACH_PACKAGE: 'Gói huấn luyện viên',
+  COACH_RELATIONSHIP: 'Quan hệ hội viên & huấn luyện viên',
+  COACH_LOCK_INCIDENT: 'Sự cố khóa huấn luyện viên',
+  NUTRITION_FOOD: 'Thực phẩm dinh dưỡng',
+  EQUIPMENT: 'Thiết bị phòng tập',
+  EXERCISES: 'Bài tập',
+  GYM_PROFILE: 'Hồ sơ phòng gym',
+  GYM_CHECKIN_CODE: 'Mã QR điểm danh',
+  VOUCHER: 'Mã giảm giá',
+  SYSTEM_SETTINGS: 'Thông tin hệ thống',
+  SETTINGS: 'Cấu hình hệ thống',
+  STORAGE: 'Kho lưu trữ',
+  API_KEY: 'Khóa API',
+  IMAGE: 'Hình ảnh',
+  NOTIFICATION_BROADCAST: 'Thông báo hàng loạt',
+};
+
+const SUMMARY_TRANSLATIONS = {
+  'Front desk payment confirmed': 'Xác nhận thanh toán gói Gym tại quầy',
+  'Payment marked failed or cancelled': 'Đánh dấu giao dịch thất bại hoặc đã hủy',
+};
+
+const KNOWN_ACTIONS = Object.keys(ACTION_LABELS);
+
+function getActionLabel(actionCode) {
+  return ACTION_LABELS[actionCode] || actionCode || '—';
+}
+
+function getEntityTypeLabel(entityType) {
+  return ENTITY_TYPE_LABELS[entityType] || entityType || '';
+}
+
+function getLocalizedSummary(row) {
+  const raw = String(row?.summary || '').trim();
+  if (raw && SUMMARY_TRANSLATIONS[raw]) return SUMMARY_TRANSLATIONS[raw];
+  if (raw) return raw;
+  return getEntityTypeLabel(row?.entityType) || '—';
+}
 
 export async function renderAuditLogsPage({ root, params, shell }) {
   const search = params?.get('search') || '';
@@ -77,7 +155,7 @@ export async function renderAuditLogsPage({ root, params, shell }) {
     <input type="search" id="audit-search" class="form-control filter-grow" placeholder="Tìm theo mô tả, hành động hoặc đối tượng…" value="${esc(search)}" aria-label="Tìm nhật ký" />
     <select id="audit-action" class="form-select filter-fixed" aria-label="Lọc loại hành động">
       <option value="">Tất cả hành động</option>
-      ${KNOWN_ACTIONS.map((code) => `<option value="${code}" ${action === code ? 'selected' : ''}>${code}</option>`).join('')}
+      ${KNOWN_ACTIONS.map((code) => `<option value="${code}" ${action === code ? 'selected' : ''}>${esc(getActionLabel(code))}</option>`).join('')}
     </select>
     <input type="date" id="audit-from" class="form-control tabular" style="max-width:160px" value="${esc(from)}" aria-label="Từ ngày" />
     <input type="date" id="audit-to" class="form-control tabular" style="max-width:160px" value="${esc(to)}" aria-label="Đến ngày" />
@@ -114,15 +192,15 @@ export async function renderAuditLogsPage({ root, params, shell }) {
           },
           {
             label: 'Người thao tác',
-            render: (row) => `<span class="person-name">${esc(row.adminName || 'Admin')}</span>`,
+            render: (row) => `<span class="person-name">${esc(row.adminName || 'Quản trị viên')}</span>`,
           },
           {
             label: 'Hành động',
-            render: (row) => `<span class="meta-badge ${ACTION_BADGE_MAP[row.action] || 'meta-badge-neutral'}">${esc(row.action)}</span>`,
+            render: (row) => `<span class="meta-badge ${ACTION_BADGE_MAP[row.action] || 'meta-badge-neutral'}" data-action="${esc(row.action)}">${esc(getActionLabel(row.action))}</span>`,
           },
           {
             label: 'Đối tượng & Tóm tắt',
-            render: (row) => `<span class="person-name">${esc(row.summary || row.entityType || '—')}</span><span class="person-sub">${esc(row.entityType || '')}</span>`,
+            render: (row) => `<span class="person-name">${esc(getLocalizedSummary(row))}</span><span class="person-sub">${esc(getEntityTypeLabel(row.entityType))}</span>`,
           },
           {
             label: 'Chi tiết',
@@ -130,7 +208,7 @@ export async function renderAuditLogsPage({ root, params, shell }) {
             render: (row) => `<div class="cell-actions">
               ${renderActionButton({
                 iconName: 'eye',
-                label: 'Chi tiết JSON',
+                label: 'Xem chi tiết nhật ký',
                 className: 'view-audit',
                 permission: 'audit_logs:read',
                 attrs: `data-id="${esc(row.id)}"`,
@@ -232,14 +310,14 @@ export async function renderAuditLogsPage({ root, params, shell }) {
           filename: 'metagym-audit-logs.csv',
           columns: [
             { label: 'Thời gian (VN)', value: (r) => formatDateTimeVN(r.createdAt, { withSeconds: true }) },
-            { label: 'Người thao tác', value: (r) => r.adminName || 'Admin' },
-            { label: 'Hành động', value: (r) => r.action || '' },
-            { label: 'Loại thực thể', value: (r) => r.entityType || '' },
-            { label: 'Tóm tắt', value: (r) => r.summary || '' },
+            { label: 'Người thao tác', value: (r) => r.adminName || 'Quản trị viên' },
+            { label: 'Hành động', value: (r) => getActionLabel(r.action) },
+            { label: 'Loại đối tượng', value: (r) => getEntityTypeLabel(r.entityType) },
+            { label: 'Tóm tắt', value: (r) => getLocalizedSummary(r) },
           ],
           rows: targetRows,
         });
-        if (ok) toast(`Đã xuất ${targetRows.length} bản ghi nhật ký ra file Excel (.csv).`);
+        if (ok) toast(`Đã xuất ${targetRows.length} bản ghi nhật ký ra tệp bảng tính (.csv).`);
       };
     }
 
@@ -248,18 +326,18 @@ export async function renderAuditLogsPage({ root, params, shell }) {
         const entry = rows.find((r) => r.id === btn.dataset.id);
         if (!entry) return;
         openDrawer({
-          title: entry.action,
-          subtitle: `Audit UUID: ${entry.id}`,
+          title: getActionLabel(entry.action),
+          subtitle: `Mã nhật ký: ${entry.id}`,
           bodyHtml: `<div class="impact-box">
             <div class="impact-row"><span class="impact-key">Thời gian (VN)</span><span class="impact-val tabular">${formatDateTimeVN(entry.createdAt, { withSeconds: true })}</span></div>
-            <div class="impact-row"><span class="impact-key">Người thao tác</span><span class="impact-val">${esc(entry.adminName || 'Admin')}</span></div>
-            <div class="impact-row"><span class="impact-key">Loại thực thể</span><span class="impact-val">${esc(entry.entityType || '—')}</span></div>
-            <div class="impact-row"><span class="impact-key">Target UUID</span><span class="impact-val tabular" style="font-size:12px">${esc(entry.entityId || '—')}</span></div>
-            <div class="impact-row"><span class="impact-key">Tóm tắt</span><span class="impact-val">${esc(entry.summary || '—')}</span></div>
+            <div class="impact-row"><span class="impact-key">Người thao tác</span><span class="impact-val">${esc(entry.adminName || 'Quản trị viên')}</span></div>
+            <div class="impact-row"><span class="impact-key">Loại đối tượng</span><span class="impact-val">${esc(getEntityTypeLabel(entry.entityType) || '—')}</span></div>
+            <div class="impact-row"><span class="impact-key">Mã đối tượng</span><span class="impact-val tabular" style="font-size:12px">${esc(entry.entityId || '—')}</span></div>
+            <div class="impact-row"><span class="impact-key">Tóm tắt</span><span class="impact-val">${esc(getLocalizedSummary(entry))}</span></div>
           </div>
-          <span class="meta-badge meta-badge-success">${icon('shield', 14)} Metadata đã lọc dữ liệu nhạy cảm</span>
+          <span class="meta-badge meta-badge-success">${icon('shield', 14)} Dữ liệu đính kèm đã lọc thông tin nhạy cảm</span>
           <div class="field">
-            <span class="field-label">Metadata (Safe JSON)</span>
+            <span class="field-label">Dữ liệu kỹ thuật chi tiết</span>
             <pre class="code-block">${esc(JSON.stringify(entry.metadata ?? {}, null, 2))}</pre>
           </div>`,
         });

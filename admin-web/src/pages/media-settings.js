@@ -10,8 +10,8 @@ const ALL_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'gif', 'svg'];
 export async function renderMediaSettingsPage({ root, shell }) {
   shell({
     section: 'media-settings',
-    contentHtml: `<div id="settings-container" class="media-settings-grid" aria-busy="true" aria-label="Đang tải cấu hình Image Server">
-      ${['Thương hiệu &amp; Giao diện', 'Giới hạn Upload &amp; Định dạng', 'Xử lý ảnh Sharp', 'SMTP, Rate Limit &amp; Bảo trì'].map((title) => `
+    contentHtml: `<div id="settings-container" class="media-settings-grid" aria-busy="true" aria-label="Đang tải cấu hình hệ thống lưu trữ ảnh">
+      ${['Thương hiệu &amp; Giao diện', 'Giới hạn tải lên &amp; Định dạng', 'Tự động xử lý ảnh', 'Máy chủ thư (SMTP), Giới hạn &amp; Bảo trì'].map((title) => `
         <section class="meta-card media-settings-card stack-12">
           <h3 class="card-title-text">${title}</h3>
           <div class="skel" style="height:40px;width:100%"></div>
@@ -42,35 +42,35 @@ export async function renderMediaSettingsPage({ root, shell }) {
           <h3 class="card-title-text">Thương hiệu &amp; Giao diện</h3>
           <div class="field">
             <label class="field-label" for="set-site-name">Tên hệ thống</label>
-            <input type="text" id="set-site-name" class="form-control" value="${esc(branding.siteName || 'Meta Gym Image Server')}" required />
+            <input type="text" id="set-site-name" class="form-control" value="${esc(branding.siteName || 'Meta Gym — Lưu trữ ảnh')}" required />
           </div>
           <div class="field">
-            <label class="field-label" for="set-logo-url">Logo URL</label>
+            <label class="field-label" for="set-logo-url">Liên kết Logo</label>
             <input type="text" id="set-logo-url" class="form-control" value="${esc(branding.logoUrl || '')}" placeholder="https://..." />
           </div>
           <div class="field">
-            <label class="field-label" for="set-favicon-url">Favicon URL</label>
+            <label class="field-label" for="set-favicon-url">Liên kết Favicon</label>
             <input type="text" id="set-favicon-url" class="form-control" value="${esc(branding.faviconUrl || '')}" placeholder="https://..." />
           </div>
         </section>
 
         <section class="meta-card media-settings-card stack-16">
-          <h3 class="card-title-text">Giới hạn Upload &amp; Định dạng</h3>
+          <h3 class="card-title-text">Giới hạn tải lên &amp; Định dạng</h3>
           <div class="media-settings-row-2">
             <div class="field">
               <label class="field-label" for="set-max-mb">Tối đa mỗi ảnh (MB)</label>
               <input type="number" id="set-max-mb" class="form-control tabular" min="1" max="100" value="${Number(limits.maxFileSizeMb || 10)}" required />
             </div>
             <div class="field">
-              <label class="field-label" for="set-max-files">Số file tối đa / lần</label>
+              <label class="field-label" for="set-max-files">Số tệp tối đa / lần</label>
               <input type="number" id="set-max-files" class="form-control tabular" min="1" max="50" value="${Number(limits.maxFilesPerUpload || 20)}" required />
             </div>
           </div>
           <div class="field">
             <label class="field-label" for="set-def-vis">Quyền truy cập mặc định</label>
             <select id="set-def-vis" class="form-select">
-              <option value="private" ${limits.defaultVisibility === 'private' ? 'selected' : ''}>Private</option>
-              <option value="public" ${limits.defaultVisibility === 'public' ? 'selected' : ''}>Public</option>
+              <option value="private" ${limits.defaultVisibility === 'private' ? 'selected' : ''}>Riêng tư</option>
+              <option value="public" ${limits.defaultVisibility === 'public' ? 'selected' : ''}>Công khai</option>
             </select>
           </div>
           <div class="field">
@@ -83,15 +83,15 @@ export async function renderMediaSettingsPage({ root, shell }) {
             </div>
           </div>
           <div>
-            ${renderToggle({ id: 'set-url-import', label: 'Cho phép nhập ảnh từ URL bên ngoài', checked: limits.allowUrlImport !== false })}
+            ${renderToggle({ id: 'set-url-import', label: 'Cho phép nhập ảnh từ liên kết ngoài', checked: limits.allowUrlImport !== false })}
           </div>
         </section>
 
         <section class="meta-card media-settings-card stack-16">
-          <h3 class="card-title-text">Xử lý ảnh Sharp</h3>
+          <h3 class="card-title-text">Tự động xử lý ảnh</h3>
           <div class="media-settings-row-2">
             <div class="field">
-              <label class="field-label" for="set-thumb-size">Kích thước Thumbnail (px)</label>
+              <label class="field-label" for="set-thumb-size">Kích thước ảnh thu nhỏ (px)</label>
               <input type="number" id="set-thumb-size" class="form-control tabular" min="100" max="1200" value="${Number(proc.thumbnailSize || 400)}" required />
             </div>
             <div class="field">
@@ -100,41 +100,41 @@ export async function renderMediaSettingsPage({ root, shell }) {
             </div>
           </div>
           <div class="media-settings-toggles">
-            ${renderToggle({ id: 'set-auto-webp', label: 'Tự động sinh biến thể WebP khi upload', checked: Boolean(proc.autoWebp) })}
-            ${renderToggle({ id: 'set-auto-avif', label: 'Tự động sinh biến thể AVIF khi upload', checked: Boolean(proc.autoAvif) })}
-            ${renderToggle({ id: 'set-strip-exif', label: 'Tự động gỡ thông tin GPS/EXIF nhạy cảm', checked: Boolean(proc.stripGpsExif) })}
+            ${renderToggle({ id: 'set-auto-webp', label: 'Tự động tạo bản WebP khi tải lên', checked: Boolean(proc.autoWebp) })}
+            ${renderToggle({ id: 'set-auto-avif', label: 'Tự động tạo bản AVIF khi tải lên', checked: Boolean(proc.autoAvif) })}
+            ${renderToggle({ id: 'set-strip-exif', label: 'Tự động xóa dữ liệu vị trí/EXIF nhạy cảm', checked: Boolean(proc.stripGpsExif) })}
           </div>
         </section>
 
         <section class="meta-card media-settings-card stack-16">
-          <h3 class="card-title-text">SMTP, Rate Limit &amp; Bảo trì</h3>
+          <h3 class="card-title-text">Máy chủ thư (SMTP), Giới hạn &amp; Bảo trì</h3>
           <div class="media-settings-row-2">
             <div class="field">
-              <label class="field-label" for="set-rate-api">Rate limit Public API (/phút)</label>
+              <label class="field-label" for="set-rate-api">Giới hạn truy cập API (/phút)</label>
               <input type="number" id="set-rate-api" class="form-control tabular" min="1" max="10000" value="${Number(rate.publicApiPerMinute || 60)}" required />
             </div>
             <div class="field">
-              <label class="field-label" for="set-rate-upload">Rate limit Upload (/phút)</label>
+              <label class="field-label" for="set-rate-upload">Giới hạn tải lên (/phút)</label>
               <input type="number" id="set-rate-upload" class="form-control tabular" min="1" max="1000" value="${Number(rate.uploadPerMinute || 30)}" required />
             </div>
           </div>
           <div class="media-settings-row-smtp">
             <div class="field">
-              <label class="field-label" for="set-smtp-host">SMTP Host</label>
+              <label class="field-label" for="set-smtp-host">Máy chủ SMTP</label>
               <input type="text" id="set-smtp-host" class="form-control" value="${esc(smtp.host || '')}" placeholder="smtp.gmail.com" />
             </div>
             <div class="field">
-              <label class="field-label" for="set-smtp-port">Port</label>
+              <label class="field-label" for="set-smtp-port">Cổng</label>
               <input type="number" id="set-smtp-port" class="form-control tabular" min="1" max="65535" value="${Number(smtp.port || 587)}" />
             </div>
           </div>
           <div class="field">
-            <label class="field-label" for="set-smtp-email">Email gửi thông báo</label>
+            <label class="field-label" for="set-smtp-email">Thư điện tử gửi thông báo</label>
             <input type="text" id="set-smtp-email" class="form-control" value="${esc(smtp.fromEmail || '')}" placeholder="noreply@metagym.vn" />
           </div>
           <div class="media-settings-toggles">
-            ${renderToggle({ id: 'set-smtp-enabled', label: 'Bật gửi thông báo qua SMTP', checked: Boolean(smtp.enabled) })}
-            ${renderToggle({ id: 'set-maint-enabled', label: 'Chế độ bảo trì (Maintenance Mode)', checked: Boolean(maint.enabled) })}
+            ${renderToggle({ id: 'set-smtp-enabled', label: 'Bật gửi thông báo qua máy chủ thư', checked: Boolean(smtp.enabled) })}
+            ${renderToggle({ id: 'set-maint-enabled', label: 'Chế độ bảo trì hệ thống', checked: Boolean(maint.enabled) })}
           </div>
           <div class="field">
             <label class="field-label" for="set-maint-msg">Thông báo bảo trì</label>
@@ -195,7 +195,7 @@ export async function renderMediaSettingsPage({ root, shell }) {
               message: container.querySelector('#set-maint-msg')?.value?.trim() || '',
             },
           });
-          toast('Đã lưu cấu hình Image Server.', 'success');
+          toast('Đã lưu cấu hình hệ thống lưu trữ ảnh.', 'success');
         } catch (err) {
           toast(err.message || 'Không thể lưu cấu hình.', 'danger');
         } finally {

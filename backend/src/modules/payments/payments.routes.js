@@ -1165,7 +1165,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         `INSERT INTO admin_audit_logs
          (id, admin_id, action, entity_type, entity_id, summary, metadata)
          VALUES ($1, $2, 'FRONT_DESK_PAYMENT_CONFIRMED', 'PAYMENT', $3,
-                 'Front desk payment confirmed', $4)`,
+                 'Xác nhận thanh toán gói Gym tại quầy', $4)`,
         [randomUUID(), request.authUser.id, id,
           JSON.stringify({ memberId: parsed.data.memberId, planId: p.id })],
       );
@@ -1217,7 +1217,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         `INSERT INTO admin_audit_logs
          (id, admin_id, action, entity_type, entity_id, summary, metadata)
          VALUES ($1, $2, 'PAYMENT_DECIDED', 'PAYMENT', $3,
-                 'Payment marked failed or cancelled', $4)`,
+                 'Đánh dấu giao dịch thất bại hoặc đã hủy', $4)`,
         [randomUUID(), request.authUser.id, payment.id,
           JSON.stringify({ status: parsed.data.status, reason: parsed.data.reason })],
       );

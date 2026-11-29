@@ -53,19 +53,19 @@ export const NAV_GROUPS = [
   {
     label: 'Kho Media',
     items: [
-      { id: 'media-library', href: '#/admin/media-library', label: 'Thư viện ảnh', icon: 'image', permission: 'media:read', desc: 'Đồng bộ Supabase Storage, upload/cắt ảnh theo từng thư mục.' },
-      { id: 'media-sharing', href: '#/admin/media-sharing', label: 'Chia sẻ & API Key', icon: 'share', permission: 'media:manage', desc: 'Tạo link chia sẻ ảnh bảo mật và cấp API Key tích hợp.' },
-      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Thống kê lưu trữ', icon: 'hardDrive', permission: 'media:manage', desc: 'Theo dõi băng thông, dung lượng bucket và dọn file dư.' },
-      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Media', icon: 'settings', permission: 'system:manage', desc: 'Thiết lập tối ưu WebP, giới hạn dung lượng Image Server và rate limit.' },
+      { id: 'media-library', href: '#/admin/media-library', label: 'Thư viện ảnh', icon: 'image', permission: 'media:read', desc: 'Đồng bộ kho lưu trữ Supabase, tải lên và cắt ảnh theo thư mục.' },
+      { id: 'media-sharing', href: '#/admin/media-sharing', label: 'Chia sẻ & Khóa API', icon: 'share', permission: 'media:manage', desc: 'Tạo liên kết chia sẻ ảnh bảo mật và cấp khóa API tích hợp.' },
+      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Thống kê lưu trữ', icon: 'hardDrive', permission: 'media:manage', desc: 'Theo dõi băng thông, dung lượng lưu trữ và dọn tệp dư thừa.' },
+      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Media', icon: 'settings', permission: 'system:manage', desc: 'Thiết lập tối ưu ảnh WebP, giới hạn tải lên và giới hạn tần suất.' },
     ],
   },
   {
     label: 'Hệ thống',
     items: [
       { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR điểm danh.' },
-      { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, icon 3D, thanh toán & thiết bị.' },
-      { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký Audit', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị (Audit Log) bảo vệ quyền riêng tư.' },
-      { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu token màu sắc, nút bấm, thẻ và thư viện thiết kế.' },
+      { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, biểu tượng, thanh toán và thiết bị.' },
+      { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký hệ thống', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị, tự động lọc dữ liệu riêng tư.' },
+      { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu bảng màu, nút bấm, thẻ và thư viện giao diện.' },
     ],
   },
 ];
@@ -76,8 +76,8 @@ export const PAGE_META = {
     subtitle: '',
   },
   'coach-incidents': {
-    title: 'Sự cố Coach (COACH_LOCKED)',
-    subtitle: 'Theo dõi hội viên đóng băng gói Coach: chờ mở khóa (D1), chuyển Coach (D2) hoặc hoàn mô phỏng (D3).',
+    title: 'Sự cố khóa Coach',
+    subtitle: 'Theo dõi hội viên bị đóng băng gói Coach: chờ mở khóa (D1), chuyển Coach (D2) hoặc hoàn tiền mô phỏng (D3).',
   },
   'simulated-refunds': {
     title: 'Lịch sử hoàn tiền mô phỏng',
@@ -104,12 +104,12 @@ export const PAGE_META = {
     subtitle: 'Quản lý đầy đủ 5 vị trí nhân viên (Quản trị viên, Quản lý, Lễ tân/Thu ngân, Coach, Kỹ thuật viên) và phân quyền menu.',
   },
   relationships: {
-    title: 'Quan hệ Member–Coach',
-    subtitle: 'Theo dõi trạng thái ACTIVE / PAUSED / ENDED, phân biệt lý do tạm ngưng và chuyển Coach trực tiếp.',
+    title: 'Quan hệ Hội viên – Coach',
+    subtitle: 'Theo dõi trạng thái đang hoạt động, tạm ngưng, đã kết thúc và chuyển Coach trực tiếp.',
   },
   terminations: {
     title: 'Kết thúc sớm & Tranh chấp (D5)',
-    subtitle: 'Hàng chờ yêu cầu kết thúc sớm và tranh chấp quá 72 giờ cần Admin phân xử.',
+    subtitle: 'Hàng chờ yêu cầu kết thúc sớm và tranh chấp quá 72 giờ cần quản trị viên phân xử.',
   },
   'coach-transfers': {
     title: 'Lịch sử chuyển Coach',
@@ -117,11 +117,11 @@ export const PAGE_META = {
   },
   plans: {
     title: 'Danh mục gói Gym',
-    subtitle: 'Chỉnh sửa giá/số ngày trực tiếp cho giao dịch mới; gói đã mua giữ nguyên snapshot.',
+    subtitle: 'Chỉnh sửa giá và thời hạn trực tiếp cho giao dịch mới; gói đã mua giữ nguyên thông tin tại thời điểm mua.',
   },
   vouchers: {
     title: 'Quản lý Voucher khuyến mãi',
-    subtitle: 'Phát hành mã giảm giá (tiền cố định VND hoặc %), thời gian áp dụng, điều kiện đơn hàng và ảnh WebP.',
+    subtitle: 'Phát hành mã giảm giá (số tiền VND hoặc %), thời gian áp dụng, điều kiện đơn hàng và ảnh minh họa.',
   },
   'plan-entitlements': {
     title: 'Hội viên gói Gym',
@@ -129,15 +129,15 @@ export const PAGE_META = {
   },
   'coach-packages': {
     title: 'Danh mục gói Coach',
-    subtitle: 'Danh mục Full CRUD không giới hạn 3 mã; giá và số buổi áp dụng cho giao dịch mới.',
+    subtitle: 'Quản lý đầy đủ danh mục gói Coach; giá và số buổi áp dụng cho giao dịch mới.',
   },
   'coach-entitlements': {
     title: 'Hội viên gói Coach',
-    subtitle: 'Khách hàng đang sử dụng gói Coach ACTIVE / QUEUED / ENDED và các gói đang đóng băng (COACH_LOCKED).',
+    subtitle: 'Khách hàng đang dùng gói Coach hoạt động, chờ kích hoạt, đã kết thúc hoặc tạm đóng băng.',
   },
   payments: {
     title: 'Giao dịch tại quầy & Lịch sử',
-    subtitle: 'Thu tiền gói Gym tại quầy có Idempotency-Key và điều chỉnh VOID_REVERSAL (D6).',
+    subtitle: 'Thu tiền gói Gym tại quầy chống trùng giao dịch và hỗ trợ đảo giao dịch (D6).',
   },
   'nutrition-foods': {
     title: 'Danh mục Thực phẩm & kcal',
@@ -152,44 +152,44 @@ export const PAGE_META = {
     subtitle: 'Quản lý thiết bị phòng tập, ảnh công khai và hướng dẫn sử dụng an toàn.',
   },
   exercises: {
-    title: 'Thư viện bài tập (exercises)',
+    title: 'Thư viện bài tập',
     subtitle: 'Quản lý danh mục bài tập, độ khó, nhóm cơ mục tiêu và liên kết thiết bị.',
   },
   'audit-logs': {
-    title: 'Nhật ký Hệ thống (Audit Log)',
-    subtitle: 'Truy vết thao tác quản trị với metadata đã qua bộ lọc an toàn quyền riêng tư.',
+    title: 'Nhật ký hệ thống',
+    subtitle: 'Truy vết thao tác quản trị với dữ liệu đã qua bộ lọc bảo vệ quyền riêng tư.',
   },
   'system-info': {
     title: 'Quản lý Thông tin Hệ thống',
-    subtitle: 'Chính sách bảo mật, Điều khoản sử dụng, Bộ icon màn hình chính, Phương thức thanh toán và Thiết bị.',
+    subtitle: 'Chính sách bảo mật, Điều khoản sử dụng, Bộ biểu tượng màn hình chính, Phương thức thanh toán và Thiết bị.',
   },
   profile: {
     title: 'Hồ sơ Quản trị viên',
-    subtitle: 'Thông tin tài khoản Admin hiện hành và đổi mật khẩu (tự động thu hồi phiên cũ).',
+    subtitle: 'Thông tin tài khoản quản trị hiện hành và đổi mật khẩu (tự động thu hồi phiên cũ).',
   },
   notification: {
     title: 'Thông báo vận hành',
-    subtitle: 'Theo dõi sự cố Coach và tranh chấp 72h cần Admin xử lý.',
+    subtitle: 'Theo dõi sự cố Coach và tranh chấp 72h cần quản trị viên xử lý.',
   },
   'design-system': {
     title: 'Thư viện Thiết kế',
-    subtitle: 'Tổng hợp các component dùng chung trên Desktop và Mobile để dev xem và tái sử dụng.',
+    subtitle: 'Tổng hợp các thành phần giao diện dùng chung trên máy tính và di động.',
   },
   'media-library': {
-    title: 'Image Library & Albums',
-    subtitle: 'Upload đa tệp, Paste Clipboard, Import URL, quản lý Folder/Album/Tag và chỉnh sửa biến thể ảnh.',
+    title: 'Thư viện ảnh & Bộ sưu tập',
+    subtitle: 'Tải lên nhiều tệp, dán từ khay nhớ tạm, nhập từ liên kết, quản lý thư mục/bộ sưu tập/nhãn và chỉnh sửa ảnh.',
   },
   'media-sharing': {
-    title: 'Chia sẻ & Quản lý API Key',
-    subtitle: 'Tạo liên kết chia sẻ có mật khẩu/hết hạn và cấp phát API Key tích hợp ngoài (/api/v1/*).',
+    title: 'Chia sẻ & Khóa tích hợp',
+    subtitle: 'Tạo liên kết chia sẻ có mật khẩu/hết hạn và cấp phát khóa API tích hợp ngoài.',
   },
   'media-analytics': {
-    title: 'Analytics & Quản lý Lưu trữ',
-    subtitle: 'Thống kê lượt xem thật vs bot, băng thông, quota từng tài khoản, dọn file mồ côi & backup metadata.',
+    title: 'Thống kê & Quản lý lưu trữ',
+    subtitle: 'Thống kê lượt xem thật và tự động, băng thông, hạn mức từng tài khoản, dọn tệp dư và sao lưu dữ liệu.',
   },
   'media-settings': {
-    title: 'Cấu hình Hệ thống Image Server',
-    subtitle: 'Thiết lập thương hiệu, giới hạn upload, tối ưu Sharp (WebP/AVIF), SMTP, rate limit và bảo trì.',
+    title: 'Cấu hình hệ thống lưu trữ ảnh',
+    subtitle: 'Thiết lập thương hiệu, giới hạn tải lên, tối ưu ảnh (WebP/AVIF), máy chủ thư (SMTP), giới hạn tần suất và bảo trì.',
   },
 };
 

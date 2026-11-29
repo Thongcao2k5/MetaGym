@@ -32,14 +32,14 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
   destroyAnalyticsCharts();
   const tab = params?.get('tab') === 'storage' ? 'storage' : 'analytics';
 
-  const tabsHtml = `<div class="media-subnav" role="tablist" aria-label="Analytics và Lưu trữ">
-    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'analytics'}" data-an-tab="analytics">${icon('chartLine', 15)} Thống kê & Analytics</button>
-    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'storage'}" data-an-tab="storage">${icon('hardDrive', 15)} Quản lý Lưu trữ & Quota</button>
+  const tabsHtml = `<div class="media-subnav" role="tablist" aria-label="Thống kê và Lưu trữ">
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'analytics'}" data-an-tab="analytics">${icon('chartLine', 15)} Thống kê truy cập</button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'storage'}" data-an-tab="storage">${icon('hardDrive', 15)} Lưu trữ &amp; Hạn mức</button>
   </div>`;
 
   const buildAnalyticsSkeleton = () => (tab === 'storage'
     ? `<section class="media-kpi-strip mb-3" aria-busy="true">
-        ${['Storage Provider', 'Tổng dung lượng (Gốc + Biến thể)', 'Ảnh gốc / Biến thể', 'Thao tác bảo trì'].map((label) => `
+        ${['Nhà cung cấp lưu trữ', 'Tổng dung lượng (Gốc + Biến thể)', 'Ảnh gốc / Biến thể', 'Thao tác bảo trì'].map((label) => `
           <article class="kpi-card">
             <div class="kpi-label">${label}</div>
             <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
@@ -51,14 +51,14 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
       </section>
       ${renderTableSkeleton(4)}`
     : `<section class="media-kpi-strip mb-3" aria-busy="true">
-        ${['Lượt xem thực tế', 'Lượt truy cập Bot', 'Băng thông phục vụ', 'API Requests'].map((label) => `
+        ${['Lượt xem thực tế', 'Lượt truy cập tự động', 'Băng thông phục vụ', 'Lượt gọi API'].map((label) => `
           <article class="kpi-card">
             <div class="kpi-label">${label}</div>
             <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
           </article>`).join('')}
       </section>
       <section class="media-charts-grid mb-3" aria-busy="true">
-        ${['Upload 14 ngày gần nhất', 'Lượt xem Thực tế vs Bot', 'Phân bổ HTTP Status Code API'].map((title) => `
+        ${['Tải lên 14 ngày gần nhất', 'Lượt xem thật và tự động', 'Phân bổ mã phản hồi API'].map((title) => `
           <div class="meta-card p-3">
             <h3 class="card-title mb-2">${title}</h3>
             <div class="chart-box"><div class="skel" style="height:100%;width:100%;border-radius:var(--meta-radius-sm)"></div></div>
@@ -90,7 +90,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
             <div class="kpi-value tabular" style="color:var(--meta-success)">${Number(an.realViews || 0)}</div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-label">Lượt truy cập Bot</div>
+            <div class="kpi-label">Lượt truy cập tự động</div>
             <div class="kpi-value tabular" style="color:var(--meta-warning)">${Number(an.botViews || 0)}</div>
           </article>
           <article class="kpi-card">
@@ -98,31 +98,31 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
             <div class="kpi-value tabular">${formatBytes(an.totalBandwidthBytes || 0)}</div>
           </article>
           <article class="kpi-card">
-            <div class="kpi-label">API Requests (${Number(apiReq.avgResponseMs || 0)} ms TB)</div>
+            <div class="kpi-label">Lượt gọi API (${Number(apiReq.avgResponseMs || 0)} ms TB)</div>
             <div class="kpi-value tabular">${Number(apiReq.totalRequests || 0)}</div>
           </article>
         </section>
 
         <section class="media-charts-grid mb-3">
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Upload 14 ngày gần nhất</h3>
+            <h3 class="card-title mb-2">Tải lên 14 ngày gần nhất</h3>
             <div class="chart-box"><canvas id="chart-uploads-daily"></canvas></div>
           </div>
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Lượt xem Thực tế vs Bot</h3>
+            <h3 class="card-title mb-2">Lượt xem thật và tự động</h3>
             <div class="chart-box"><canvas id="chart-views-bot"></canvas></div>
           </div>
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Phân bổ HTTP Status Code API</h3>
+            <h3 class="card-title mb-2">Phân bổ mã phản hồi API</h3>
             <div class="chart-box"><canvas id="chart-api-status"></canvas></div>
           </div>
         </section>
 
         <section class="media-collections-grid">
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Top ảnh được xem nhiều</h3>
+            <h3 class="card-title mb-2">Ảnh được xem nhiều nhất</h3>
             ${!an.topViewed?.length
-              ? renderEmptyState({ title: 'Chưa có lượt xem nào', message: 'Lượt xem công khai hoặc qua link chia sẻ sẽ thống kê tại đây.' })
+              ? renderEmptyState({ title: 'Chưa có lượt xem nào', message: 'Lượt xem công khai hoặc qua liên kết chia sẻ sẽ thống kê tại đây.' })
               : `<div class="table-responsive"><table class="table table-sm align-middle mb-0 tabular">
                   <thead><tr><th>Tên ảnh</th><th>Kích thước</th><th>Lượt xem</th><th>Lượt tải</th></tr></thead>
                   <tbody>${an.topViewed.map((r) => `<tr>
@@ -135,7 +135,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           </div>
 
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Top ảnh được tải nhiều</h3>
+            <h3 class="card-title mb-2">Ảnh được tải nhiều nhất</h3>
             ${!an.topDownloaded?.length
               ? renderEmptyState({ title: 'Chưa có lượt tải nào', message: 'Số lượt tải xuống tệp gốc sẽ hiển thị tại đây.' })
               : `<div class="table-responsive"><table class="table table-sm align-middle mb-0 tabular">
@@ -163,7 +163,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
             data: {
               labels: uploadDays.map((d) => d.day.slice(5)),
               datasets: [{
-                label: 'Số ảnh upload',
+                label: 'Số ảnh tải lên',
                 data: uploadDays.map((d) => d.uploads),
                 backgroundColor: '#FF5E36',
                 borderRadius: 6,
@@ -189,7 +189,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
               labels: viewDays.map((d) => d.day.slice(5)),
               datasets: [
                 { label: 'Người dùng thật', data: viewDays.map((d) => d.realViews), borderColor: '#2ECC71', backgroundColor: 'rgba(46,204,113,0.18)', tension: 0.3 },
-                { label: 'Bot / Crawler', data: viewDays.map((d) => d.botViews), borderColor: '#F39C12', backgroundColor: 'rgba(243,156,18,0.18)', tension: 0.3 },
+                { label: 'Tự động / Bot', data: viewDays.map((d) => d.botViews), borderColor: '#F39C12', backgroundColor: 'rgba(243,156,18,0.18)', tension: 0.3 },
               ],
             },
             options: {
@@ -208,7 +208,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           activeCharts.push(new ChartCtor(statusCanvas, {
             type: 'doughnut',
             data: {
-              labels: ['2xx OK', '3xx Redirect', '4xx Client Err', '5xx Server Err'],
+              labels: ['2xx Thành công', '3xx Chuyển hướng', '4xx Lỗi máy khách', '5xx Lỗi máy chủ'],
               datasets: [{
                 data: [
                   Number(apiReq.status2xx || 0),
@@ -225,7 +225,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
         }
       }
     } catch (err) {
-      bodyEl.innerHTML = renderErrorState({ title: 'Không tải được dữ liệu Analytics', message: err.message });
+      bodyEl.innerHTML = renderErrorState({ title: 'Không tải được dữ liệu thống kê', message: err.message });
     }
   }
 
@@ -242,8 +242,8 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
       bodyEl.innerHTML = `
         <section class="media-kpi-strip mb-3">
           <article class="kpi-card">
-            <div class="kpi-label">Storage Provider</div>
-            <div class="kpi-value" style="font-size:20px">${esc((health.provider || 'local').toUpperCase())} ${statusBadge(health.status === 'healthy' ? 'ACTIVE' : 'FAILED', health.status || 'unknown')}</div>
+            <div class="kpi-label">Nhà cung cấp lưu trữ</div>
+            <div class="kpi-value" style="font-size:20px">${esc((health.provider || 'local').toUpperCase())} ${statusBadge(health.status === 'healthy' ? 'ACTIVE' : 'FAILED', health.status === 'healthy' ? 'Ổn định' : 'Lỗi kết nối')}</div>
           </article>
           <article class="kpi-card">
             <div class="kpi-label">Tổng dung lượng (Gốc + Biến thể)</div>
@@ -256,9 +256,9 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           <article class="kpi-card">
             <div class="kpi-label">Thao tác bảo trì</div>
             <div class="d-flex flex-wrap gap-2 mt-2">
-              <button type="button" class="btn btn-graphite btn-sm" id="btn-scan-orphans">${icon('search', 14)} Quét file mồ côi</button>
-              <button type="button" class="btn btn-graphite btn-sm" id="btn-backup-meta">${icon('download', 14)} Backup JSON</button>
-              <button type="button" class="btn btn-graphite btn-sm" id="btn-restore-meta">${icon('upload', 14)} Restore</button>
+              <button type="button" class="btn btn-graphite btn-sm" id="btn-scan-orphans">${icon('search', 14)} Quét tệp dư thừa</button>
+              <button type="button" class="btn btn-graphite btn-sm" id="btn-backup-meta">${icon('download', 14)} Sao lưu JSON</button>
+              <button type="button" class="btn btn-graphite btn-sm" id="btn-restore-meta">${icon('upload', 14)} Khôi phục</button>
             </div>
           </article>
         </section>
@@ -269,9 +269,9 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           <div class="meta-card p-3">
             <h3 class="card-title mb-2">Phân bổ theo định dạng</h3>
             ${!sum.byFormat?.length
-              ? renderEmptyState({ title: 'Chưa có tệp ảnh nào', message: 'Thống kê dung lượng theo định dạng sẽ xuất hiện sau khi upload.' })
+              ? renderEmptyState({ title: 'Chưa có tệp ảnh nào', message: 'Thống kê dung lượng theo định dạng sẽ xuất hiện sau khi tải ảnh lên.' })
               : `<div class="table-responsive"><table class="table table-sm align-middle mb-0 tabular">
-                  <thead><tr><th>Định dạng</th><th>MIME</th><th>Số lượng</th><th>Dung lượng</th></tr></thead>
+                  <thead><tr><th>Định dạng</th><th>Loại tệp (MIME)</th><th>Số lượng</th><th>Dung lượng</th></tr></thead>
                   <tbody>${sum.byFormat.map((f) => `<tr>
                     <td><strong>${esc(f.extension.toUpperCase())}</strong></td>
                     <td><code>${esc(f.mimeType)}</code></td>
@@ -282,7 +282,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           </div>
 
           <div class="meta-card p-3">
-            <h3 class="card-title mb-2">Danh sách Storage Providers</h3>
+            <h3 class="card-title mb-2">Danh sách kho lưu trữ</h3>
             <div class="table-responsive"><table class="table table-sm align-middle mb-0">
               <thead><tr><th>Tên</th><th>Loại</th><th>Mặc định</th><th>Trạng thái</th></tr></thead>
               <tbody>${(sum.providers || []).map((p) => `<tr>
@@ -296,13 +296,13 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
         </section>
 
         <section class="meta-card p-3">
-          <h3 class="card-title mb-2">Quản lý Quota người dùng</h3>
+          <h3 class="card-title mb-2">Quản lý hạn mức người dùng</h3>
           <div class="table-responsive"><table class="table table-hover align-middle mb-0">
             <thead><tr>
               <th>Người dùng</th>
-              <th>Vai trò RBAC</th>
+              <th>Vai trò</th>
               <th>Số ảnh</th>
-              <th>Mức sử dụng Quota</th>
+              <th>Mức sử dụng hạn mức</th>
               <th>Thao tác</th>
             </tr></thead>
             <tbody>${users.map((u) => {
@@ -324,7 +324,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
                 </td>
                 <td>
                   <button type="button" class="btn btn-graphite btn-sm edit-quota-btn" data-id="${esc(u.id)}" data-name="${esc(u.fullName)}" data-quota="${u.storageQuotaBytes}" data-role="${esc(u.roleCode)}">
-                    ${icon('edit', 14)} Sửa Quota
+                    ${icon('edit', 14)} Sửa hạn mức
                   </button>
                 </td>
               </tr>`;
@@ -340,7 +340,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           const curMb = Math.round(Number(btn.getAttribute('data-quota') || 1073741824) / (1024 * 1024));
           const curRole = btn.getAttribute('data-role') || 'user';
           openModal({
-            title: `Cập nhật Quota — ${name}`,
+            title: `Cập nhật hạn mức — ${name}`,
             maxWidth: '440px',
             bodyHtml: `<form id="quota-form">
               <div class="mb-3">
@@ -348,16 +348,16 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
                 <input type="number" id="qt-mb" class="form-control tabular" min="1" max="1048576" value="${curMb}" required />
               </div>
               <div class="mb-2">
-                <label class="form-label" for="qt-role">Vai trò RBAC Image Server</label>
+                <label class="form-label" for="qt-role">Vai trò lưu trữ ảnh</label>
                 <select id="qt-role" class="form-select">
-                  <option value="user" ${curRole === 'user' ? 'selected' : ''}>user</option>
-                  <option value="admin" ${curRole === 'admin' ? 'selected' : ''}>admin</option>
-                  <option value="super_admin" ${curRole === 'super_admin' ? 'selected' : ''}>super_admin</option>
+                  <option value="user" ${curRole === 'user' ? 'selected' : ''}>Người dùng</option>
+                  <option value="admin" ${curRole === 'admin' ? 'selected' : ''}>Quản trị</option>
+                  <option value="super_admin" ${curRole === 'super_admin' ? 'selected' : ''}>Quản trị cấp cao</option>
                 </select>
               </div>
             </form>`,
             footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Hủy</button>
-              <button type="submit" form="quota-form" class="btn btn-primary">Lưu Quota</button>`,
+              <button type="submit" form="quota-form" class="btn btn-primary">Lưu hạn mức</button>`,
             onMount: (modal) => {
               modal.dialog.querySelector('#quota-form')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
@@ -367,11 +367,11 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
                     storageQuotaBytes: mb * 1024 * 1024,
                     roleCode: modal.dialog.querySelector('#qt-role')?.value,
                   });
-                  toast('Đã cập nhật quota lưu trữ.', 'success');
+                  toast('Đã cập nhật hạn mức lưu trữ.', 'success');
                   modal.close();
                   await renderStorageTab();
                 } catch (err) {
-                  toast(err.message || 'Không thể cập nhật quota.', 'danger');
+                  toast(err.message || 'Không thể cập nhật hạn mức.', 'danger');
                 }
               });
             },
@@ -387,28 +387,28 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
           if (scanBox) {
             scanBox.hidden = false;
             scanBox.innerHTML = `<div class="d-flex justify-content-between align-items-center mb-2">
-              <strong>Kết quả quét file mồ côi</strong>
-              ${d.orphanFiles?.length ? `<button type="button" class="btn btn-danger btn-sm" id="btn-clean-orphans">${icon('trash', 14)} Dọn ${d.orphanFiles.length} file mồ côi</button>` : ''}
+              <strong>Kết quả quét tệp dư thừa</strong>
+              ${d.orphanFiles?.length ? `<button type="button" class="btn btn-danger btn-sm" id="btn-clean-orphans">${icon('trash', 14)} Dọn ${d.orphanFiles.length} tệp dư thừa</button>` : ''}
             </div>
-            <p class="mb-1 tabular" style="font-size:13px">Đã quét <strong>${d.scannedStorageCount}</strong> object trên Storage · <strong>${d.scannedDbCount}</strong> bản ghi trong DB.</p>
-            <p class="mb-0 text-secondary" style="font-size:12px">File mồ côi trên storage: ${d.orphanFiles?.length || 0} · Bản ghi DB mất file: ${d.missingInStorage?.length || 0}</p>`;
+            <p class="mb-1 tabular" style="font-size:13px">Đã quét <strong>${d.scannedStorageCount}</strong> tệp trên kho lưu trữ · <strong>${d.scannedDbCount}</strong> bản ghi trong cơ sở dữ liệu.</p>
+            <p class="mb-0 text-secondary" style="font-size:12px">Tệp dư trên kho lưu trữ: ${d.orphanFiles?.length || 0} · Bản ghi thiếu tệp gốc: ${d.missingInStorage?.length || 0}</p>`;
 
             scanBox.querySelector('#btn-clean-orphans')?.addEventListener('click', () => {
               openConfirmModal({
-                title: 'Xác nhận dọn file mồ côi',
-                message: `Sẽ xóa ${d.orphanFiles.length} file trên Storage không còn liên kết trong Database.`,
-                confirmLabel: 'Xóa file mồ côi',
+                title: 'Xác nhận dọn tệp dư thừa',
+                message: `Sẽ xóa ${d.orphanFiles.length} tệp trên kho lưu trữ không còn liên kết trong cơ sở dữ liệu.`,
+                confirmLabel: 'Xóa tệp dư thừa',
                 confirmClass: 'btn-danger',
                 onConfirm: async () => {
                   await api('/admin/storage/cleanup-orphans', 'POST', { keys: d.orphanFiles });
-                  toast('Đã dọn sạch file mồ côi.', 'success');
+                  toast('Đã dọn sạch tệp dư thừa.', 'success');
                   scanBox.hidden = true;
                 },
               });
             });
           }
         } catch (err) {
-          toast(err.message || 'Không thể quét file mồ côi.', 'danger');
+          toast(err.message || 'Không thể quét tệp dư thừa.', 'danger');
         }
       });
 
@@ -416,18 +416,18 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
         try {
           const res = await api('/admin/storage/backup-metadata', 'POST');
           downloadJsonFile(`metagym-image-metadata-${new Date().toISOString().slice(0, 10)}.json`, res.data);
-          toast('Đã xuất tệp sao lưu metadata JSON.', 'success');
+          toast('Đã xuất tệp sao lưu dữ liệu JSON.', 'success');
         } catch (err) {
-          toast(err.message || 'Không thể sao lưu metadata.', 'danger');
+          toast(err.message || 'Không thể sao lưu dữ liệu.', 'danger');
         }
       });
 
       bodyEl.querySelector('#btn-restore-meta')?.addEventListener('click', () => {
         openModal({
-          title: 'Khôi phục Metadata từ JSON',
+          title: 'Khôi phục dữ liệu từ JSON',
           maxWidth: '520px',
           bodyHtml: `<form id="restore-meta-form">
-            <label class="form-label" for="rm-json">Dán nội dung JSON sao lưu metadata</label>
+            <label class="form-label" for="rm-json">Dán nội dung JSON sao lưu dữ liệu</label>
             <textarea id="rm-json" class="form-control" rows="8" required placeholder='{"systemSettings":{},"tags":[],"folders":[],"albums":[]}'></textarea>
           </form>`,
           footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Hủy</button>
@@ -439,7 +439,7 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
               try {
                 parsed = JSON.parse(modal.dialog.querySelector('#rm-json')?.value || '{}');
               } catch {
-                toast('JSON không hợp lệ.', 'danger');
+                toast('Dữ liệu JSON không hợp lệ.', 'danger');
                 return;
               }
               try {
@@ -449,11 +449,11 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
                   folders: parsed.folders,
                   albums: parsed.albums,
                 });
-                toast('Đã khôi phục metadata thành công.', 'success');
+                toast('Đã khôi phục dữ liệu thành công.', 'success');
                 modal.close();
                 await renderStorageTab();
               } catch (err) {
-                toast(err.message || 'Không thể khôi phục metadata.', 'danger');
+                toast(err.message || 'Không thể khôi phục dữ liệu.', 'danger');
               }
             });
           },
