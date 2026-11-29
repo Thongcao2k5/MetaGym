@@ -529,6 +529,7 @@ export async function deliverPushAndRealtime({
           channelId: resolvedChannel,
           highPriority: resolvedHighPriority,
           data: fcmData,
+          bypassPreferences,
         },
       });
     } else if ((result?.sent ?? 0) > 0) {
@@ -583,7 +584,27 @@ export async function processPendingNotificationRetries({ database, fcm, limit =
   let failedCount = 0;
   for (const row of rows) {
     const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
-    const tokens = Array.isArray(payload.tokens) ? payload.tokens.filter(Boolean) : [];
+    const queuedTokens = Array.isArray(payload.tokens) ? payload.tokens.filter(Boolean) : [];
+    const { rows: activeDevices } = await database.query(
+      `SELECT d.token FROM user_device_tokens d
+       JOIN users u ON u.id = d.user_id AND u.status = 'ACTIVE'
+       WHERE d.user_id = $1 AND d.is_active = true AND d.token = ANY($2::text[])`,
+      [row.userId, queuedTokens],
+    );
+    const tokens = activeDevices.map((device) => device.token);
+    const prefsMap = await loadPreferencesMap(database, [row.userId]);
+    if (!isDeliveryEnabledForPreferences(prefsMap.get(row.userId), {
+      kind: payload.data?.kind,
+      category: payload.data?.category,
+      bypassPreferences: Boolean(payload.bypassPreferences),
+    })) {
+      await database.query(
+        `UPDATE notification_delivery_logs SET status = 'SKIPPED',
+         next_retry_at = NULL, updated_at = now() WHERE id = $1`,
+        [row.id],
+      );
+      continue;
+    }
     const nextAttempt = Number(row.attemptCount ?? 0) + 1;
     const maxAttempts = Number(row.maxAttempts ?? 3);
 

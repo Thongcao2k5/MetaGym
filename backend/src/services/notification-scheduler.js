@@ -56,21 +56,10 @@ function parseHhmmToMinutes(hhmm) {
 }
 
 async function tryAcquireAdvisoryLock(database) {
-  try {
-    const res = await database.query(
-      `SELECT pg_try_advisory_lock(hashtext('meta-gym-notification-scheduler')) AS locked`,
-    );
-    if (!res?.rows?.length) return true; // Mock DB without explicit advisory lock row
-    return Boolean(res.rows[0].locked);
-  } catch {
-    return true;
-  }
-}
-
-async function releaseAdvisoryLock(database) {
-  await database.query(
-    `SELECT pg_advisory_unlock(hashtext('meta-gym-notification-scheduler'))`,
-  ).catch(() => {});
+  const res = await database.query(
+    `SELECT pg_try_advisory_lock(hashtext('meta-gym-notification-scheduler')) AS locked`,
+  );
+  return res?.rows?.[0]?.locked === true;
 }
 
 export async function runNotificationSchedulerTick({
@@ -81,8 +70,20 @@ export async function runNotificationSchedulerTick({
   config = parseSchedulerConfig(),
 } = {}) {
   if (!database?.query) return { skipped: true };
-  const acquired = await tryAcquireAdvisoryLock(database);
-  if (!acquired) return { skipped: true, reason: 'LOCK_HELD' };
+  const lockClient = typeof database.connect === 'function'
+    ? await database.connect()
+    : database;
+  let acquired = false;
+  try {
+    acquired = await tryAcquireAdvisoryLock(lockClient);
+  } catch (err) {
+    lockClient.release?.(err);
+    throw err;
+  }
+  if (!acquired) {
+    lockClient.release?.();
+    return { skipped: true, reason: 'LOCK_HELD' };
+  }
 
   const stats = {
     gymExpirySent: 0,
@@ -321,7 +322,15 @@ export async function runNotificationSchedulerTick({
 
     return stats;
   } finally {
-    await releaseAdvisoryLock(database);
+    try {
+      await lockClient.query(
+        `SELECT pg_advisory_unlock(hashtext('meta-gym-notification-scheduler'))`,
+      );
+      lockClient.release?.();
+    } catch (err) {
+      lockClient.release?.(err);
+      throw err;
+    }
   }
 }
 

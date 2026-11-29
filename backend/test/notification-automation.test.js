@@ -543,3 +543,69 @@ test('runNotificationSchedulerTick triggers Asia/Ho_Chi_Minh expiry milestones, 
   });
   assert.equal(eveningStats.dailyWorkoutSent, 1);
 });
+
+test('retry excludes tokens moved to another account or deactivated since the original send', async () => {
+  const log = { id: 'retry-1', userId: 'user-a', attemptCount: 1, maxAttempts: 3,
+    payload: { tokens: ['moved-token', 'inactive-token'], data: { kind: 'NEW_MESSAGE' } } };
+  let sends = 0;
+  let validated = false;
+  const database = { async query(sql, params) {
+    if (sql.includes('FROM notification_delivery_logs')) return { rows: [log] };
+    if (sql.includes('FROM user_device_tokens')) {
+      assert.equal(params[0], 'user-a');
+      assert.deepEqual(params[1], ['moved-token', 'inactive-token']);
+      assert.match(sql, /d\.is_active = true/);
+      validated = true;
+      return { rows: [] };
+    }
+    return { rows: [] };
+  } };
+  await processPendingNotificationRetries({ database, fcm: { async sendToTokens() {
+    sends += 1; return { sent: 1 };
+  } } });
+  assert.equal(validated, true);
+  assert.equal(sends, 0);
+});
+
+test('scheduler acquires and releases its session lock on one reserved connection', async () => {
+  const events = [];
+  const lockClient = { async query(sql) {
+    if (sql.includes('pg_try_advisory_lock')) { events.push('lock'); return { rows: [{ locked: true }] }; }
+    if (sql.includes('pg_advisory_unlock')) { events.push('unlock'); return { rows: [{ pg_advisory_unlock: true }] }; }
+    return { rows: [] };
+  }, release() { events.push('release'); } };
+  const database = {
+    async connect() { return lockClient; },
+    async query(sql) {
+      assert.equal(sql.includes('advisory'), false, 'Pool must not acquire or release session locks');
+      return { rows: [] };
+    },
+  };
+  await runNotificationSchedulerTick({ database });
+  assert.equal(events[0], 'lock');
+  assert.deepEqual(events.slice(-2), ['unlock', 'release']);
+});
+
+test('scheduler releases a connection and skips work when another session holds the lock', async () => {
+  let released = false;
+  const result = await runNotificationSchedulerTick({ database: {
+    async connect() { return { query: async () => ({ rows: [{ locked: false }] }), release() { released = true; } }; },
+    async query() { throw new Error('Scheduler work must not run'); },
+  } });
+  assert.equal(result.reason, 'LOCK_HELD');
+  assert.equal(released, true);
+});
+
+test('retry respects a notification category disabled after the original send', async () => {
+  let skipped = false;
+  let sent = false;
+  await processPendingNotificationRetries({ database: { async query(sql) {
+    if (sql.includes('FROM notification_delivery_logs')) return { rows: [{ id: 'retry-muted', userId: 'user-a', payload: { tokens: ['token-a'], data: { kind: 'NEW_MESSAGE', category: 'MESSAGE' } } }] };
+    if (sql.includes('FROM user_device_tokens')) return { rows: [{ token: 'token-a' }] };
+    if (sql.includes('FROM user_notification_preferences')) return { rows: [{ user_id: 'user-a', messagesEnabled: false }] };
+    if (sql.includes("status = 'SKIPPED'")) skipped = true;
+    return { rows: [] };
+  } }, fcm: { async sendToTokens() { sent = true; return { sent: 1 }; } } });
+  assert.equal(sent, false);
+  assert.equal(skipped, true);
+});
