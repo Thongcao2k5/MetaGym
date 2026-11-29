@@ -56,8 +56,12 @@ function publicMembership(row) {
     startDate: row.start_date, endDate: row.end_date,
     status: row.status,
     planName: row.plan_name_snapshot ?? null,
+    ...(row.amount !== undefined && row.amount !== null ? { amount: Number(row.amount) } : {}),
     ...(row.member_name !== undefined ? { memberName: row.member_name } : {}),
     ...(row.member_email !== undefined ? { memberEmail: row.member_email } : {}),
+    ...(row.member_phone !== undefined ? { memberPhone: row.member_phone } : {}),
+    ...(row.days_remaining !== undefined ? { daysRemaining: row.days_remaining } : {}),
+    ...(row.has_scheduled_renewal !== undefined ? { hasScheduledRenewal: Boolean(row.has_scheduled_renewal) } : {}),
     ...(row.activated_at !== undefined ? { activatedAt: row.activated_at } : {}),
     ...(row.expired_at !== undefined ? { expiredAt: row.expired_at } : {}),
   };
@@ -1628,15 +1632,27 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
 
   router.get('/admin/memberships', async (request, response) => {
     if (request.authUser.role !== 'ADMIN') return fail(response, 403, 'FORBIDDEN', 'Không có quyền quản trị');
+    const optionalQueryInt = (min, max) => z.preprocess(
+      (v) => (v === '' || v === null || v === undefined ? undefined : v),
+      z.coerce.number().int().min(min).max(max).optional(),
+    );
     const parsed = z.strictObject({
-      status: z.enum(['SCHEDULED', 'ACTIVE', 'EXPIRED', 'CANCELLED']).optional(),
+      status: z.preprocess(
+        (v) => (v === '' || v === null || v === undefined ? undefined : v),
+        z.enum(['SCHEDULED', 'ACTIVE', 'EXPIRED', 'CANCELLED']).optional(),
+      ),
+      expiringWithinDays: optionalQueryInt(0, 90),
+      sort: z.preprocess(
+        (v) => (v === '' || v === null || v === undefined ? undefined : v),
+        z.enum(['start_desc', 'end_asc', 'end_desc']).optional(),
+      ),
       memberId: uuid.optional(),
       search: z.string().trim().max(120).optional(),
       page: z.coerce.number().int().min(1).default(1),
       pageSize: z.coerce.number().int().min(1).max(100).default(20),
     }).safeParse(request.query);
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Bộ lọc không hợp lệ');
-    const { status, memberId, search, page, pageSize } = parsed.data;
+    const { status, expiringWithinDays, sort, memberId, search, page, pageSize } = parsed.data;
     const filters = [
       'p.renewed_membership_id IS NULL',
     ];
@@ -1645,21 +1661,32 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       values.push(status);
       filters.push(`m.status = $${values.length}`);
     }
+    if (expiringWithinDays !== undefined) {
+      values.push(expiringWithinDays);
+      filters.push(
+        `m.status = 'ACTIVE' AND m.end_date >= (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND m.end_date <= ((statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + $${values.length}::int)`,
+      );
+    }
     if (memberId) {
       values.push(memberId);
       filters.push(`m.member_id = $${values.length}`);
     }
     if (search) {
-      const escaped = search.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
-      values.push(`%${escaped}%`);
+      values.push(`%${escapeLike(search)}%`);
       const param = `$${values.length}`;
       filters.push(
-        `(u.full_name ILIKE ${param} ESCAPE '\\' OR u.email::text ILIKE ${param} ESCAPE '\\' OR p.plan_name_snapshot ILIKE ${param} ESCAPE '\\')`,
+        `(u.full_name ILIKE ${param} ESCAPE '\\' OR u.email::text ILIKE ${param} ESCAPE '\\' OR COALESCE(u.phone, '') ILIKE ${param} ESCAPE '\\' OR p.plan_name_snapshot ILIKE ${param} ESCAPE '\\')`,
       );
     }
     const whereClause = `WHERE ${filters.join(' AND ')}`;
+    const effectiveSort = sort || (expiringWithinDays !== undefined ? 'end_asc' : 'start_desc');
+    const orderBySql = effectiveSort === 'end_asc'
+      ? 'm.end_date ASC, m.start_date DESC, m.id DESC'
+      : effectiveSort === 'end_desc'
+        ? 'm.end_date DESC, m.start_date DESC, m.id DESC'
+        : 'm.start_date DESC, m.id DESC';
     try {
-      const [totalRes, result] = await Promise.all([
+      const [totalRes, result, summaryRes] = await Promise.all([
         database.query(
           `SELECT count(*)::int AS count
            FROM member_memberships m
@@ -1670,21 +1697,54 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         ),
         database.query(
           `SELECT m.id, m.member_id, u.full_name AS member_name, u.email::text AS member_email,
-                  m.plan_id, m.source_payment_id, p.plan_name_snapshot,
+                  u.phone AS member_phone,
+                  m.plan_id, m.source_payment_id, p.plan_name_snapshot, p.amount,
                   m.start_date::text, m.end_date::text, m.status,
+                  CASE WHEN m.status = 'ACTIVE'
+                       THEN (m.end_date - (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int
+                       ELSE NULL END AS days_remaining,
+                  EXISTS (
+                    SELECT 1 FROM member_memberships s
+                    WHERE s.member_id = m.member_id
+                      AND s.status = 'SCHEDULED'
+                      AND s.end_date >= (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                  ) AS has_scheduled_renewal,
                   m.activated_at, m.expired_at
            FROM member_memberships m
            JOIN users u ON u.id = m.member_id
            JOIN payments p ON p.id = m.source_payment_id
            ${whereClause}
-           ORDER BY m.start_date DESC, m.id DESC
+           ORDER BY ${orderBySql}
            LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
           [...values, pageSize, (page - 1) * pageSize],
         ),
+        database.query(
+          `WITH vn_day AS (
+             SELECT (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today
+           )
+           SELECT
+             count(*) FILTER (WHERE m.status = 'ACTIVE' AND m.end_date >= vn_day.today)::int AS active_count,
+             count(*) FILTER (WHERE m.status = 'ACTIVE' AND m.end_date BETWEEN vn_day.today AND vn_day.today + 3)::int AS expiring_in_3_days_count,
+             count(*) FILTER (WHERE m.status = 'ACTIVE' AND m.end_date BETWEEN vn_day.today AND vn_day.today + 7)::int AS expiring_in_7_days_count,
+             count(*) FILTER (WHERE m.status = 'ACTIVE' AND m.end_date BETWEEN vn_day.today AND vn_day.today + 14)::int AS expiring_in_14_days_count,
+             count(*) FILTER (WHERE m.status = 'SCHEDULED')::int AS scheduled_count
+           FROM member_memberships m
+           JOIN payments p ON p.id = m.source_payment_id
+           CROSS JOIN vn_day
+           WHERE p.renewed_membership_id IS NULL`,
+        ),
       ]);
       const totalItems = totalRes.rows[0].count;
+      const s = summaryRes.rows[0] || {};
       return response.json({
         data: result.rows.map(publicMembership),
+        summary: {
+          activeCount: Number(s.active_count ?? 0),
+          expiringIn3DaysCount: Number(s.expiring_in_3_days_count ?? 0),
+          expiringIn7DaysCount: Number(s.expiring_in_7_days_count ?? 0),
+          expiringIn14DaysCount: Number(s.expiring_in_14_days_count ?? 0),
+          scheduledCount: Number(s.scheduled_count ?? 0),
+        },
         pagination: {
           page,
           pageSize,

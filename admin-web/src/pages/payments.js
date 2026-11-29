@@ -211,6 +211,7 @@ export async function renderPaymentsPage({ root, params, shell }) {
   const from = params?.get('from') || '';
   const to = params?.get('to') || '';
   const adjusted = params?.get('adjusted') || '';
+  const renewMemberId = params?.get('renewMemberId') || '';
   const page = Math.max(1, Number(params?.get('page')) || 1);
   const pageSize = Math.max(1, Number(params?.get('pageSize')) || 10);
   const hasFilter = Boolean(statusFilter || methodFilter || search || from || to || adjusted);
@@ -313,6 +314,17 @@ export async function renderPaymentsPage({ root, params, shell }) {
     const totalActiveMembers = Number(initialMembersRes?.pagination?.totalItems ?? memberOptions.length);
 
     let selectedMember = null;
+    if (renewMemberId) {
+      selectedMember = memberOptions.find((m) => m.id === renewMemberId) || null;
+      if (!selectedMember) {
+        const memberRes = await api(`/admin/users/${encodeURIComponent(renewMemberId)}`).catch(() => null);
+        const candidate = memberRes?.data || memberRes;
+        if (candidate && candidate.id && candidate.role === 'MEMBER') {
+          selectedMember = candidate;
+          memberOptions = [candidate, ...memberOptions.filter((m) => m.id !== candidate.id)];
+        }
+      }
+    }
     let selectedPlan = activePlans[0] || null;
     let appliedVoucher = null;
     const frontDeskIdem = createIdempotencyManager();
@@ -482,11 +494,11 @@ export async function renderPaymentsPage({ root, params, shell }) {
               <label class="field-label" for="fd-member-search">
                 <span>Chọn hội viên ACTIVE (tìm kiếm server-side${totalActiveMembers ? ` · ${totalActiveMembers} hội viên` : ''})</span>
               </label>
-              <input id="fd-member-search" class="form-control" type="search" placeholder="Gõ họ tên, email hoặc SĐT để tìm hội viên…" autocomplete="off" aria-autocomplete="list" aria-controls="fd-member-listbox" />
+              <input id="fd-member-search" class="form-control" type="search" value="${selectedMember ? esc(`${selectedMember.fullName} (${selectedMember.email})`) : ''}" placeholder="Gõ họ tên, email hoặc SĐT để tìm hội viên…" autocomplete="off" aria-autocomplete="list" aria-controls="fd-member-listbox" />
               <div class="combo-list" id="fd-member-listbox" role="listbox" aria-label="Kết quả tìm kiếm hội viên">
                 ${renderComboOptionsHtml(memberOptions)}
               </div>
-              <span class="field-hint" id="fd-member-selected-hint">Chưa chọn hội viên nào.</span>
+              <span class="field-hint" id="fd-member-selected-hint">${selectedMember ? `Đã chọn: ${esc(selectedMember.fullName)} · ${esc(selectedMember.email)}` : 'Chưa chọn hội viên nào.'}</span>
             </div>
 
             <div class="field">

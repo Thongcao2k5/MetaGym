@@ -6,6 +6,7 @@ import {
   formatDateVN,
   fromDateTimeLocalVN,
   initials,
+  isoDateVN,
   statusBadge,
   toDateTimeLocalVN,
   vnd,
@@ -25,6 +26,7 @@ import {
   renderTableSkeleton,
 } from '../components/states.js';
 import { notice, toast } from '../components/toast.js';
+import { hasPermission } from '../services/permissions.js';
 import { updateQuery } from '../state/router.js';
 
 const SNAPSHOT_BANNER_TEXT = 'Thay đổi chỉ áp dụng cho giao dịch mới; gói đã mua giữ nguyên snapshot về giá bán và số ngày hiệu lực.';
@@ -475,14 +477,128 @@ function openGymPlanModal(row, onSaved) {
   });
 }
 
+function computeDaysRemaining(row) {
+  if (typeof row?.daysRemaining === 'number' && Number.isFinite(row.daysRemaining)) {
+    return row.daysRemaining;
+  }
+  if (row?.status !== 'ACTIVE' || !row?.endDate) return null;
+  const todayStr = isoDateVN();
+  const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+  const endStr = String(row.endDate).slice(0, 10);
+  const endMs = Date.parse(`${endStr}T00:00:00Z`);
+  if (!Number.isFinite(todayMs) || !Number.isFinite(endMs)) return null;
+  return Math.round((endMs - todayMs) / 86400000);
+}
+
+function renderRemainingDaysBadge(row) {
+  const days = computeDaysRemaining(row);
+  if (days === null) return '';
+  if (days < 0) {
+    return `<span class="meta-badge meta-badge-neutral"><span class="badge-dot"></span>Đã quá hạn ${Math.abs(days)} ngày</span>`;
+  }
+  if (days === 0) {
+    return '<span class="meta-badge meta-badge-danger"><span class="badge-dot"></span>Hết hạn hôm nay</span>';
+  }
+  if (days <= 3) {
+    return `<span class="meta-badge meta-badge-danger"><span class="badge-dot"></span>Còn ${days} ngày</span>`;
+  }
+  if (days <= 7) {
+    return `<span class="meta-badge meta-badge-warning"><span class="badge-dot"></span>Còn ${days} ngày</span>`;
+  }
+  return `<span class="person-sub tabular">Còn ${days} ngày</span>`;
+}
+
+function formatDaysRemainingCsv(row) {
+  const days = computeDaysRemaining(row);
+  if (days === null) return '';
+  if (days === 0) return 'Hết hạn hôm nay (0 ngày)';
+  if (days < 0) return `Quá hạn ${Math.abs(days)} ngày`;
+  return `Còn ${days} ngày`;
+}
+
+function buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWithinDays }) {
+  const activeFallback = rows.filter((r) => r.status === 'ACTIVE').length;
+  const exp7Fallback = rows.filter((r) => {
+    const d = computeDaysRemaining(r);
+    return r.status === 'ACTIVE' && d !== null && d >= 0 && d <= 7;
+  }).length;
+  const exp3Fallback = rows.filter((r) => {
+    const d = computeDaysRemaining(r);
+    return r.status === 'ACTIVE' && d !== null && d >= 0 && d <= 3;
+  }).length;
+  const scheduledFallback = rows.filter((r) => r.status === 'SCHEDULED').length;
+
+  const activeCount = Number(summary?.activeCount ?? activeFallback);
+  const exp7Count = Number(summary?.expiringIn7DaysCount ?? exp7Fallback);
+  const exp3Count = Number(summary?.expiringIn3DaysCount ?? exp3Fallback);
+  const scheduledCount = Number(summary?.scheduledCount ?? scheduledFallback);
+
+  const cards = [
+    {
+      key: 'active',
+      label: 'Đang hiệu lực',
+      value: activeCount,
+      meta: 'Hội viên có quyền vào phòng tập',
+      iconName: 'checkDouble',
+      variant: 'is-success',
+      active: statusFilter === 'ACTIVE' && expiringWithinDays === '',
+    },
+    {
+      key: 'expiring-7',
+      label: 'Sắp hết hạn ≤ 7 ngày',
+      value: exp7Count,
+      meta: 'Cần nhắc gia hạn sớm',
+      iconName: 'alert',
+      variant: 'is-warning',
+      active: expiringWithinDays === '7',
+    },
+    {
+      key: 'expiring-3',
+      label: 'Khẩn cấp ≤ 3 ngày',
+      value: exp3Count,
+      meta: 'Ưu tiên liên hệ hôm nay',
+      iconName: 'clock',
+      variant: 'is-danger',
+      active: expiringWithinDays === '3',
+    },
+    {
+      key: 'scheduled',
+      label: 'Đã xếp lịch nối tiếp',
+      value: scheduledCount,
+      meta: 'Gói chờ kích hoạt kế tiếp',
+      iconName: 'calendar',
+      variant: 'is-info',
+      active: statusFilter === 'SCHEDULED' && expiringWithinDays === '',
+    },
+  ];
+
+  return `<div class="grid-4" aria-label="Thống kê nhanh quyền sử dụng gói Gym">
+    ${cards.map((c) => `<button type="button" class="kpi-card ${c.variant}${c.active ? ' is-active-filter' : ''}" data-ent-kpi="${c.key}" aria-pressed="${c.active ? 'true' : 'false'}">
+      <span class="kpi-watermark" aria-hidden="true">${icon(c.iconName, 84)}</span>
+      <div class="kpi-top">
+        <span class="kpi-label">${esc(c.label)}</span>
+        <span class="kpi-icon">${icon(c.iconName, 17)}</span>
+      </div>
+      <div class="kpi-val tabular">${esc(c.value)}</div>
+      <div class="kpi-meta"><span>${esc(c.meta)}</span><span class="kpi-link-hint">${c.active ? 'Bỏ lọc ×' : 'Lọc ngay →'}</span></div>
+    </button>`).join('')}
+  </div>`;
+}
+
 export async function renderPlansPage({ root, params, shell }) {
   const tab = params?.get('tab') === 'entitlements' ? 'entitlements' : 'catalog';
   const section = tab === 'entitlements' ? 'plan-entitlements' : 'plans';
   const search = params?.get('search') || '';
   const statusFilter = params?.get('status') || '';
+  const rawExpiring = params?.get('expiringWithinDays');
+  const expiringWithinDays = tab === 'entitlements' && rawExpiring !== null && rawExpiring !== '' && /^\d+$/.test(rawExpiring)
+    ? rawExpiring
+    : '';
+  const sortFilter = tab === 'entitlements' ? (params?.get('sort') || '') : '';
   const page = Math.max(1, Number(params?.get('page')) || 1);
   const pageSize = Math.max(1, Number(params?.get('pageSize')) || 10);
-  const hasFilter = Boolean(search || statusFilter);
+  const hasFilter = Boolean(search || statusFilter || expiringWithinDays !== '' || sortFilter);
+  const canRenewAtDesk = hasPermission('payments:frontdesk');
 
   const snapshotBannerHtml = renderBanner({
     kind: 'info',
@@ -496,8 +612,8 @@ export async function renderPlansPage({ root, params, shell }) {
       <input type="search" id="plans-search" class="form-control filter-grow" placeholder="Tìm tên hoặc mô tả gói Gym…" value="${esc(search)}" aria-label="Tìm gói Gym" />
       <select id="plans-status" class="form-select filter-fixed" aria-label="Lọc trạng thái gói Gym">
         <option value="" ${!statusFilter ? 'selected' : ''}>Tất cả trạng thái</option>
-        <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang bán (ACTIVE)</option>
-        <option value="INACTIVE" ${statusFilter === 'INACTIVE' ? 'selected' : ''}>Ngừng bán (INACTIVE)</option>
+        <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang bán</option>
+        <option value="INACTIVE" ${statusFilter === 'INACTIVE' ? 'selected' : ''}>Ngừng bán</option>
       </select>
       ${hasFilter ? '<button type="button" class="btn btn-ghost btn-sm" id="plans-clear">Xóa bộ lọc</button>' : ''}
       <button type="button" class="btn btn-graphite btn-sm" id="plans-export-excel" ${canExport ? '' : 'disabled'}>
@@ -505,13 +621,27 @@ export async function renderPlansPage({ root, params, shell }) {
       </button>
     </form>`
     : `<form class="filter-bar" id="plans-filter-form">
-      <input type="search" id="plans-search" class="form-control filter-grow" placeholder="Tìm theo tên hội viên, email hoặc tên gói…" value="${esc(search)}" aria-label="Tìm quyền sử dụng gói Gym" />
+      <input type="search" id="plans-search" class="form-control filter-grow" placeholder="Tìm hội viên, SĐT, email hoặc tên gói…" value="${esc(search)}" aria-label="Tìm quyền sử dụng gói Gym" />
       <select id="plans-status" class="form-select filter-fixed" aria-label="Lọc trạng thái quyền sử dụng">
         <option value="" ${!statusFilter ? 'selected' : ''}>Tất cả trạng thái</option>
-        <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>ACTIVE · Đang hiệu lực</option>
-        <option value="SCHEDULED" ${statusFilter === 'SCHEDULED' ? 'selected' : ''}>SCHEDULED · Đã xếp lịch</option>
-        <option value="EXPIRED" ${statusFilter === 'EXPIRED' ? 'selected' : ''}>EXPIRED · Hết hạn</option>
-        <option value="CANCELLED" ${statusFilter === 'CANCELLED' ? 'selected' : ''}>CANCELLED · Đã hủy</option>
+        <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang hiệu lực</option>
+        <option value="SCHEDULED" ${statusFilter === 'SCHEDULED' ? 'selected' : ''}>Đã xếp lịch</option>
+        <option value="EXPIRED" ${statusFilter === 'EXPIRED' ? 'selected' : ''}>Hết hạn</option>
+        <option value="CANCELLED" ${statusFilter === 'CANCELLED' ? 'selected' : ''}>Đã hủy</option>
+      </select>
+      <select id="plans-expiring" class="form-select filter-fixed" aria-label="Lọc gói sắp hết hạn">
+        <option value="" ${expiringWithinDays === '' ? 'selected' : ''}>Tất cả thời hạn</option>
+        <option value="0" ${expiringWithinDays === '0' ? 'selected' : ''}>Hết hạn hôm nay</option>
+        <option value="3" ${expiringWithinDays === '3' ? 'selected' : ''}>Sắp hết hạn ≤ 3 ngày</option>
+        <option value="7" ${expiringWithinDays === '7' ? 'selected' : ''}>Sắp hết hạn ≤ 7 ngày</option>
+        <option value="14" ${expiringWithinDays === '14' ? 'selected' : ''}>Sắp hết hạn ≤ 14 ngày</option>
+        <option value="30" ${expiringWithinDays === '30' ? 'selected' : ''}>Sắp hết hạn ≤ 30 ngày</option>
+      </select>
+      <select id="plans-sort" class="form-select filter-fixed" aria-label="Sắp xếp danh sách gói tập">
+        <option value="" ${!sortFilter ? 'selected' : ''}>${expiringWithinDays !== '' ? 'Mặc định (Hết hạn sớm nhất)' : 'Mặc định (Mới bắt đầu)'}</option>
+        <option value="end_asc" ${sortFilter === 'end_asc' ? 'selected' : ''}>Hết hạn sớm nhất</option>
+        <option value="end_desc" ${sortFilter === 'end_desc' ? 'selected' : ''}>Hết hạn muộn nhất</option>
+        <option value="start_desc" ${sortFilter === 'start_desc' ? 'selected' : ''}>Mới bắt đầu nhất</option>
       </select>
       ${hasFilter ? '<button type="button" class="btn btn-ghost btn-sm" id="plans-clear">Xóa bộ lọc</button>' : ''}
       <button type="button" class="btn btn-graphite btn-sm" id="plans-export-excel" ${canExport ? '' : 'disabled'}>
@@ -533,6 +663,12 @@ export async function renderPlansPage({ root, params, shell }) {
     const nextTab = patch.tab !== undefined ? patch.tab : tab;
     const nextSearch = patch.search !== undefined ? patch.search : (root.querySelector('#plans-search')?.value?.trim() || '');
     const nextStatus = patch.status !== undefined ? patch.status : (root.querySelector('#plans-status')?.value || '');
+    const nextExpiring = nextTab === 'entitlements'
+      ? (patch.expiringWithinDays !== undefined ? patch.expiringWithinDays : (root.querySelector('#plans-expiring')?.value ?? ''))
+      : '';
+    const nextSort = nextTab === 'entitlements'
+      ? (patch.sort !== undefined ? patch.sort : (root.querySelector('#plans-sort')?.value || ''))
+      : '';
     const nextPage = patch.page !== undefined ? patch.page : page;
     const nextPageSize = patch.pageSize !== undefined ? patch.pageSize : pageSize;
 
@@ -540,6 +676,8 @@ export async function renderPlansPage({ root, params, shell }) {
     if (nextTab !== 'catalog') nextParams.set('tab', nextTab);
     if (nextSearch) nextParams.set('search', nextSearch);
     if (nextStatus) nextParams.set('status', nextStatus);
+    if (nextTab === 'entitlements' && nextExpiring !== '') nextParams.set('expiringWithinDays', String(nextExpiring));
+    if (nextTab === 'entitlements' && nextSort) nextParams.set('sort', nextSort);
     if (nextPage > 1) nextParams.set('page', String(nextPage));
     if (nextPageSize !== 10) nextParams.set('pageSize', String(nextPageSize));
 
@@ -547,6 +685,8 @@ export async function renderPlansPage({ root, params, shell }) {
       tab: nextTab !== 'catalog' ? nextTab : null,
       search: nextSearch || null,
       status: nextStatus || null,
+      expiringWithinDays: nextTab === 'entitlements' && nextExpiring !== '' ? String(nextExpiring) : null,
+      sort: nextTab === 'entitlements' && nextSort ? nextSort : null,
       page: nextPage > 1 ? nextPage : null,
       pageSize: nextPageSize !== 10 ? nextPageSize : null,
     }, { replace: true });
@@ -556,15 +696,76 @@ export async function renderPlansPage({ root, params, shell }) {
 
   try {
     const endpoint = tab === 'entitlements' ? '/admin/memberships' : '/admin/membership-plans';
-    const query = buildQuery({ status: statusFilter, search, page, pageSize });
+    const query = tab === 'entitlements'
+      ? buildQuery({
+        status: statusFilter,
+        expiringWithinDays,
+        sort: sortFilter,
+        search,
+        page,
+        pageSize,
+      })
+      : buildQuery({ status: statusFilter, search, page, pageSize });
     const result = await api(`${endpoint}${query}`);
     const rows = result?.data || [];
+    const summary = result?.summary || null;
     const pagination = result?.pagination || {
       page,
       pageSize,
       totalItems: rows.length,
       totalPages: Math.max(1, Math.ceil(rows.length / pageSize)),
     };
+
+    const entitlementColumns = [
+      {
+        label: 'Hội viên',
+        render: (row) => {
+          const contact = [row.memberPhone, row.memberEmail].filter(Boolean).join(' · ');
+          return `<div class="person-cell">
+            <span class="meta-avatar">${esc(initials(row.memberName || 'M'))}</span>
+            <div>
+              <span class="person-name">${esc(row.memberName || 'Hội viên')}</span>
+              ${contact ? `<span class="person-sub tabular">${esc(contact)}</span>` : ''}
+            </div>
+          </div>`;
+        },
+      },
+      {
+        label: 'Gói Gym (Snapshot)',
+        render: (row) => `<span class="person-name">${esc(row.planName || 'Gói Gym')}</span>${row.amount != null ? `<span class="person-sub tabular">${vnd(row.amount)}</span>` : ''}`,
+      },
+      {
+        label: 'Thời hạn & Còn lại (GMT+7)',
+        render: (row) => {
+          const remainingHtml = renderRemainingDaysBadge(row);
+          const renewalHtml = row.hasScheduledRenewal
+            ? '<span class="meta-badge meta-badge-info"><span class="badge-dot"></span>Đã có gói nối tiếp</span>'
+            : '';
+          return `<div class="plan-expiry-stack">
+            <span class="tabular">${formatDateVN(row.startDate)} → ${formatDateVN(row.endDate)}</span>
+            ${(remainingHtml || renewalHtml) ? `<div class="plan-expiry-badges">${remainingHtml}${renewalHtml}</div>` : ''}
+          </div>`;
+        },
+      },
+      {
+        label: 'Trạng thái',
+        render: (row) => statusBadge(row.status),
+      },
+      ...(canRenewAtDesk ? [{
+        label: 'Thao tác',
+        align: 'right',
+        render: (row, idx) => {
+          if (!row.memberId || (row.status !== 'ACTIVE' && row.status !== 'EXPIRED')) {
+            return '<span style="color:var(--meta-text-secondary)">—</span>';
+          }
+          return `<div class="cell-actions">
+            <button type="button" class="btn btn-graphite btn-sm renew-membership" data-row-idx="${idx}">
+              ${icon('receipt', 14)} Gia hạn tại quầy
+            </button>
+          </div>`;
+        },
+      }] : []),
+    ];
 
     const tableHtml = tab === 'catalog'
       ? renderDataTable({
@@ -658,30 +859,7 @@ export async function renderPlansPage({ root, params, shell }) {
         ariaLabel: 'Danh mục gói Gym',
       })
       : renderDataTable({
-        columns: [
-          {
-            label: 'Hội viên',
-            render: (row) => `<div class="person-cell">
-              <span class="meta-avatar">${esc(initials(row.memberName || 'M'))}</span>
-              <div>
-                <span class="person-name">${esc(row.memberName || 'Hội viên')}</span>
-                ${row.memberEmail ? `<span class="person-sub">${esc(row.memberEmail)}</span>` : ''}
-              </div>
-            </div>`,
-          },
-          {
-            label: 'Gói Gym (Snapshot)',
-            render: (row) => `<span class="person-name">${esc(row.planName || 'Gói Gym')}</span>${row.amount != null ? `<span class="person-sub tabular">${vnd(row.amount)}</span>` : ''}`,
-          },
-          {
-            label: 'Thời hạn (GMT+7)',
-            render: (row) => `<span class="tabular">${formatDateVN(row.startDate)} → ${formatDateVN(row.endDate)}</span>`,
-          },
-          {
-            label: 'Trạng thái',
-            render: (row) => statusBadge(row.status),
-          },
-        ],
+        columns: entitlementColumns,
         rows,
         selectable: true,
         rowId: (_row, idx) => String(idx),
@@ -690,14 +868,22 @@ export async function renderPlansPage({ root, params, shell }) {
           : renderEmptyState({
             iconName: 'card',
             title: 'Chưa có quyền sử dụng gói Gym nào',
-            description: 'Quyền sử dụng (ACTIVE / SCHEDULED / EXPIRED) sẽ xuất hiện sau khi hội viên đăng ký hoặc thanh toán tại quầy.',
+            description: 'Quyền sử dụng sẽ xuất hiện sau khi hội viên đăng ký hoặc thanh toán tại quầy.',
           }),
-        paginationHtml: renderPagination({ ...pagination, prefix: 'ge' }),
+        paginationHtml: renderPagination({
+          ...pagination,
+          prefix: 'ge',
+          summaryNote: 'Hiển thị họ tên hội viên · Chọn thẻ hoặc bộ lọc để lọc gói sắp hết hạn',
+        }),
         ariaLabel: 'Quyền sử dụng gói Gym',
       });
 
+    const summaryStripHtml = tab === 'entitlements'
+      ? buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWithinDays })
+      : '';
+
     const contentHtml = `<div class="stack-20">
-      ${tab === 'catalog' ? snapshotBannerHtml : ''}
+      ${tab === 'catalog' ? snapshotBannerHtml : summaryStripHtml}
       ${buildFilterHtml(rows.length > 0)}
       ${tableHtml}
     </div>`;
@@ -722,10 +908,74 @@ export async function renderPlansPage({ root, params, shell }) {
     }
 
     const statusSelect = root.querySelector('#plans-status');
-    if (statusSelect) statusSelect.onchange = () => reloadWith({ page: 1 });
+    if (statusSelect) {
+      statusSelect.onchange = () => {
+        const nextStatus = statusSelect.value || '';
+        const keepExpiring = nextStatus === '' || nextStatus === 'ACTIVE';
+        reloadWith({
+          status: nextStatus,
+          expiringWithinDays: keepExpiring ? undefined : '',
+          page: 1,
+        });
+      };
+    }
+
+    const expiringSelect = root.querySelector('#plans-expiring');
+    if (expiringSelect) {
+      expiringSelect.onchange = () => {
+        const nextExp = expiringSelect.value ?? '';
+        reloadWith({
+          expiringWithinDays: nextExp,
+          ...(nextExp !== '' ? { status: 'ACTIVE', sort: root.querySelector('#plans-sort')?.value || 'end_asc' } : {}),
+          page: 1,
+        });
+      };
+    }
+
+    const sortSelect = root.querySelector('#plans-sort');
+    if (sortSelect) {
+      sortSelect.onchange = () => reloadWith({ sort: sortSelect.value || '', page: 1 });
+    }
+
+    root.querySelectorAll('[data-ent-kpi]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-ent-kpi');
+        if (key === 'active') {
+          const isActive = statusFilter === 'ACTIVE' && expiringWithinDays === '';
+          reloadWith(isActive
+            ? { status: '', expiringWithinDays: '', sort: '', page: 1 }
+            : { status: 'ACTIVE', expiringWithinDays: '', sort: '', page: 1 });
+        } else if (key === 'expiring-7') {
+          const isActive = expiringWithinDays === '7';
+          reloadWith(isActive
+            ? { status: '', expiringWithinDays: '', sort: '', page: 1 }
+            : { status: 'ACTIVE', expiringWithinDays: '7', sort: 'end_asc', page: 1 });
+        } else if (key === 'expiring-3') {
+          const isActive = expiringWithinDays === '3';
+          reloadWith(isActive
+            ? { status: '', expiringWithinDays: '', sort: '', page: 1 }
+            : { status: 'ACTIVE', expiringWithinDays: '3', sort: 'end_asc', page: 1 });
+        } else if (key === 'scheduled') {
+          const isActive = statusFilter === 'SCHEDULED' && expiringWithinDays === '';
+          reloadWith(isActive
+            ? { status: '', expiringWithinDays: '', sort: '', page: 1 }
+            : { status: 'SCHEDULED', expiringWithinDays: '', sort: '', page: 1 });
+        }
+      };
+    });
 
     [root.querySelector('#plans-clear'), root.querySelector('#plans-filter-reset')].filter(Boolean).forEach((btn) => {
-      btn.onclick = () => reloadWith({ search: '', status: '', page: 1 });
+      btn.onclick = () => reloadWith({ search: '', status: '', expiringWithinDays: '', sort: '', page: 1 });
+    });
+
+    root.querySelectorAll('.renew-membership').forEach((btn) => {
+      btn.onclick = () => {
+        const row = rows[Number(btn.dataset.rowIdx)];
+        if (!row?.memberId) return;
+        if (globalThis.location) {
+          globalThis.location.hash = `#/admin/payments?renewMemberId=${encodeURIComponent(row.memberId)}`;
+        }
+      };
     });
 
     bindPagination(root, {
@@ -772,15 +1022,19 @@ export async function renderPlansPage({ root, params, shell }) {
             rows: targetRows,
           })
           : exportToExcel({
-            filename: 'metagym-gym-memberships.csv',
+            filename: expiringWithinDays !== ''
+              ? `metagym-gym-expiring-${expiringWithinDays}d.csv`
+              : 'metagym-gym-memberships.csv',
             columns: [
               { label: 'Hội viên', value: (r) => r.memberName || '' },
+              { label: 'Số điện thoại', value: (r) => r.memberPhone || '' },
               { label: 'Email', value: (r) => r.memberEmail || '' },
               { label: 'Gói Gym', value: (r) => r.planName || '' },
+              { label: 'Giá gói (VND)', value: (r) => r.amount ?? '' },
               { label: 'Ngày bắt đầu', value: (r) => formatDateVN(r.startDate) },
               { label: 'Ngày kết thúc', value: (r) => formatDateVN(r.endDate) },
-              { label: 'Mở bán từ (VN)', value: (r) => (r.salesStartAt ? formatDateTimeVN(r.salesStartAt) : 'Không giới hạn') },
-              { label: 'Kết thúc mở bán (VN)', value: (r) => (r.salesEndAt ? formatDateTimeVN(r.salesEndAt) : 'Không giới hạn') },
+              { label: 'Thời gian còn lại', value: (r) => formatDaysRemainingCsv(r) },
+              { label: 'Gói nối tiếp', value: (r) => (r.hasScheduledRenewal ? 'Đã có gói nối tiếp' : 'Chưa có') },
               { label: 'Trạng thái', value: (r) => r.status || '' },
             ],
             rows: targetRows,

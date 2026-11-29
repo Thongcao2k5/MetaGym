@@ -7099,3 +7099,28 @@ body.meta-scroll-locked {
   object-fit: cover;
   display: block;
 }
+
+/* Entitlements Summary Filter Cards & Expiry Badges */
+.kpi-card.is-active-filter {
+  border-color: var(--kpi-accent);
+  box-shadow: 0 0 0 1px var(--kpi-accent);
+}
+
+.kpi-card:focus-visible {
+  outline: 2px solid var(--meta-focus);
+  outline-offset: 2px;
+}
+
+.plan-expiry-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.plan-expiry-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}

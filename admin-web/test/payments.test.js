@@ -324,3 +324,44 @@ test('T11 Payment History displays human names (ZERO raw UUIDs), D6 disabled too
   assert.equal(lastHistoryGet.search.includes('adjusted=true'), true);
   assert.equal(env.location.hash.includes('adjusted=true'), true);
 });
+
+test('Counter Gym payment preselects member when renewMemberId is passed in query params', async () => {
+  const env = createDomEnvironment({ hash: '#/admin/payments?renewMemberId=mem-exp-99', token: 'tok' });
+  setToken('tok');
+
+  globalThis.fetch = async (url) => {
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/v1/admin/payments') {
+      return jsonResponse({ data: [], pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 } });
+    }
+    if (parsed.pathname === '/api/v1/admin/membership-plans') {
+      return jsonResponse({ data: [{ id: 'plan-30', name: 'Gói Gym 30 ngày', price: 650000, durationDays: 30, status: 'ACTIVE', isOnSale: true }] });
+    }
+    if (parsed.pathname === '/api/v1/admin/users') {
+      return jsonResponse({ data: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 } });
+    }
+    if (parsed.pathname === '/api/v1/admin/users/mem-exp-99') {
+      return jsonResponse({
+        data: {
+          id: 'mem-exp-99',
+          role: 'MEMBER',
+          status: 'ACTIVE',
+          fullName: 'Đỗ Hoàng Nam',
+          email: 'nam@metagym.vn',
+          activeMembershipEndDate: '2026-12-01',
+        },
+      });
+    }
+    throw new Error(`Unexpected ${parsed.pathname}`);
+  };
+
+  await renderPaymentsPage({
+    root: env.root,
+    params: new URLSearchParams({ renewMemberId: 'mem-exp-99' }),
+    shell: makeShell(env.root),
+  });
+
+  assert.equal(env.root.querySelector('#fd-member-search').value, 'Đỗ Hoàng Nam (nam@metagym.vn)');
+  assert.equal(env.root.querySelector('#fd-member-selected-hint').textContent.includes('Đỗ Hoàng Nam'), true);
+  assert.equal(env.root.querySelector('#fd-confirm-btn').disabled, false);
+});
