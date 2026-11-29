@@ -24,9 +24,14 @@ import 'package:meta_gym_app/features/catalog/data/catalog_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_requests_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
+import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
 import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
+import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
+import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/calls/data/calls_service.dart';
@@ -41,7 +46,9 @@ import 'package:meta_gym_app/features/profile/presentation/password_reset_contro
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
 import 'package:meta_gym_app/features/sessions/data/member_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
+import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/progress/data/member_progress_service.dart';
+import 'package:meta_gym_app/features/progress/domain/progress_models.dart';
 import 'package:meta_gym_app/features/progress/data/member_workout_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_measurement_service.dart';
@@ -51,6 +58,8 @@ import 'package:meta_gym_app/features/training/data/coach_training_service.dart'
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/nutrition_tracking_api.dart';
+import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
+import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:provider/provider.dart';
 
 class MetaGymApp extends StatefulWidget {
@@ -115,14 +124,17 @@ class MetaGymApp extends StatefulWidget {
   State<MetaGymApp> createState() => _MetaGymAppState();
 }
 
-class _MetaGymAppState extends State<MetaGymApp> {
+class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   late final ThemeModeController _themeModeController;
   late final bool _ownsThemeModeController;
   late final SessionController _sessionController;
   late final ApiCacheStatusController _apiCacheStatus;
   late final OfflineSyncManager _offlineSyncManager;
   late final ApiClient _apiClient;
+  late final MemberHomePreloadStore _memberHomePreloadStore;
   String? _prewarmedUserId;
+  bool _isAppForeground = true;
+  Timer? _plansSyncTimer;
   late final AuthService _authService;
   late final AuthController _authController;
   late final ProfileService _profileService;
@@ -162,6 +174,7 @@ class _MetaGymAppState extends State<MetaGymApp> {
     _themeModeController = widget.themeModeController ?? ThemeModeController();
     _themeModeController.restore();
     _apiCacheStatus = ApiCacheStatusController();
+    _memberHomePreloadStore = MemberHomePreloadStore();
     if (widget.sessionController case final injected?) {
       _sessionController = injected;
       _apiClient =
@@ -186,8 +199,12 @@ class _MetaGymAppState extends State<MetaGymApp> {
       session = SessionController(
         const SecureTokenStorage(),
         authApi.loadCurrentUser,
-        onClearCache: _apiClient.clearCache,
+        onClearCache: () async {
+          _memberHomePreloadStore.clear();
+          await _apiClient.clearCache();
+        },
         onOfflineSessionRestored: _apiCacheStatus.recordCacheFallback,
+        onUserPreloaded: _handleUserPreloadedDuringSplash,
       );
       _sessionController = session;
     }
@@ -196,11 +213,15 @@ class _MetaGymAppState extends State<MetaGymApp> {
     _profileService = widget.profileService ?? ProfileApi(_apiClient);
     _profileController = ProfileController(_profileService, _sessionController);
     _passwordResetController = PasswordResetController(_profileService);
+    if (widget.sessionController == null) {
+      _realtime = MetaGymRealtime(_apiClient, _sessionController);
+    }
     _catalogService = widget.catalogService ?? CatalogApi(_apiClient);
     _membershipService = widget.membershipService ?? MembershipApi(_apiClient);
     _membershipController = MembershipController(
       _membershipService,
       session: _sessionController,
+      realtime: _realtime,
     );
     _coachSelectionService =
         widget.coachSelectionService ?? CoachSelectionApi(_apiClient);
@@ -235,9 +256,6 @@ class _MetaGymAppState extends State<MetaGymApp> {
     _messagingService = widget.messagingService ?? MessagingApi(_apiClient);
     _callsService = widget.callsService ?? CallsApi(_apiClient);
     _aiService = widget.aiService ?? AiApi(_apiClient);
-    if (widget.sessionController == null) {
-      _realtime = MetaGymRealtime(_apiClient, _sessionController);
-    }
     _ownsNotificationsController = widget.notificationsController == null;
     _notificationsController =
         widget.notificationsController ??
@@ -261,6 +279,231 @@ class _MetaGymAppState extends State<MetaGymApp> {
     _sessionController.addListener(_handleSessionChanged);
     _handleSessionChanged();
     _sessionController.restore();
+    if (!MetaGymTheme.isFlutterTestEnvironment) {
+      WidgetsBinding.instance.addObserver(this);
+      _plansSyncTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => _refreshPlansIfForeground(),
+      );
+      unawaited(_preloadMembershipPlansDuringSplash());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppForeground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (state == AppLifecycleState.resumed) {
+      _refreshPlansIfForeground();
+    }
+  }
+
+  void _refreshPlansIfForeground() {
+    if (MetaGymTheme.isFlutterTestEnvironment ||
+        !_isAppForeground ||
+        _apiCacheStatus.isDeviceOffline) {
+      return;
+    }
+    if (_sessionController.status != SessionStatus.authenticated ||
+        _sessionController.user?.role != UserRole.member) {
+      return;
+    }
+    unawaited(_membershipController.refreshPlansSilently());
+  }
+
+  Future<void> _preloadMembershipPlansDuringSplash() async {
+    final membershipService = _membershipService;
+    if (membershipService is MembershipApi) {
+      unawaited(
+        membershipService.readCachedPlans().then((cached) {
+          if (!mounted || cached == null) return;
+          final active = cached
+              .where((plan) => plan.isCurrentlyAvailable)
+              .toList();
+          if (active.isEmpty) return;
+          _membershipController.syncPlansFromExternal(active);
+          unawaited(
+            PlanCardImageCache.prewarmWithClient(
+              _apiClient,
+              active,
+              context: _navigatorKey.currentContext,
+            ),
+          );
+        }).catchError((_) {}),
+      );
+    }
+    try {
+      final fetched = await membershipService.getPlans();
+      if (!mounted) return;
+      final active = fetched
+          .where((plan) => plan.isCurrentlyAvailable)
+          .toList();
+      _membershipController.syncPlansFromExternal(active);
+      await PlanCardImageCache.prewarmWithClient(
+        _apiClient,
+        active,
+        context: _navigatorKey.currentContext,
+      );
+    } catch (_) {}
+  }
+
+  void _handleUserPreloadedDuringSplash(AuthUser user) {
+    if (MetaGymTheme.isFlutterTestEnvironment || user.role != UserRole.member) {
+      return;
+    }
+    unawaited(_preloadMemberHomeDuringSplash(user.id));
+  }
+
+  Future<void> _preloadMemberHomeDuringSplash(String userId) async {
+    await _memberHomePreloadStore.runOrJoin(userId, () async {
+      MemberCoachRelationship? relationship;
+      Map<String, String> coachNames = const {};
+      NutritionGuide? activeNutrition;
+      TrainingPlan? activePlan;
+      List<TrainingSession> sessions = const [];
+      List<Membership> memberships = const [];
+      List<MembershipPlan> plans = const [];
+      List<MemberCoachRequest> coachRequests = const [];
+      ProgressSummary? progressSummary;
+      Object? firstError;
+
+      final coachingService = _memberCoachingService;
+      final nutritionService = _memberNutritionService;
+      final trainingService = _memberTrainingService;
+      final sessionsService = _memberSessionsService;
+      final journalService = _memberJournalService;
+      final progressService = _memberProgressService;
+
+      await Future.wait<void>([
+        () async {
+          try {
+            relationship = await coachingService.getCurrentRelationship();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            coachNames = await coachingService.getCoachNames();
+          } catch (_) {}
+        }(),
+        () async {
+          try {
+            coachRequests = await coachingService.getRequests();
+          } catch (_) {}
+        }(),
+        () async {
+          try {
+            final guide = await nutritionService.getActive();
+            if (guide != null && guide.status == 'ACTIVE') {
+              activeNutrition = guide;
+            }
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            activePlan = await trainingService.getActive();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            final baseSessionsFuture = sessionsService.getMine();
+            final bookingsFuture = sessionsService is MemberSessionsApi
+                ? CoachV2Api(sessionsService.client).list('/coach-bookings')
+                : Future<List<Map<String, dynamic>>>.value(const []);
+            final baseSessions = await baseSessionsFuture;
+            final bookings = await bookingsFuture;
+            if (sessionsService is MemberSessionsApi && mounted) {
+              unawaited(
+                _notificationsController
+                    .syncUpcomingBookings(bookings)
+                    .catchError((_) {}),
+              );
+            }
+            sessions = [
+              ...baseSessions,
+              for (final booking in bookings)
+                TrainingSession(
+                  id: booking['id'] as String,
+                  title: 'Buổi tập với Coach',
+                  scheduledStartAt: booking['startsAt'] as String,
+                  scheduledEndAt: booking['endsAt'] as String,
+                  status: booking['status'] == 'BOOKED'
+                      ? 'SCHEDULED'
+                      : booking['status'] as String,
+                ),
+            ];
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            memberships = await _membershipService.getCurrentMemberships();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            final fetched = await _membershipService.getPlans();
+            plans = fetched
+                .where((plan) => plan.isCurrentlyAvailable)
+                .toList();
+            if (mounted) {
+              _membershipController.syncPlansFromExternal(plans);
+            }
+            if (mounted && plans.isNotEmpty) {
+              unawaited(
+                PlanCardImageCache.prewarmWithClient(
+                  _apiClient,
+                  plans,
+                  context: _navigatorKey.currentContext,
+                ),
+              );
+            }
+          } catch (_) {}
+        }(),
+        if (journalService is MemberJournalApi)
+          () async {
+            try {
+              progressSummary = ProgressSummary(
+                workoutCount: await journalService.getCount(),
+                mealCount: 0,
+                progressPhotoCount: 0,
+              );
+            } catch (_) {}
+          }()
+        else
+          () async {
+            try {
+              progressSummary = await progressService.getSummary();
+            } catch (_) {}
+          }(),
+      ]);
+
+      return MemberHomeSnapshot(
+        userId: userId,
+        memberships: memberships,
+        plans: plans,
+        activeRelationship: relationship,
+        coachNames: coachNames,
+        coachRequests: coachRequests,
+        activeNutrition: activeNutrition,
+        activePlan: activePlan,
+        sessions: sessions,
+        progressSummary: progressSummary,
+        loadedAt: DateTime.now(),
+        loadError: firstError == null
+            ? null
+            : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.',
+      );
+    });
   }
 
   void _handleSessionChanged() {
@@ -269,6 +512,7 @@ class _MetaGymAppState extends State<MetaGymApp> {
     if (_sessionController.status != SessionStatus.authenticated ||
         user == null) {
       _prewarmedUserId = null;
+      _memberHomePreloadStore.clear();
       return;
     }
     if (_prewarmedUserId == user.id) return;
@@ -315,6 +559,10 @@ class _MetaGymAppState extends State<MetaGymApp> {
 
   @override
   void dispose() {
+    if (!MetaGymTheme.isFlutterTestEnvironment) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
+    _plansSyncTimer?.cancel();
     _sessionController.removeListener(_handleSessionChanged);
     _offlineSyncManager.dispose();
     if (_ownsNotificationsController) {
@@ -338,6 +586,7 @@ class _MetaGymAppState extends State<MetaGymApp> {
     return MultiProvider(
       providers: [
         Provider<ApiClient>.value(value: _apiClient),
+        Provider<MemberHomePreloadStore>.value(value: _memberHomePreloadStore),
         ChangeNotifierProvider<ApiCacheStatusController>.value(
           value: _apiCacheStatus,
         ),

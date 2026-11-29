@@ -21,6 +21,7 @@ class SessionController extends ChangeNotifier {
     CachedUserStorage? cachedUserStorage,
     this.onClearCache,
     this.onOfflineSessionRestored,
+    this.onUserPreloaded,
     this.allowLocalDemoTokens = ApiClient.localDemoFromEnvironment,
   }) : _preferenceStorage =
            preferenceStorage ??
@@ -39,6 +40,7 @@ class SessionController extends ChangeNotifier {
   final CachedUserStorage? _cachedUserStorage;
   final Future<void> Function()? onClearCache;
   final void Function(DateTime savedAt)? onOfflineSessionRestored;
+  final void Function(AuthUser user)? onUserPreloaded;
   final bool allowLocalDemoTokens;
 
   SessionStatus _status = SessionStatus.restoring;
@@ -114,6 +116,7 @@ class SessionController extends ChangeNotifier {
     try {
       final loaded = await _loadCurrentUser(token);
       _user = loaded;
+      onUserPreloaded?.call(loaded);
       if (_rememberMe) {
         await _persistCachedUserSafely(loaded);
       }
@@ -130,6 +133,7 @@ class SessionController extends ChangeNotifier {
         final snapshot = await _readCachedUserSafely();
         if (snapshot != null) {
           _user = snapshot.user;
+          onUserPreloaded?.call(snapshot.user);
           onOfflineSessionRestored?.call(snapshot.savedAt);
         } else {
           _accessToken = null;

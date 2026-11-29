@@ -26,16 +26,22 @@ void main() {
 
   test('restores the user role from a valid stored token', () async {
     final storage = _MemoryTokenStorage('secure-token');
-    final controller = SessionController(storage, (token) async {
-      expect(token, 'secure-token');
-      return member;
-    });
+    AuthUser? preloaded;
+    final controller = SessionController(
+      storage,
+      (token) async {
+        expect(token, 'secure-token');
+        return member;
+      },
+      onUserPreloaded: (user) => preloaded = user,
+    );
 
     await controller.restore();
 
     expect(controller.status, SessionStatus.authenticated);
     expect(controller.user?.role, UserRole.member);
     expect(controller.accessToken, 'secure-token');
+    expect(preloaded?.id, member.id);
   });
 
   test('an expired token clears the session only once', () async {

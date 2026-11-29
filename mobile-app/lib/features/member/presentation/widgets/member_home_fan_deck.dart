@@ -5,93 +5,145 @@ import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
+import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
+import 'package:meta_gym_app/features/membership/presentation/widgets/membership_tier_widgets.dart';
 
-class _FanTierItem {
-  const _FanTierItem({
-    required this.badge,
-    required this.title,
-    required this.price,
-    required this.subtitle,
-    required this.frontAsset,
-    required this.backAsset,
-    required this.accentColor,
-  });
-
-  final String badge;
-  final String title;
-  final String price;
-  final String subtitle;
-  final String frontAsset;
-  final String backAsset;
-  final Color accentColor;
-}
-
-/// Khu vực "Đặc quyền Hội viên" dạng bộ thẻ quạt 4 hạng (Đồng / Bạc / Vàng / Kim Cương)
+/// Khu vực "Đặc quyền Hội viên" dạng bộ thẻ quạt đồng bộ theo danh sách gói đang mở bán,
 /// sử dụng thẻ đứng chuẩn CR80, hỗ trợ vuốt ngang mượt và chạm thẻ giữa để lật 3D xem mặt sau.
 class MemberHomeFanDeck extends StatefulWidget {
-  const MemberHomeFanDeck({required this.onOpenMembership, super.key});
+  const MemberHomeFanDeck({
+    required this.plans,
+    required this.onOpenMembership,
+    this.isLoading = false,
+    super.key,
+  });
 
+  /// Danh sách gói mẫu dùng riêng cho chế độ preview và test widget độc lập.
+  static const List<MembershipPlan> previewPlans = [
+    MembershipPlan(
+      id: 'preview-bronze',
+      name: 'Thẻ Đồng — Starter',
+      price: 890000,
+      durationDays: 30,
+      status: 'ACTIVE',
+      cardTier: 'BRONZE',
+      cardHighlights: [
+        'Quẹt thẻ NFC vào phòng tập',
+        'Tủ khóa cá nhân',
+      ],
+    ),
+    MembershipPlan(
+      id: 'preview-silver',
+      name: 'Thẻ Bạc — Plus',
+      price: 2490000,
+      durationDays: 90,
+      status: 'ACTIVE',
+      cardTier: 'SILVER',
+      cardHighlights: [
+        'Quẹt thẻ NFC',
+        'Tặng 1 lần InBody',
+        'Giảm 3% PT',
+      ],
+    ),
+    MembershipPlan(
+      id: 'preview-gold',
+      name: 'Thẻ Vàng — Pro VIP',
+      price: 4490000,
+      durationDays: 180,
+      status: 'ACTIVE',
+      cardTier: 'GOLD',
+      cardHighlights: [
+        'Quẹt thẻ NFC',
+        'InBody hàng tháng',
+        'Tặng 2 buổi PT 1:1',
+      ],
+    ),
+    MembershipPlan(
+      id: 'preview-diamond',
+      name: 'Thẻ Kim Cương — Elite',
+      price: 8490000,
+      durationDays: 365,
+      status: 'ACTIVE',
+      cardTier: 'DIAMOND',
+      cardHighlights: [
+        'Thẻ kim loại VIP',
+        'InBody không giới hạn',
+        'Ưu tiên Coach',
+      ],
+    ),
+  ];
+
+  final List<MembershipPlan> plans;
   final VoidCallback onOpenMembership;
+  final bool isLoading;
 
   @override
   State<MemberHomeFanDeck> createState() => _MemberHomeFanDeckState();
 }
 
 class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
-  static const _tiers = <_FanTierItem>[
-    _FanTierItem(
-      badge: 'Hạng Đồng · 1 Tháng',
-      title: 'Thẻ Đồng — Starter',
-      price: '890.000đ / tháng',
-      subtitle: 'Quẹt thẻ NFC vào phòng tập · Tủ khóa cá nhân',
-      frontAsset: 'assets/images/membership/card_bronze.jpg',
-      backAsset: 'assets/images/membership/card_bronze_horizontal.jpg',
-      accentColor: Color(0xFFCD8B5B),
-    ),
-    _FanTierItem(
-      badge: 'Hạng Bạc · 3 Tháng',
-      title: 'Thẻ Bạc — Plus',
-      price: '2.490.000đ / 3 tháng',
-      subtitle: 'Quẹt thẻ NFC · Tặng 1 lần InBody · Giảm 3% PT',
-      frontAsset: 'assets/images/membership/card_silver.jpg',
-      backAsset: 'assets/images/membership/card_silver_horizontal.jpg',
-      accentColor: Color(0xFFA9C7E8),
-    ),
-    _FanTierItem(
-      badge: 'Phổ biến nhất · 6 Tháng',
-      title: 'Thẻ Vàng — Pro VIP',
-      price: '4.490.000đ / 6 tháng',
-      subtitle: 'Quẹt thẻ NFC · InBody hàng tháng · Tặng 2 buổi PT 1:1',
-      frontAsset: 'assets/images/membership/card_gold.jpg',
-      backAsset: 'assets/images/membership/card_gold_horizontal.jpg',
-      accentColor: Color(0xFFF5B041),
-    ),
-    _FanTierItem(
-      badge: 'Kim Cương · 12 Tháng',
-      title: 'Thẻ Kim Cương — Elite',
-      price: '8.490.000đ / năm',
-      subtitle: 'Thẻ kim loại VIP · InBody không giới hạn · Ưu tiên Coach',
-      frontAsset: 'assets/images/membership/card_diamond.jpg',
-      backAsset: 'assets/images/membership/card_diamond_horizontal.jpg',
-      accentColor: Color(0xFF70AEE8),
-    ),
-  ];
-
-  int _activeIndex = 2; // Mặc định: Thẻ Vàng — Pro VIP
+  late List<MembershipPlan> _sortedPlans;
+  String? _selectedPlanId;
+  int _activeIndex = 0;
   bool _centerFlipped = false;
   double _dragAccumX = 0.0;
   bool _isDragging = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _syncPlans(resetDefault: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant MemberHomeFanDeck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.plans, widget.plans) ||
+        oldWidget.plans.length != widget.plans.length) {
+      _syncPlans(resetDefault: false);
+    }
+  }
+
+  void _syncPlans({required bool resetDefault}) {
+    _sortedPlans = sortMembershipPlansForDeck(widget.plans);
+    if (_sortedPlans.isEmpty) {
+      _selectedPlanId = null;
+      _activeIndex = 0;
+      _centerFlipped = false;
+      _dragAccumX = 0.0;
+      _isDragging = false;
+      return;
+    }
+
+    if (!resetDefault && _selectedPlanId != null) {
+      final preserved = _sortedPlans.indexWhere((p) => p.id == _selectedPlanId);
+      if (preserved >= 0) {
+        _activeIndex = preserved;
+        return;
+      }
+    }
+
+    _activeIndex = defaultMembershipDeckIndex(_sortedPlans);
+    _selectedPlanId = _sortedPlans[_activeIndex].id;
+    _centerFlipped = false;
+    _dragAccumX = 0.0;
+    _isDragging = false;
+  }
+
   void _selectIndex(int index, {bool toggleIfActive = false}) {
+    if (_sortedPlans.isEmpty) return;
     if (!MetaGymTheme.isFlutterTestEnvironment) {
       HapticFeedback.lightImpact();
     }
-    final normalized = (index + _tiers.length) % _tiers.length;
+    final len = _sortedPlans.length;
+    final normalized = (index % len + len) % len;
     setState(() {
       if (normalized == _activeIndex && toggleIfActive) {
         _centerFlipped = !_centerFlipped;
       } else if (normalized != _activeIndex) {
         _activeIndex = normalized;
+        _selectedPlanId = _sortedPlans[normalized].id;
         _centerFlipped = false;
       }
       _dragAccumX = 0.0;
@@ -99,12 +151,57 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
     });
   }
 
-  int _relativePosition(int index) {
-    final diff = (index - _activeIndex + _tiers.length) % _tiers.length;
+  int _relativePosition(int index, int len) {
+    if (len <= 1) return 0;
+    final diff = (index - _activeIndex + len) % len;
     if (diff == 0) return 0; // Center
+    if (len == 2) return 1; // Right only
+    if (len == 3) return diff == 1 ? 1 : -1; // Left & Right
     if (diff == 1) return 1; // Right
-    if (diff == _tiers.length - 1) return -1; // Left
-    return 2; // Back
+    if (diff == len - 1) return -1; // Left
+    if (diff == 2) return 2; // Back
+    return 3; // Hidden extra cards beyond 4
+  }
+
+  Widget _buildSectionHeader(MetaGymPalette palette) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        const MetaGymSvgIcon(
+          MetaGymIcons.premiumCrown,
+          size: 18,
+          fallbackIcon: Icons.workspace_premium_outlined,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'Đặc quyền Hội viên',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        InkWell(
+          onTap: widget.onOpenMembership,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Text(
+              'Xem tất cả ›',
+              style: TextStyle(
+                color: palette.primaryText,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -116,94 +213,169 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
     final duration = reducedMotion
         ? Duration.zero
         : const Duration(milliseconds: 300);
-    final activeTier = _tiers[_activeIndex];
 
-    // Vẽ từ sau ra trước: pos 2 -> pos -1 & 1 -> pos 0 (nổi trên cùng)
-    final drawOrder = List<int>.generate(_tiers.length, (i) => i)
+    if (_sortedPlans.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSectionHeader(palette),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+            decoration: BoxDecoration(
+              color: palette.surfaceSolid,
+              borderRadius: BorderRadius.circular(MetaGymTheme.radiusCard),
+              border: Border.all(color: palette.borderSolid),
+            ),
+            child: widget.isLoading
+                ? Column(
+                    children: [
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: MetaGymTheme.brandOrange,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Đang cập nhật các gói hội viên...',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    children: [
+                      Text(
+                        'Hiện chưa có gói tập đang mở bán.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: widget.onOpenMembership,
+                          borderRadius: BorderRadius.circular(999),
+                          child: Ink(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: MetaGymTheme.brandOrange.withValues(
+                                alpha: 0.14,
+                              ),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: MetaGymTheme.brandOrange.withValues(
+                                  alpha: 0.55,
+                                ),
+                                width: 1.0,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                'Xem gói tập ›',
+                                style: TextStyle(
+                                  color: palette.primaryText,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.0,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      );
+    }
+
+    final safeIndex = _activeIndex.clamp(0, _sortedPlans.length - 1);
+    final activePlan = _sortedPlans[safeIndex];
+    final activeTier = resolveMembershipTierInfo(
+      cardTier: activePlan.cardTier,
+      planName: activePlan.name,
+      durationDays: activePlan.durationDays,
+    );
+    final durationTag = formatMembershipDurationTag(activePlan.durationDays);
+    final badgeText = activeTier.kind == MembershipTierKind.gold
+        ? 'Phổ biến nhất · $durationTag'
+        : '${activeTier.tierLabel} · $durationTag';
+    final priceText =
+        '${formatMembershipMoney(activePlan.price)} ${formatMembershipPeriodSuffix(activePlan.durationDays)}';
+    final subtitleText = resolveMembershipPlanSubtitle(activePlan, activeTier);
+
+    final len = _sortedPlans.length;
+    // Vẽ từ sau ra trước: pos 3 (ẩn) -> pos 2 -> pos -1 & 1 -> pos 0 (nổi trên cùng)
+    final drawOrder = List<int>.generate(len, (i) => i)
       ..sort((a, b) {
         int priority(int pos) => switch (pos) {
-          2 => 0,
-          -1 => 1,
-          1 => 2,
-          _ => 3,
+          3 => 0,
+          2 => 1,
+          -1 => 2,
+          1 => 3,
+          _ => 4,
         };
-        return priority(_relativePosition(a))
-            .compareTo(priority(_relativePosition(b)));
+        return priority(_relativePosition(a, len))
+            .compareTo(priority(_relativePosition(b, len)));
       });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const MetaGymSvgIcon(
-              MetaGymIcons.premiumCrown,
-              size: 18,
-              fallbackIcon: Icons.workspace_premium_outlined,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                'Đặc quyền Hội viên',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            InkWell(
-              onTap: widget.onOpenMembership,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: Text(
-                  'Xem tất cả ›',
-                  style: TextStyle(
-                    color: palette.primaryText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        _buildSectionHeader(palette),
         const SizedBox(height: 10),
         // Sân khấu thẻ quạt ngang CR80 full-bleed tràn sát 2 mép màn hình + lật 3D
         GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) {
-            setState(() {
-              _isDragging = true;
-              _dragAccumX = 0.0;
-            });
-          },
-          onHorizontalDragUpdate: (details) {
-            setState(() => _dragAccumX += details.delta.dx);
-          },
-          onHorizontalDragEnd: (details) {
-            final vx = details.primaryVelocity ?? 0;
-            if (vx < -140 || _dragAccumX < -44) {
-              _selectIndex(_activeIndex + 1);
-            } else if (vx > 140 || _dragAccumX > 44) {
-              _selectIndex(_activeIndex - 1);
-            } else {
-              setState(() {
-                _isDragging = false;
-                _dragAccumX = 0.0;
-              });
-            }
-          },
-          onHorizontalDragCancel: () {
-            setState(() {
-              _isDragging = false;
-              _dragAccumX = 0.0;
-            });
-          },
+          onHorizontalDragStart: len <= 1
+              ? null
+              : (_) {
+                  setState(() {
+                    _isDragging = true;
+                    _dragAccumX = 0.0;
+                  });
+                },
+          onHorizontalDragUpdate: len <= 1
+              ? null
+              : (details) {
+                  setState(() => _dragAccumX += details.delta.dx);
+                },
+          onHorizontalDragEnd: len <= 1
+              ? null
+              : (details) {
+                  final vx = details.primaryVelocity ?? 0;
+                  if (vx < -140 || _dragAccumX < -44) {
+                    _selectIndex(safeIndex + 1);
+                  } else if (vx > 140 || _dragAccumX > 44) {
+                    _selectIndex(safeIndex - 1);
+                  } else {
+                    setState(() {
+                      _isDragging = false;
+                      _dragAccumX = 0.0;
+                    });
+                  }
+                },
+          onHorizontalDragCancel: len <= 1
+              ? null
+              : () {
+                  setState(() {
+                    _isDragging = false;
+                    _dragAccumX = 0.0;
+                  });
+                },
           child: Builder(
             builder: (context) {
               final screenW = MediaQuery.sizeOf(context).width;
@@ -227,7 +399,7 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                         for (final idx in drawOrder)
                           _buildFanCard(
                             idx: idx,
-                            pos: _relativePosition(idx),
+                            pos: _relativePosition(idx, len),
                             centerX: screenW / 2,
                             cardW: cardW,
                             cardH: cardH,
@@ -255,17 +427,21 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 child: Column(
-                  key: ValueKey<int>(_activeIndex),
+                  key: ValueKey<String>(activePlan.id),
                   children: [
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        MetaGymSvgIcon(MetaGymIcons.socialStarRating, size: 13, fallbackIcon: Icons.star_rounded),
+                        const MetaGymSvgIcon(
+                          MetaGymIcons.socialStarRating,
+                          size: 13,
+                          fallbackIcon: Icons.star_rounded,
+                        ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            activeTier.badge,
+                            badgeText,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
@@ -281,7 +457,7 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      activeTier.title,
+                      activePlan.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -295,7 +471,7 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      activeTier.price,
+                      priceText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -308,7 +484,7 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      activeTier.subtitle,
+                      subtitleText,
                       maxLines: 2,
                       textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
@@ -325,37 +501,39 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: List.generate(_tiers.length, (i) {
-                      final active = i == _activeIndex;
-                      return GestureDetector(
-                        onTap: () => _selectIndex(i),
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 3.5,
-                            vertical: 8,
-                          ),
-                          child: AnimatedContainer(
-                            duration: duration,
-                            curve: Curves.easeOutCubic,
-                            width: active ? 20 : 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? MetaGymTheme.brandOrange
-                                  : palette.textSecondary.withValues(
-                                      alpha: 0.38,
-                                    ),
-                              borderRadius: BorderRadius.circular(999),
+                  if (len > 1) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: List.generate(len, (i) {
+                        final active = i == safeIndex;
+                        return GestureDetector(
+                          onTap: () => _selectIndex(i),
+                          behavior: HitTestBehavior.opaque,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 3.5,
+                              vertical: 8,
+                            ),
+                            child: AnimatedContainer(
+                              duration: duration,
+                              curve: Curves.easeOutCubic,
+                              width: active ? 20 : 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: active
+                                    ? MetaGymTheme.brandOrange
+                                    : palette.textSecondary.withValues(
+                                        alpha: 0.38,
+                                      ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
-                  ),
-                  const SizedBox(width: 14),
+                        );
+                      }),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
                   Material(
                     color: Colors.transparent,
                     child: InkWell(
@@ -400,8 +578,9 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
   }
 
   Widget _buildCardFrame({
-    required _FanTierItem tier,
-    required String assetPath,
+    required MembershipPlan plan,
+    required String? imageUrl,
+    required String fallbackAsset,
     required bool isCenter,
     int quarterTurns = 0,
     double extraShadow = 0.0,
@@ -423,17 +602,15 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
     clipBehavior: Clip.antiAlias,
     child: RotatedBox(
       quarterTurns: quarterTurns,
-      child: Image.asset(
-        assetPath,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => Container(
+      child: MembershipPlanCardImage(
+        imageUrl: imageUrl,
+        fallbackAsset: fallbackAsset,
+        errorBuilder: (_) => Container(
           color: MetaGymTheme.elevatedSurface,
           alignment: Alignment.center,
           padding: const EdgeInsets.all(8),
           child: Text(
-            tier.title,
+            plan.name,
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: MetaGymTheme.textPrimary,
@@ -457,7 +634,12 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
     required bool reducedMotion,
     required Duration duration,
   }) {
-    final tier = _tiers[idx];
+    final plan = _sortedPlans[idx];
+    final tier = resolveMembershipTierInfo(
+      cardTier: plan.cardTier,
+      planName: plan.name,
+      durationDays: plan.durationDays,
+    );
     final (dx, dy, angleDeg, scale, opacity) = switch (pos) {
       0 => (dragOffset, 4.0, 0.0, 1.0, 1.0),
       -1 => (
@@ -474,12 +656,14 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
         0.86,
         _centerFlipped ? 0.25 : 0.88,
       ),
-      _ => (0.0, 26.0, 0.0, 0.76, _centerFlipped ? 0.15 : 0.32),
+      2 => (0.0, 26.0, 0.0, 0.76, _centerFlipped ? 0.15 : 0.32),
+      _ => (0.0, 26.0, 0.0, 0.72, 0.0),
     };
 
     final frontCard = _buildCardFrame(
-      tier: tier,
-      assetPath: tier.frontAsset,
+      plan: plan,
+      imageUrl: plan.frontImageUrl,
+      fallbackAsset: tier.verticalCardAsset,
       isCenter: pos == 0,
     );
 
@@ -499,16 +683,18 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                       alignment: Alignment.center,
                       transform: Matrix4.rotationY(math.pi),
                       child: _buildCardFrame(
-                        tier: tier,
-                        assetPath: tier.backAsset,
+                        plan: plan,
+                        imageUrl: plan.backImageUrl,
+                        fallbackAsset: tier.horizontalCardAsset,
                         isCenter: true,
                         quarterTurns: 1,
                         extraShadow: edgeSin,
                       ),
                     )
                   : _buildCardFrame(
-                      tier: tier,
-                      assetPath: tier.frontAsset,
+                      plan: plan,
+                      imageUrl: plan.frontImageUrl,
+                      fallbackAsset: tier.verticalCardAsset,
                       isCenter: true,
                       extraShadow: edgeSin,
                     );
@@ -567,20 +753,23 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
       top: dy,
       width: cardW,
       height: cardH,
-      child: GestureDetector(
-        onTap: () => _selectIndex(idx, toggleIfActive: true),
-        child: AnimatedOpacity(
-          duration: duration,
-          opacity: opacity,
-          child: AnimatedRotation(
+      child: IgnorePointer(
+        ignoring: pos == 3,
+        child: GestureDetector(
+          onTap: () => _selectIndex(idx, toggleIfActive: true),
+          child: AnimatedOpacity(
             duration: duration,
-            curve: Curves.easeOutCubic,
-            turns: angleDeg / 360.0,
-            child: AnimatedScale(
+            opacity: opacity,
+            child: AnimatedRotation(
               duration: duration,
               curve: Curves.easeOutCubic,
-              scale: scale,
-              child: faceContent,
+              turns: angleDeg / 360.0,
+              child: AnimatedScale(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                scale: scale,
+                child: faceContent,
+              ),
             ),
           ),
         ),
