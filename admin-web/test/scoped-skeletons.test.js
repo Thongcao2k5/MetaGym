@@ -197,5 +197,9 @@ test('Scoped skeletons keep fixed headers, filter bars, and KPI shells mounted d
     assert.ok(env.root.querySelector('#settings-container.media-settings-grid'), 'Media Settings keeps .media-settings-grid layout during loading');
     df.flushAll();
     await pending;
+    const container = env.root.querySelector('#settings-container');
+    assert.equal(container.classList.contains('media-settings-grid'), false, 'Container must drop .media-settings-grid once form renders so form occupies 100% width');
+    assert.equal(container.getAttribute('aria-busy'), null);
+    assert.ok(env.root.querySelector('#media-settings-form.media-settings-grid'), 'Loaded form owns the 2-column .media-settings-grid layout');
   }
 });
