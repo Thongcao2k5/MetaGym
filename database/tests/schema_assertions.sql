@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 76 THEN
-    RAISE EXCEPTION 'Expected 76 public tables, found %', table_count;
+  IF table_count <> 78 THEN
+    RAISE EXCEPTION 'Expected 78 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -41,7 +41,8 @@ DECLARE
     'api_keys', 'api_logs', 'image_views', 'system_settings',
     'staff_profiles', 'vouchers', 'voucher_redemptions',
     'user_device_tokens', 'user_notification_preferences',
-    'admin_notification_broadcasts', 'notification_delivery_logs'
+    'admin_notification_broadcasts', 'notification_delivery_logs',
+    'news_categories', 'news_articles'
   ];
   missing_tables text[];
 BEGIN
@@ -196,7 +197,11 @@ DECLARE
     'ix_equipment_icon_media_id',
     'uq_coach_notifications_dedupe_key',
     'ix_notification_delivery_logs_retry',
-    'ix_notification_delivery_logs_notification'
+    'ix_notification_delivery_logs_notification',
+    'ix_news_articles_category',
+    'ix_news_articles_status_published',
+    'ix_news_articles_author',
+    'ix_news_articles_cover_media'
   ];
   missing_indexes text[];
 BEGIN
