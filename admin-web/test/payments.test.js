@@ -364,4 +364,29 @@ test('Counter Gym payment preselects member when renewMemberId is passed in quer
   assert.equal(env.root.querySelector('#fd-member-search').value, 'Đỗ Hoàng Nam (nam@metagym.vn)');
   assert.equal(env.root.querySelector('#fd-member-selected-hint').textContent.includes('Đỗ Hoàng Nam'), true);
   assert.equal(env.root.querySelector('#fd-confirm-btn').disabled, false);
+
+  // Toggle collapse -> hides #fd-pos-body, updates aria-expanded, and persists on reload
+  const toggleBtn = env.root.querySelector('#fd-pos-toggle');
+  const posBody = env.root.querySelector('#fd-pos-body');
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+  assert.equal(posBody.hidden, false);
+
+  toggleBtn.click();
+  assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
+  assert.equal(posBody.hidden, true);
+  assert.equal(toggleBtn.textContent.includes('Mở rộng'), true);
+
+  // Reload without renewMemberId keeps collapsed state
+  await renderPaymentsPage({ root: env.root, params: new URLSearchParams(), shell: makeShell(env.root) });
+  assert.equal(env.root.querySelector('#fd-pos-body').hidden, true);
+  assert.equal(env.root.querySelector('#fd-pos-toggle').getAttribute('aria-expanded'), 'false');
+
+  // Opening with renewMemberId automatically expands POS card
+  await renderPaymentsPage({
+    root: env.root,
+    params: new URLSearchParams({ renewMemberId: 'mem-exp-99' }),
+    shell: makeShell(env.root),
+  });
+  assert.equal(env.root.querySelector('#fd-pos-body').hidden, false);
+  assert.equal(env.root.querySelector('#fd-pos-toggle').getAttribute('aria-expanded'), 'true');
 });

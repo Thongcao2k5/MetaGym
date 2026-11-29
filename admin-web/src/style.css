@@ -7183,3 +7183,25 @@ body.meta-scroll-locked {
   width: 44px;
   vertical-align: middle;
 }
+
+.pos-card-head {
+  align-items: center;
+  gap: 12px;
+}
+
+.pos-card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.pos-toggle-btn svg {
+  transition: transform var(--t-fast);
+  transform: rotate(180deg);
+}
+
+.pos-toggle-btn.is-collapsed svg {
+  transform: rotate(0deg);
+}

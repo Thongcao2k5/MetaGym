@@ -35,6 +35,32 @@ import { updateQuery } from '../state/router.js';
  * - Reuses the exact same UUID when retrying an identical payload after a network/5xx error.
  * - Resets to a fresh UUID after a confirmed success.
  */
+const POS_COLLAPSED_KEY = 'metagym_admin_payments_pos_collapsed';
+let posCollapsedFallback = false;
+
+function readPosCollapsed() {
+  try {
+    if (globalThis.localStorage) {
+      return globalThis.localStorage.getItem(POS_COLLAPSED_KEY) === '1';
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return posCollapsedFallback;
+}
+
+function writePosCollapsed(collapsed) {
+  posCollapsedFallback = Boolean(collapsed);
+  try {
+    if (globalThis.localStorage) {
+      if (collapsed) globalThis.localStorage.setItem(POS_COLLAPSED_KEY, '1');
+      else globalThis.localStorage.removeItem(POS_COLLAPSED_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export function createIdempotencyManager(uuidFn = generateUuid) {
   let activeSignature = null;
   let activeKey = null;
@@ -212,6 +238,8 @@ export async function renderPaymentsPage({ root, params, shell }) {
   const to = params?.get('to') || '';
   const adjusted = params?.get('adjusted') || '';
   const renewMemberId = params?.get('renewMemberId') || '';
+  let posCollapsed = renewMemberId ? false : readPosCollapsed();
+  if (renewMemberId) writePosCollapsed(false);
   const page = Math.max(1, Number(params?.get('page')) || 1);
   const pageSize = Math.max(1, Number(params?.get('pageSize')) || 10);
   const hasFilter = Boolean(statusFilter || methodFilter || search || from || to || adjusted);
@@ -246,15 +274,24 @@ export async function renderPaymentsPage({ root, params, shell }) {
     </button>
   </form>`;
 
-  const buildPosLoadingShellHtml = () => `<section class="meta-card stack-16" aria-label="Ghi nhận thanh toán gói Gym tại quầy">
-    <div class="card-header-row" style="margin-bottom:0">
-      <div>
-        <h2 class="card-title-text">Ghi nhận thanh toán gói Gym tại quầy</h2>
-        <p class="card-sub">CHỈ áp dụng cho Gói Gym · Tìm kiếm hội viên ACTIVE trực tiếp trên máy chủ (hỗ trợ danh sách &gt;100 hội viên).</p>
-      </div>
-      <span class="meta-badge meta-badge-info">Chỉ gói Gym đang mở bán</span>
+  const buildPosHeaderHtml = (collapsed, summaryText = '') => `<div class="card-header-row pos-card-head" style="margin-bottom:0">
+    <div style="min-width:0">
+      <h2 class="card-title-text">Ghi nhận thanh toán gói Gym tại quầy</h2>
+      <p class="card-sub">${collapsed && summaryText
+        ? esc(summaryText)
+        : 'CHỈ áp dụng cho Gói Gym · Tìm kiếm hội viên ACTIVE trực tiếp trên máy chủ (hỗ trợ danh sách &gt;100 hội viên).'}</p>
     </div>
-    <div class="grid-split">
+    <div class="pos-card-head-actions">
+      <span class="meta-badge meta-badge-info">Chỉ gói Gym đang mở bán</span>
+      <button type="button" class="btn btn-graphite btn-sm pos-toggle-btn ${collapsed ? 'is-collapsed' : ''}" id="fd-pos-toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-controls="fd-pos-body">
+        ${icon('chevronDown', 16)} <span id="fd-pos-toggle-label">${collapsed ? 'Mở rộng' : 'Thu gọn'}</span>
+      </button>
+    </div>
+  </div>`;
+
+  const buildPosLoadingShellHtml = () => `<section class="meta-card stack-16${posCollapsed ? ' is-collapsed' : ''}" id="fd-pos-card" aria-label="Ghi nhận thanh toán gói Gym tại quầy">
+    ${buildPosHeaderHtml(posCollapsed, 'Đang thu gọn · Bấm Mở rộng để thu tiền gói Gym tại quầy.')}
+    <div class="grid-split" id="fd-pos-body"${posCollapsed ? ' hidden' : ''}>
       <div class="stack-16">
         <div class="field combo-wrap">
           <span class="field-label">Chọn hội viên ACTIVE</span>
@@ -291,6 +328,31 @@ export async function renderPaymentsPage({ root, params, shell }) {
     section: 'payments',
     contentHtml: `<div class="stack-20">${buildPosLoadingShellHtml()}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
   });
+
+  const bindPosToggle = (getSummaryText) => {
+    const toggleBtn = root.querySelector('#fd-pos-toggle');
+    const posCard = root.querySelector('#fd-pos-card');
+    const posBody = root.querySelector('#fd-pos-body');
+    const toggleLabel = root.querySelector('#fd-pos-toggle-label');
+    const subEl = posCard?.querySelector('.card-sub');
+    if (!toggleBtn || !posBody) return;
+    toggleBtn.onclick = () => {
+      posCollapsed = !posCollapsed;
+      writePosCollapsed(posCollapsed);
+      posBody.hidden = posCollapsed;
+      posCard?.classList?.toggle('is-collapsed', posCollapsed);
+      toggleBtn.classList?.toggle('is-collapsed', posCollapsed);
+      toggleBtn.setAttribute?.('aria-expanded', posCollapsed ? 'false' : 'true');
+      if (toggleLabel) toggleLabel.textContent = posCollapsed ? 'Mở rộng' : 'Thu gọn';
+      if (subEl) {
+        subEl.textContent = posCollapsed
+          ? getSummaryText()
+          : 'CHỈ áp dụng cho Gói Gym · Tìm kiếm hội viên ACTIVE trực tiếp trên máy chủ (hỗ trợ danh sách >100 hội viên).';
+      }
+    };
+  };
+
+  bindPosToggle(() => 'Đang thu gọn · Bấm Mở rộng để thu tiền gói Gym tại quầy.');
 
   const reloadWith = (patch = {}) => {
     const next = {
@@ -519,17 +581,22 @@ export async function renderPaymentsPage({ root, params, shell }) {
       ariaLabel: 'Lịch sử giao dịch Gym',
     });
 
-    const contentHtml = `<div class="stack-20">
-      <section class="meta-card stack-16" aria-label="Ghi nhận thanh toán gói Gym tại quầy">
-        <div class="card-header-row" style="margin-bottom:0">
-          <div>
-            <h2 class="card-title-text">Ghi nhận thanh toán gói Gym tại quầy</h2>
-            <p class="card-sub">CHỈ áp dụng cho Gói Gym · Tìm kiếm hội viên ACTIVE trực tiếp trên máy chủ (hỗ trợ danh sách &gt;100 hội viên).</p>
-          </div>
-          <span class="meta-badge meta-badge-info">Chỉ gói Gym đang mở bán</span>
-        </div>
+    const getCollapsedSummary = () => {
+      if (selectedMember && selectedPlan) {
+        const amt = appliedVoucher ? Number(appliedVoucher.finalAmount) : Number(selectedPlan.price || 0);
+        return `Đang thu gọn · Đã chọn: ${selectedMember.fullName} · ${selectedPlan.name} (${vnd(amt)})`;
+      }
+      if (selectedMember) {
+        return `Đang thu gọn · Đã chọn hội viên: ${selectedMember.fullName}`;
+      }
+      return 'Đang thu gọn · Bấm Mở rộng để chọn hội viên và thu tiền gói Gym tại quầy.';
+    };
 
-        <div class="grid-split">
+    const contentHtml = `<div class="stack-20">
+      <section class="meta-card stack-16${posCollapsed ? ' is-collapsed' : ''}" id="fd-pos-card" aria-label="Ghi nhận thanh toán gói Gym tại quầy">
+        ${buildPosHeaderHtml(posCollapsed, getCollapsedSummary())}
+
+        <div class="grid-split" id="fd-pos-body"${posCollapsed ? ' hidden' : ''}>
           <div class="stack-16">
             <div class="field combo-wrap">
               <label class="field-label" for="fd-member-search">
@@ -571,6 +638,8 @@ export async function renderPaymentsPage({ root, params, shell }) {
     </div>`;
 
     shell({ section: 'payments', contentHtml });
+
+    bindPosToggle(getCollapsedSummary);
 
     // --- Wire Counter Gym Payment Combobox & Idempotency-Key Manager ---
     const memberInput = root.querySelector('#fd-member-search');
