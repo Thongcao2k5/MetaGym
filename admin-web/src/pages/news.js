@@ -44,10 +44,10 @@ function getAuthorRoleLabel(roleCode) {
 }
 
 function buildNewsSubnav(tab) {
-  return `<div class="subnav" role="tablist" aria-label="Phân mục Tin tức & Bài viết">
-    <button type="button" class="subnav-btn" role="tab" aria-selected="${tab === 'articles'}" data-news-tab="articles">${icon('newspaper', 15)} Bài viết</button>
-    <button type="button" class="subnav-btn" role="tab" aria-selected="${tab === 'categories'}" data-news-tab="categories">${icon('folder', 15)} Danh mục bài viết</button>
-  </div>`;
+  return `<nav class="media-subnav news-subnav" role="tablist" aria-label="Phân mục Tin tức & Bài viết">
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'articles'}" data-news-tab="articles">${icon('newspaper', 15)} Bài viết</button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'categories'}" data-news-tab="categories">${icon('folder', 15)} Danh mục bài viết</button>
+  </nav>`;
 }
 
 export async function renderNewsPage({ root, params, shell }) {
@@ -69,24 +69,30 @@ export async function renderNewsPage({ root, params, shell }) {
       : `<button type="button" class="btn btn-primary btn-sm" id="add-news-btn">${icon('plus', 15)} Đăng bài viết</button>`)
     : '';
 
-  const buildKpiHtml = (summary = {}, loading = false) => `<div class="kpi-grid staff-kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))"${loading ? ' aria-busy="true"' : ''}>
-    <button type="button" class="kpi-card is-coral staff-pos-kpi kpi-filter-card" data-news-kpi="ALL" aria-pressed="${statusFilter === 'ALL' && featuredFilter === 'ALL' && sortFilter !== 'views'}">
+  const buildKpiHtml = (summary = {}, loading = false) => {
+    const isAllActive = statusFilter === 'ALL' && featuredFilter === 'ALL' && sortFilter !== 'views';
+    const isPubActive = statusFilter === 'PUBLISHED';
+    const isFeatActive = featuredFilter === 'TRUE';
+    const isViewsActive = sortFilter === 'views';
+    return `<div class="kpi-grid staff-kpi-grid news-kpi-grid"${loading ? ' aria-busy="true"' : ''}>
+    <button type="button" class="kpi-card is-coral staff-pos-kpi${isAllActive ? ' is-selected' : ''}" data-news-kpi="ALL" aria-pressed="${isAllActive}">
       <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Tổng bài viết</span></div>
       <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : formatNumberVN(summary.totalArticles)}</span>
     </button>
-    <button type="button" class="kpi-card is-success staff-pos-kpi kpi-filter-card" data-news-kpi="PUBLISHED" aria-pressed="${statusFilter === 'PUBLISHED'}">
+    <button type="button" class="kpi-card is-success staff-pos-kpi${isPubActive ? ' is-selected' : ''}" data-news-kpi="PUBLISHED" aria-pressed="${isPubActive}">
       <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Đã đăng</span></div>
       <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : formatNumberVN(summary.publishedCount)}</span>
     </button>
-    <button type="button" class="kpi-card is-warning staff-pos-kpi kpi-filter-card" data-news-kpi="FEATURED" aria-pressed="${featuredFilter === 'TRUE'}">
+    <button type="button" class="kpi-card is-warning staff-pos-kpi${isFeatActive ? ' is-selected' : ''}" data-news-kpi="FEATURED" aria-pressed="${isFeatActive}">
       <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Bài viết nổi bật</span></div>
       <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : formatNumberVN(summary.featuredCount)}</span>
     </button>
-    <button type="button" class="kpi-card is-info staff-pos-kpi kpi-filter-card" data-news-kpi="VIEWS" aria-pressed="${sortFilter === 'views'}">
+    <button type="button" class="kpi-card is-info staff-pos-kpi${isViewsActive ? ' is-selected' : ''}" data-news-kpi="VIEWS" aria-pressed="${isViewsActive}">
       <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Tổng lượt xem</span></div>
       <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : formatNumberVN(summary.totalViews)}</span>
     </button>
   </div>`;
+  };
 
   const buildFilterHtml = (categories = [], authors = []) => {
     const authorValue = coachOnlyFilter ? '__COACH_ONLY__' : authorFilter;

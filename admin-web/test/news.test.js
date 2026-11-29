@@ -133,6 +133,8 @@ test('News & Articles module renders list with/without cover, Coach author, view
 
   // Sidebar entry visible for TECHNICIAN
   assert.ok(env.root.querySelector('a.meta-nav-item[href="#/admin/news"]'));
+  assert.ok(env.root.querySelector('.media-subnav .media-subnav-btn[data-news-tab="articles"][aria-selected="true"]'));
+  assert.ok(env.root.querySelector('.news-kpi-grid'));
   assert.equal(env.root.innerHTML.includes('Kỹ thuật Deadlift an toàn cho người mới'), true);
   assert.equal(env.root.innerHTML.includes('HLV Minh Tuấn'), true);
   assert.equal(env.root.innerHTML.includes('Huấn luyện viên'), true);

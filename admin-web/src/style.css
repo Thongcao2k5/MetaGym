@@ -7317,3 +7317,29 @@ body.meta-scroll-locked {
 .toggle-featured-news-btn.is-featured-active svg {
   fill: currentColor;
 }
+
+.news-subnav {
+  margin-bottom: 0;
+}
+
+.news-kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.news-kpi-grid .staff-pos-kpi {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (max-width: 1024px) {
+  .news-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .news-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
