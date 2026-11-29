@@ -158,9 +158,9 @@ export function createApp({
   );
   if (!enableLegacyWrites) app.use('/api/v1', retireLegacyWrites({ enableCoachWorkflows }));
   app.use('/api/v1/health', createHealthRouter({ database }));
-  app.use('/api/v1/payments/vnpay', createVnpayCallbacksRouter({ database, vnpay }));
-  app.use('/api/v1/payments/momo', createMomoCallbacksRouter({ database, momo }));
-  app.use('/api/v1/payments/zalopay', createZalopayCallbacksRouter({ database, zalopay }));
+  app.use('/api/v1/payments/vnpay', createVnpayCallbacksRouter({ database, vnpay, realtime, fcm }));
+  app.use('/api/v1/payments/momo', createMomoCallbacksRouter({ database, momo, realtime, fcm }));
+  app.use('/api/v1/payments/zalopay', createZalopayCallbacksRouter({ database, zalopay, realtime, fcm }));
   app.use('/api/v1', createPasswordResetsRouter({ database, sendPasswordResetCode }));
   app.use('/api/v1', createMediaRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createSystemInfoRouter({ database, jwtSecret, imageStorage }));
@@ -172,12 +172,12 @@ export function createApp({
   app.use('/api/v1/users', createUsersRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1/admin', createStaffRouter({ database, jwtSecret }));
   app.use('/api/v1/admin', createCoachCalendarRouter({ database, jwtSecret }));
-  app.use('/api/v1/admin', createAdminUsersRouter({ database, jwtSecret, imageStorage }));
+  app.use('/api/v1/admin', createAdminUsersRouter({ database, jwtSecret, imageStorage, realtime, fcm }));
   app.use('/api/v1', createAdminAuditRouter({ database, jwtSecret }));
-  app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage }));
+  app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage, realtime }));
   app.use('/api/v1', createCoachPackagesRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachScheduleRouter({ database, jwtSecret }));
-  app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret }));
+  app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCatalogRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createStructuredNutritionRouter({ database, jwtSecret, realtime, fcm }));
@@ -195,9 +195,9 @@ export function createApp({
   app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));
   app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, preferredPaymentGateway,
-    allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay }));
-  app.use('/api/v1', createCoachingRouter({ database, jwtSecret }));
-  app.use('/api/v1', createCoachIncidentsRouter({ database, jwtSecret }));
+    allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay, realtime, fcm }));
+  app.use('/api/v1', createCoachingRouter({ database, jwtSecret, realtime, fcm }));
+  app.use('/api/v1', createCoachIncidentsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCoachOutcomesRouter({ database, jwtSecret, imageStorage }));
 
   return app;

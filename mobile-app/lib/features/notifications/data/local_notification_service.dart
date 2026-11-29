@@ -10,10 +10,14 @@ typedef LocalNotificationTapCallback = void Function(String? payload);
 abstract class LocalNotificationService {
   Future<void> initialize({LocalNotificationTapCallback? onNotificationTap});
   Future<void> requestPermissionsIfNeeded();
-  Future<void> syncDailyReminders(NotificationPreferences preferences);
+  Future<void> syncDailyReminders(
+    NotificationPreferences preferences, {
+    bool isCoach = false,
+  });
   Future<void> syncBookingReminders(
     List<Map<String, dynamic>> bookings, {
     required int beforeMinutes,
+    bool isCoach = false,
   });
   Future<void> showInstant({
     required int id,
@@ -35,12 +39,16 @@ class NoopLocalNotificationService implements LocalNotificationService {
   Future<void> requestPermissionsIfNeeded() async {}
 
   @override
-  Future<void> syncDailyReminders(NotificationPreferences preferences) async {}
+  Future<void> syncDailyReminders(
+    NotificationPreferences preferences, {
+    bool isCoach = false,
+  }) async {}
 
   @override
   Future<void> syncBookingReminders(
     List<Map<String, dynamic>> bookings, {
     required int beforeMinutes,
+    bool isCoach = false,
   }) async {}
 
   @override
@@ -57,6 +65,10 @@ class NoopLocalNotificationService implements LocalNotificationService {
 }
 
 class FlutterLocalNotificationService implements LocalNotificationService {
+  FlutterLocalNotificationService({this.scheduleReminders = false});
+
+  // Live accounts receive reminders from the backend scheduler.
+  final bool scheduleReminders;
   static const int _workoutDailyId = 1001;
   static const int _nutritionLunchId = 1002;
   static const int _nutritionDinnerId = 1003;
@@ -99,6 +111,23 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       );
       await _createAndroidChannels();
       _initialized = true;
+      if (!scheduleReminders) {
+        for (final id in [
+          _workoutDailyId,
+          _nutritionLunchId,
+          _nutritionDinnerId,
+          for (var i = 0; i < _maxBookingIds; i++) _bookingBaseId + i,
+        ]) {
+          await _plugin.cancel(id: id);
+        }
+      }
+      final launchDetails = await _plugin.getNotificationAppLaunchDetails();
+      final launchPayload = launchDetails?.notificationResponse?.payload;
+      if (launchDetails?.didNotificationLaunchApp == true &&
+          launchPayload != null &&
+          launchPayload.trim().isNotEmpty) {
+        onNotificationTap?.call(launchPayload);
+      }
     } catch (_) {
       // Degrade silently on unsupported desktop/test hosts.
     }
@@ -127,6 +156,12 @@ class FlutterLocalNotificationService implements LocalNotificationService {
         'Thông báo Meta Gym',
         description: 'Thông báo chung từ hệ thống và Coach',
         importance: Importance.defaultImportance,
+      ),
+      AndroidNotificationChannel(
+        'metagym_alerts',
+        'Cảnh báo & Giao dịch Meta Gym',
+        description: 'Thông báo thanh toán, gói tập, lịch PT và cảnh báo quan trọng',
+        importance: Importance.high,
       ),
       AndroidNotificationChannel(
         'metagym_reminders',
@@ -176,7 +211,10 @@ class FlutterLocalNotificationService implements LocalNotificationService {
   }
 
   @override
-  Future<void> syncDailyReminders(NotificationPreferences preferences) async {
+  Future<void> syncDailyReminders(
+    NotificationPreferences preferences, {
+    bool isCoach = false,
+  }) async {
     if (MetaGymTheme.isFlutterTestEnvironment || kIsWeb) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
@@ -186,8 +224,10 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       await _plugin.cancel(id: _nutritionLunchId);
       await _plugin.cancel(id: _nutritionDinnerId);
 
-      if (!preferences.workoutRemindersEnabled &&
-          !preferences.nutritionRemindersEnabled) {
+      if (!scheduleReminders ||
+          isCoach ||
+          (!preferences.workoutRemindersEnabled &&
+              !preferences.nutritionRemindersEnabled)) {
         return;
       }
 
@@ -238,6 +278,7 @@ class FlutterLocalNotificationService implements LocalNotificationService {
   Future<void> syncBookingReminders(
     List<Map<String, dynamic>> bookings, {
     required int beforeMinutes,
+    bool isCoach = false,
   }) async {
     if (MetaGymTheme.isFlutterTestEnvironment || kIsWeb) return;
     if (!_initialized) await initialize();
@@ -247,7 +288,7 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       for (var i = 0; i < _maxBookingIds; i++) {
         await _plugin.cancel(id: _bookingBaseId + i);
       }
-      if (beforeMinutes <= 0) return;
+      if (!scheduleReminders || beforeMinutes <= 0) return;
 
       final location = tz.local;
       final now = tz.TZDateTime.now(location);
@@ -274,6 +315,14 @@ class FlutterLocalNotificationService implements LocalNotificationService {
             ? 'Coach $coachName'
             : (memberName?.isNotEmpty == true ? memberName! : 'lịch hẹn 1:1');
 
+        final bookingId = (booking['id'] as String?)?.trim() ?? '';
+        final baseRoute = isCoach
+            ? '/coach/features/sessions'
+            : '/member/features/sessions';
+        final payload = bookingId.isNotEmpty
+            ? '$baseRoute?bookingId=${Uri.encodeComponent(bookingId)}'
+            : baseRoute;
+
         await _plugin.zonedSchedule(
           id: _bookingBaseId + slotIndex,
           title: 'Sắp đến buổi tập PT ($beforeMinutes phút nữa)',
@@ -281,7 +330,7 @@ class FlutterLocalNotificationService implements LocalNotificationService {
           scheduledDate: fireAt,
           notificationDetails: _detailsForChannel('metagym_reminders'),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: '/member/features/sessions',
+          payload: payload,
         );
         slotIndex++;
       }
@@ -313,9 +362,11 @@ class FlutterLocalNotificationService implements LocalNotificationService {
 
   @override
   Future<void> cancelAll() async {
-    if (MetaGymTheme.isFlutterTestEnvironment || kIsWeb || !_initialized) {
+    if (MetaGymTheme.isFlutterTestEnvironment || kIsWeb) {
       return;
     }
+    if (!_initialized) await initialize();
+    if (!_initialized) return;
     try {
       await _plugin.cancelAll();
     } catch (_) {}
@@ -348,6 +399,11 @@ class FlutterLocalNotificationService implements LocalNotificationService {
       ),
       'metagym_reminders' => (
         'Nhắc lịch tập & Dinh dưỡng',
+        Importance.high,
+        Priority.high,
+      ),
+      'metagym_alerts' => (
+        'Cảnh báo & Giao dịch Meta Gym',
         Importance.high,
         Priority.high,
       ),

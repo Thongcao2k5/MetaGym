@@ -3,7 +3,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { hasCoachCapacity } from './coach-capacity.js';
-import { notifyExistingUserNotifications } from '../../services/notification-dispatcher.js';
+import {
+  createPostCommitNotificationCollector,
+  formatNotificationRow,
+  formatVnDateTime,
+} from '../../services/notification-dispatcher.js';
 import { createAuthentication } from '../users/users.routes.js';
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -27,8 +31,11 @@ async function transact(database, response, work) {
   try {
     client = await database.connect();
     await client.query('BEGIN');
-    const { status = 200, data } = await work(client);
+    const { status = 200, data, afterCommit } = await work(client);
     await client.query('COMMIT');
+    if (typeof afterCommit === 'function') {
+      void afterCommit().catch(() => {});
+    }
     return response.status(status).json({ data });
   } catch (cause) {
     if (client) await client.query('ROLLBACK').catch(() => {});
@@ -359,13 +366,156 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
     });
   });
 
+  async function collectAndEnrichBookingNotifications(
+    client,
+    {
+      maxBeforeId,
+      action,
+      actorRole,
+      oldBooking,
+      newBooking = null,
+      reason = null,
+    },
+  ) {
+    const collector = createPostCommitNotificationCollector();
+    const userIds = [oldBooking.member_id, oldBooking.coach_id].filter(Boolean);
+    const namesRes = userIds.length
+      ? await client.query('SELECT id, full_name FROM users WHERE id = ANY($1::uuid[])', [userIds])
+        .catch(() => ({ rows: [] }))
+      : { rows: [] };
+    const nameMap = new Map(namesRes.rows.map((r) => [r.id, r.full_name?.trim() || '']));
+    const memberName = nameMap.get(oldBooking.member_id) || 'Hội viên';
+    const coachName = nameMap.get(oldBooking.coach_id) || 'Coach';
+
+    if (action === 'RESCHEDULE' && newBooking) {
+      // Remove duplicate CANCELLED row from old booking trigger; transform BOOKED trigger row into RESCHEDULED.
+      await client.query(
+        `DELETE FROM coach_notifications
+         WHERE id > $1 AND subject_id = $2 AND kind = 'CANCELLED'`,
+        [maxBeforeId, oldBooking.id],
+      ).catch(() => {});
+      const oldTime = formatVnDateTime(oldBooking.starts_at);
+      const newTime = formatVnDateTime(newBooking.starts_at);
+      const title = 'Lịch tập PT đã được dời giờ';
+      const body = `${memberName} đã dời buổi tập từ ${oldTime} sang ${newTime}.`;
+      const route = `/coach/features/sessions?bookingId=${encodeURIComponent(newBooking.id)}`;
+      const meta = JSON.stringify({
+        bookingId: newBooking.id,
+        previousBookingId: oldBooking.id,
+      });
+      await client.query(
+        `UPDATE coach_notifications
+         SET kind = 'RESCHEDULED',
+             title = $3,
+             body = $4,
+             action_route = $5,
+             metadata = $6::jsonb,
+             dedupe_key = COALESCE(dedupe_key, $7)
+         WHERE id > $1 AND subject_id = $2`,
+        [
+          maxBeforeId,
+          newBooking.id,
+          title,
+          body,
+          route,
+          meta,
+          `booking_rescheduled:${oldBooking.id}:${newBooking.id}`,
+        ],
+      ).catch(() => {});
+    } else if (action === 'NO_SHOW') {
+      const timeLabel = formatVnDateTime(oldBooking.starts_at);
+      const title = 'Buổi tập ghi nhận vắng mặt';
+      const body = `Buổi tập lúc ${timeLabel} với Coach ${coachName} đã ghi nhận vắng mặt theo quy định.`;
+      const route = `/member/features/sessions?bookingId=${encodeURIComponent(oldBooking.id)}`;
+      const meta = JSON.stringify({ bookingId: oldBooking.id });
+      await client.query(
+        `UPDATE coach_notifications
+         SET kind = 'NO_SHOW',
+             title = $3,
+             body = $4,
+             action_route = $5,
+             metadata = $6::jsonb,
+             dedupe_key = COALESCE(dedupe_key, $7)
+         WHERE id > $1 AND subject_id = $2 AND kind = 'CANCELLED'`,
+        [
+          maxBeforeId,
+          oldBooking.id,
+          title,
+          body,
+          route,
+          meta,
+          `booking_no_show:${oldBooking.id}`,
+        ],
+      ).catch(() => {});
+    }
+
+    const { rows: emitted } = await client.query(
+      `SELECT * FROM coach_notifications WHERE id > $1 ORDER BY id ASC`,
+      [maxBeforeId],
+    ).catch(() => ({ rows: [] }));
+
+    for (const row of emitted) {
+      const targetIsCoach = row.user_id === oldBooking.coach_id;
+      const partnerName = targetIsCoach ? memberName : `Coach ${coachName}`;
+      const sessionRouteBase = targetIsCoach ? '/coach/features/sessions' : '/member/features/sessions';
+      const activeBookingId = row.kind === 'RESCHEDULED' && newBooking ? newBooking.id : row.subject_id;
+      const timeLabel = formatVnDateTime(
+        (row.kind === 'RESCHEDULED' && newBooking ? newBooking.starts_at : oldBooking.starts_at),
+      );
+      let title = row.title;
+      let body = row.body;
+      let actionRoute = row.action_route;
+      const metadata = {
+        ...(row.metadata && typeof row.metadata === 'object' ? row.metadata : {}),
+        ...(activeBookingId ? { bookingId: activeBookingId } : {}),
+      };
+
+      if (row.kind === 'BOOKED') {
+        title = title ?? 'Có lịch tập mới với Hội viên';
+        body = body ?? `${partnerName} vừa đặt buổi tập 1:1 lúc ${timeLabel}.`;
+        actionRoute = actionRoute ?? `${sessionRouteBase}?bookingId=${encodeURIComponent(activeBookingId)}`;
+      } else if (row.kind === 'COMPLETED') {
+        title = title ?? 'Buổi tập PT đã hoàn thành';
+        body = body ?? `Buổi tập lúc ${timeLabel} cùng ${partnerName} đã hoàn tất.`;
+        actionRoute = actionRoute ?? `${sessionRouteBase}?bookingId=${encodeURIComponent(activeBookingId)}`;
+      } else if (row.kind === 'CANCELLED') {
+        const reasonSuffix = reason ? ` (${reason})` : '';
+        title = title ?? 'Lịch tập PT đã hủy';
+        body = body ?? `${actorRole === 'COACH' ? `Coach ${coachName}` : memberName} đã hủy buổi tập lúc ${timeLabel}${reasonSuffix}.`;
+        actionRoute = actionRoute ?? `${sessionRouteBase}?bookingId=${encodeURIComponent(activeBookingId)}`;
+      } else if (row.kind?.startsWith('PACKAGE_')) {
+        actionRoute = actionRoute ?? (targetIsCoach ? '/coach/features/members' : '/member/features/my-coach');
+      }
+
+      if (title !== row.title || body !== row.body || actionRoute !== row.action_route) {
+        await client.query(
+          `UPDATE coach_notifications
+           SET title = $2, body = $3, action_route = $4, metadata = $5::jsonb
+           WHERE id = $1`,
+          [row.id, title, body, actionRoute, JSON.stringify(metadata)],
+        ).catch(() => {});
+      }
+
+      collector.add({
+        userId: row.user_id,
+        notification: formatNotificationRow({
+          ...row,
+          title,
+          body,
+          action_route: actionRoute,
+          metadata,
+        }),
+        highPriority: true,
+      });
+    }
+    return collector;
+  }
+
   router.post('/coach-bookings', async (request, response) => {
     if (request.authUser.role !== 'MEMBER') return error(response, 403, 'FORBIDDEN', 'Chỉ Member được đặt lịch');
     const parsed = z.strictObject({ entitlementId: uuid, startsAt: timestamp }).safeParse(request.body);
     if (!parsed.success) return error(response, 422, 'VALIDATION_ERROR', 'Gói hoặc giờ tập không hợp lệ');
-    const startedAt = new Date(Date.now() - 2000).toISOString();
-    let coachIdToNotify = null;
-    const result = await transact(database, response, async (client) => {
+    return transact(database, response, async (client) => {
       const memberId = request.authUser.id;
       const { entitlementId, startsAt } = parsed.data;
       const { rows: [identity] } = await client.query(
@@ -373,22 +523,24 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
         [entitlementId, memberId],
       );
       if (!identity) reject(404, 'NOT_FOUND', 'Không tìm thấy gói Coach');
-      coachIdToNotify = identity.coach_id;
       await lockCoach(client, identity.coach_id);
       const entitlement = await lockEntitlement(client, entitlementId, memberId);
+      const { rows: [maxBefore] } = await client.query(
+        'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+      ).catch(() => ({ rows: [{ max_id: 0 }] }));
       const booking = await createBooking(client, entitlement, startsAt);
-      return { status: 201, data: view(booking) };
-    });
-    if (coachIdToNotify && (realtime || fcm)) {
-      void notifyExistingUserNotifications({
-        database,
-        realtime,
-        fcm,
-        userIds: [coachIdToNotify],
-        sinceEventAt: startedAt,
+      const collector = await collectAndEnrichBookingNotifications(client, {
+        maxBeforeId: Number(maxBefore?.max_id ?? 0),
+        action: 'BOOK',
+        actorRole: 'MEMBER',
+        oldBooking: booking,
       });
-    }
-    return result;
+      return {
+        status: 201,
+        data: view(booking),
+        afterCommit: () => collector.flush({ database, realtime, fcm }),
+      };
+    });
   });
 
   router.patch('/coach-bookings/:id', async (request, response) => {
@@ -408,16 +560,13 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
     if ((action === 'RESCHEDULE' && !startsAt) || (action === 'CANCEL' && isCoach && !reason)) {
       return error(response, 422, 'VALIDATION_ERROR', 'Cần nhập giờ mới hoặc lý do hủy');
     }
-    const startedAt = new Date(Date.now() - 2000).toISOString();
-    let notifyTargets = [];
-    const result = await transact(database, response, async (client) => {
+    return transact(database, response, async (client) => {
       const actorId = request.authUser.id;
       const { rows: [identity] } = await client.query(
         'SELECT * FROM coach_bookings WHERE id = $1 AND (member_id = $2 OR coach_id = $2)',
         [id.data, actorId],
       );
       if (!identity) reject(404, 'NOT_FOUND', 'Không tìm thấy lịch Coach');
-      notifyTargets = [identity.member_id, identity.coach_id].filter((uid) => uid && uid !== actorId);
       await lockCoach(client, identity.coach_id);
       await client.query(
         `SELECT r.id FROM coach_relationships r JOIN coach_entitlements e ON e.relationship_id = r.id
@@ -440,6 +589,9 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
       if ((completion && !booking.finished) || (!completion && !booking.future)) {
         reject(409, 'BOOKING_TIME', 'Thao tác chưa phù hợp với thời điểm của buổi tập');
       }
+      const { rows: [maxBefore] } = await client.query(
+        'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+      ).catch(() => ({ rows: [{ max_id: 0 }] }));
       const charged = completion || (isMember && booking.late);
       const { rows: [resolved] } = await client.query(
         `UPDATE coach_bookings SET status = $2, resolved_at = statement_timestamp(),
@@ -449,21 +601,24 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
           action === 'NO_SHOW' ? 'Member vắng không lý do' : reason ?? null, charged],
       );
       if (charged) await charge(client, booking.entitlement_id, actorId);
-      if (action !== 'RESCHEDULE') return { data: view(resolved) };
-      const entitlement = await lockEntitlement(client, booking.entitlement_id, actorId);
-      const replacement = await createBooking(client, entitlement, startsAt);
-      return { data: view(replacement) };
-    });
-    if (notifyTargets.length && (realtime || fcm)) {
-      void notifyExistingUserNotifications({
-        database,
-        realtime,
-        fcm,
-        userIds: notifyTargets,
-        sinceEventAt: startedAt,
+      let replacement = null;
+      if (action === 'RESCHEDULE') {
+        const entitlement = await lockEntitlement(client, booking.entitlement_id, actorId);
+        replacement = await createBooking(client, entitlement, startsAt);
+      }
+      const collector = await collectAndEnrichBookingNotifications(client, {
+        maxBeforeId: Number(maxBefore?.max_id ?? 0),
+        action,
+        actorRole: request.authUser.role,
+        oldBooking: booking,
+        newBooking: replacement,
+        reason,
       });
-    }
-    return result;
+      return {
+        data: view(replacement ?? resolved),
+        afterCommit: () => collector.flush({ database, realtime, fcm }),
+      };
+    });
   });
   return router;
 }

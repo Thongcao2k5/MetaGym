@@ -21,9 +21,9 @@ function tokenFor(id, role, extra = {}) {
   });
 }
 
-test('Migration 0045 defines news_categories, news_articles, and NEWS media purpose', () => {
-  const upSql = readFileSync(new URL('../../database/migrations/0045_news_articles.up.sql', import.meta.url), 'utf8');
-  const downSql = readFileSync(new URL('../../database/migrations/0045_news_articles.down.sql', import.meta.url), 'utf8');
+test('Migration 0046 defines news_categories, news_articles, and NEWS media purpose', () => {
+  const upSql = readFileSync(new URL('../../database/migrations/0046_news_articles.up.sql', import.meta.url), 'utf8');
+  const downSql = readFileSync(new URL('../../database/migrations/0046_news_articles.down.sql', import.meta.url), 'utf8');
 
   assert.equal(upSql.includes("'NEWS'"), true);
   assert.equal(upSql.includes('CREATE TABLE IF NOT EXISTS news_categories'), true);

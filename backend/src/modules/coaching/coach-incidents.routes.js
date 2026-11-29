@@ -176,7 +176,7 @@ function incidentQueueItemView(row) {
   };
 }
 
-export function createCoachIncidentsRouter({ database, jwtSecret }) {
+export function createCoachIncidentsRouter({ database, jwtSecret, realtime = null, fcm = null }) {
   const router = Router();
   router.use(
     ['/relationships/me/coach-lock-choice', '/admin/coach-incidents', '/admin/simulated-refunds'],
@@ -599,6 +599,8 @@ export function createCoachIncidentsRouter({ database, jwtSecret }) {
       reason: parsed.data.reason,
       idempotencyKey: idempotencyKey.data,
       mode: 'INCIDENT',
+      realtime,
+      fcm,
     });
 
     if (!result.ok) {
@@ -628,6 +630,8 @@ export function createCoachIncidentsRouter({ database, jwtSecret }) {
       incidentId: request.params.incidentId,
       reason: parsed.data.reason,
       idempotencyKey: idempotencyKey.data,
+      realtime,
+      fcm,
     });
 
     if (!result.ok) {

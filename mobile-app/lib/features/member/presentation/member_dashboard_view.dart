@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -11,12 +13,17 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
 import 'package:meta_gym_app/features/member/presentation/member_explore_articles.dart';
+import 'package:meta_gym_app/features/member/presentation/widgets/member_home_empty_membership_card.dart';
 import 'package:meta_gym_app/features/member/presentation/widgets/member_home_explore_and_news.dart';
 import 'package:meta_gym_app/features/member/presentation/widgets/member_home_fan_deck.dart';
 import 'package:meta_gym_app/features/member/presentation/widgets/member_home_qr_modal.dart';
+import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
+import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/progress/data/member_progress_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:meta_gym_app/features/progress/domain/progress_models.dart';
@@ -56,10 +63,14 @@ class MemberDashboardView extends StatefulWidget {
 
 class _MemberDashboardViewState extends State<MemberDashboardView> {
   SyncRevisionBinding? _syncBinding;
+  MembershipController? _membershipController;
   bool _initialized = false;
   bool _isLoading = true;
+  bool _isPlansLoading = true;
+  bool _plansLiveResolved = false;
   String? _loadError;
   List<Membership> _memberships = const [];
+  List<MembershipPlan> _plans = const [];
   List<MemberCoachRequest> _coachRequests = const [];
   MemberCoachRelationship? _activeRelationship;
   Map<String, String> _coachNames = const {};
@@ -72,6 +83,12 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     MetaGymBackground.precache(context);
+    if (_membershipController == null && !widget.previewMode) {
+      try {
+        _membershipController = context.read<MembershipController>();
+        _membershipController?.addListener(_handleMembershipControllerChanged);
+      } catch (_) {}
+    }
     _syncBinding ??= bindApiCacheSync(context, () {
       if (mounted && !widget.previewMode) {
         _loadFrame3Data();
@@ -79,12 +96,164 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     });
     if (!_initialized) {
       _initialized = true;
+      if (widget.previewMode) {
+        _isPlansLoading = false;
+        _loadFrame3Data();
+        return;
+      }
+
+      MemberHomePreloadStore? preloadStore;
+      try {
+        preloadStore = context.read<MemberHomePreloadStore>();
+      } catch (_) {}
+
+      String? userId;
+      try {
+        userId = context.read<SessionController>().user?.id;
+      } catch (_) {}
+
+      if (preloadStore != null && userId != null) {
+        final readySnapshot = preloadStore.peek(userId);
+        if (readySnapshot != null) {
+          _applySnapshot(readySnapshot);
+          return;
+        }
+        final inFlight = preloadStore.inFlightFor(userId);
+        if (inFlight != null) {
+          _seedInitialPlans();
+          unawaited(_consumeInFlightPreload(inFlight));
+          return;
+        }
+      }
+
+      _seedInitialPlans();
       _loadFrame3Data();
     }
   }
 
+  void _handleMembershipControllerChanged() {
+    if (!mounted || widget.previewMode) return;
+    final ctrl = _membershipController;
+    if (ctrl == null) return;
+    final nextPlans = ctrl.plans
+        .where((plan) => plan.isCurrentlyAvailable)
+        .toList();
+    if (MembershipController.arePlansEqual(_plans, nextPlans)) return;
+    setState(() {
+      _plans = nextPlans;
+      _isPlansLoading = false;
+      _plansLiveResolved = true;
+    });
+    PlanCardImageCache.prewarm(context, nextPlans);
+    _updatePreloadSnapshotPlans(nextPlans);
+  }
+
+  void _updatePreloadSnapshotPlans(List<MembershipPlan> nextPlans) {
+    try {
+      final preloadStore = context.read<MemberHomePreloadStore>();
+      final userId = context.read<SessionController>().user?.id;
+      if (userId == null) return;
+      final current = preloadStore.peek(userId, maxAge: const Duration(hours: 1));
+      if (current != null) {
+        preloadStore.save(
+          MemberHomeSnapshot(
+            userId: current.userId,
+            memberships: current.memberships,
+            plans: nextPlans,
+            activeRelationship: current.activeRelationship,
+            coachNames: current.coachNames,
+            coachRequests: current.coachRequests,
+            activeNutrition: current.activeNutrition,
+            activePlan: current.activePlan,
+            sessions: current.sessions,
+            progressSummary: current.progressSummary,
+            loadedAt: DateTime.now(),
+            loadError: current.loadError,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  void _applySnapshot(MemberHomeSnapshot snapshot) {
+    _activeRelationship = snapshot.activeRelationship;
+    _coachNames = snapshot.coachNames;
+    _activeNutrition = snapshot.activeNutrition;
+    _activePlan = snapshot.activePlan;
+    _sessions = snapshot.sessions;
+    _memberships = snapshot.memberships;
+    _plans = snapshot.plans;
+    _coachRequests = snapshot.coachRequests;
+    _progressSummary = snapshot.progressSummary;
+    _loadError = snapshot.loadError;
+    _isLoading = false;
+    _isPlansLoading = false;
+    _plansLiveResolved = true;
+    PlanCardImageCache.prewarm(context, _plans);
+    final ctrl = _membershipController;
+    if (ctrl != null && !MembershipController.arePlansEqual(ctrl.plans, _plans)) {
+      Future.microtask(() {
+        if (mounted) ctrl.syncPlansFromExternal(_plans);
+      });
+    }
+  }
+
+  Future<void> _consumeInFlightPreload(
+    Future<MemberHomeSnapshot?> inFlight,
+  ) async {
+    final snapshot = await inFlight;
+    if (!mounted) return;
+    if (snapshot != null) {
+      setState(() => _applySnapshot(snapshot));
+    } else {
+      await _loadFrame3Data();
+    }
+  }
+
+  void _seedInitialPlans() {
+    MembershipController? controller;
+    try {
+      controller = context.read<MembershipController>();
+    } catch (_) {}
+    if (controller != null && controller.plans.isNotEmpty) {
+      _plans = controller.plans
+          .where((plan) => plan.isCurrentlyAvailable)
+          .toList();
+      _isPlansLoading = false;
+      PlanCardImageCache.prewarm(context, _plans);
+      return;
+    }
+
+    MembershipService? service;
+    try {
+      service = context.read<MembershipService>();
+    } catch (_) {}
+    if (service is MembershipApi) {
+      final snapshot = service.lastLoadedPlans;
+      if (snapshot != null) {
+        _plans = snapshot.where((plan) => plan.isCurrentlyAvailable).toList();
+        _isPlansLoading = false;
+        PlanCardImageCache.prewarm(context, _plans);
+        return;
+      }
+      unawaited(_hydrateCachedPlans(service));
+    }
+  }
+
+  Future<void> _hydrateCachedPlans(MembershipApi api) async {
+    final cached = await api.readCachedPlans();
+    if (!mounted || cached == null || _plansLiveResolved) return;
+    final active = cached.where((plan) => plan.isCurrentlyAvailable).toList();
+    setState(() {
+      _plans = active;
+      _isPlansLoading = false;
+    });
+    PlanCardImageCache.prewarm(context, active);
+  }
+
   @override
   void dispose() {
+    _membershipController?.removeListener(_handleMembershipControllerChanged);
     _syncBinding?.dispose();
     super.dispose();
   }
@@ -127,6 +296,8 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     TrainingPlan? activePlan;
     List<TrainingSession> sessions = const [];
     List<Membership> memberships = const [];
+    List<MembershipPlan> plans = _plans;
+    var fetchedPlansLive = false;
     List<MemberCoachRequest> coachRequests = const [];
     ProgressSummary? progressSummary;
     Object? firstError;
@@ -207,7 +378,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             firstError ??= error;
           }
         }(),
-      if (membershipService != null)
+      if (membershipService != null) ...[
         () async {
           try {
             memberships = await membershipService!.getCurrentMemberships();
@@ -215,6 +386,29 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             firstError ??= error;
           }
         }(),
+        () async {
+          try {
+            final fetched = await membershipService!.getPlans();
+            plans = fetched
+                .where((plan) => plan.isCurrentlyAvailable)
+                .toList();
+            fetchedPlansLive = true;
+            _plansLiveResolved = true;
+            if (mounted) {
+              setState(() {
+                _plans = plans;
+                _isPlansLoading = false;
+              });
+              _membershipController?.syncPlansFromExternal(plans);
+              PlanCardImageCache.prewarm(context, plans);
+            }
+          } catch (_) {
+            if (mounted && _isPlansLoading) {
+              setState(() => _isPlansLoading = false);
+            }
+          }
+        }(),
+      ],
       if (journalService is MemberJournalApi)
         () async {
           try {
@@ -236,6 +430,9 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     await Future.wait<void>(tasks);
 
     if (!mounted) return;
+    final nextError = firstError == null
+        ? null
+        : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.';
     setState(() {
       _activeRelationship = relationship;
       _coachNames = coachNames;
@@ -243,13 +440,38 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       _activePlan = activePlan;
       _sessions = sessions;
       _memberships = memberships;
+      if (fetchedPlansLive) {
+        _plans = plans;
+      }
       _coachRequests = coachRequests;
       _progressSummary = progressSummary;
       _isLoading = false;
-      _loadError = firstError == null
-          ? null
-          : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.';
+      _isPlansLoading = false;
+      _loadError = nextError;
     });
+
+    try {
+      final preloadStore = context.read<MemberHomePreloadStore>();
+      final userId = context.read<SessionController>().user?.id;
+      if (userId != null) {
+        preloadStore.save(
+          MemberHomeSnapshot(
+            userId: userId,
+            memberships: memberships,
+            plans: _plans,
+            activeRelationship: relationship,
+            coachNames: coachNames,
+            coachRequests: coachRequests,
+            activeNutrition: activeNutrition,
+            activePlan: activePlan,
+            sessions: sessions,
+            progressSummary: progressSummary,
+            loadedAt: DateTime.now(),
+            loadError: nextError,
+          ),
+        );
+      }
+    } catch (_) {}
   }
 
   bool get _hasCoach {
@@ -452,8 +674,12 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 7. Đặc quyền Hội viên — Bộ thẻ quạt 4 hạng (Fan Deck)
+                      // 7. Đặc quyền Hội viên — Bộ thẻ quạt đồng bộ theo gói mở bán
                       MemberHomeFanDeck(
+                        plans: widget.previewMode
+                            ? MemberHomeFanDeck.previewPlans
+                            : _plans,
+                        isLoading: _isPlansLoading && !widget.previewMode,
                         onOpenMembership: () =>
                             _pushAndReload('/member/features/membership'),
                       ),
@@ -1455,6 +1681,14 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     required String daysRemaining,
     required String workoutLabel,
   }) {
+    if (!hasMembership) {
+      return MemberHomeEmptyMembershipCard(
+        activePlans: widget.previewMode ? MemberHomeFanDeck.previewPlans : _plans,
+        useSolidGlassFallback: widget.useSolidGlassFallback,
+        onExploreTap: () => _pushAndReload('/member/features/membership'),
+      );
+    }
+
     final palette = MetaGymTheme.paletteOf(context);
     return _buildMembershipGlassCard(
       child: Material(
@@ -1468,7 +1702,11 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
               children: [
                 Row(
                   children: [
-                    const MetaGymSvgIcon(MetaGymIcons.equipDumbbell, size: 18, fallbackIcon: Icons.fitness_center_rounded),
+                    const MetaGymSvgIcon(
+                      MetaGymIcons.equipDumbbell,
+                      size: 18,
+                      fallbackIcon: Icons.fitness_center_rounded,
+                    ),
                     const SizedBox(width: 9),
                     Expanded(
                       child: Text(
@@ -1480,48 +1718,45 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                         ),
                       ),
                     ),
-                    MetaGymSvgIcon(MetaGymIcons.commonChevronRight, fallbackIcon: Icons.chevron_right_rounded),
+                    const MetaGymSvgIcon(
+                      MetaGymIcons.commonChevronRight,
+                      fallbackIcon: Icons.chevron_right_rounded,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (hasMembership)
-                  Row(
-                    children: [
-                      Text(
-                        daysRemaining,
+                Row(
+                  children: [
+                    Text(
+                      daysRemaining,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'ngày còn lại',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const Spacer(),
+                    Flexible(
+                      child: Text(
+                        workoutLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
+                          color: palette.textWarmMuted,
+                          fontSize: 11,
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'ngày còn lại',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const Spacer(),
-                      Flexible(
-                        child: Text(
-                          workoutLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textWarmMuted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Text(
-                    'Chưa có gói tập · Chạm để khám phá gói',
-                    style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                  ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

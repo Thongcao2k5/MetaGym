@@ -173,6 +173,8 @@ test('notification-dispatcher categorizes, formats, respects preferences, and de
   assert.equal(realtimeEvents.length, 1);
   assert.equal(realtimeEvents[0].event, 'notification');
   assert.equal(fcmSent.length, 1);
+  assert.equal(fcmSent[0].message.data.id, '2');
+  assert.equal(fcmSent[0].message.data.notificationId, '2');
   assert.deepEqual(deactivatedTokens, ['stale-token']);
 
   const formatted = formatNotificationRow({

@@ -16,15 +16,12 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
-import 'package:meta_gym_app/features/progress/presentation/member_journal_page.dart';
 import 'package:meta_gym_app/features/training/data/member_self_training_api.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/data/self_training_icon_store.dart';
 import 'package:meta_gym_app/features/training/domain/member_self_training_day.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
-import 'package:meta_gym_app/features/training/presentation/member_day_plan_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_hub_page.dart';
-import 'package:meta_gym_app/features/training/presentation/member_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/nutrition_tracking_page.dart';
 import 'package:provider/provider.dart';
 
@@ -198,11 +195,12 @@ void main() {
       expect(find.text('Tập luyện'), findsOneWidget);
       expect(find.text('HẠNG VÀNG'), findsOneWidget);
       expect(find.text('COACH 1:1'), findsOneWidget);
-      expect(find.text('LN'), findsNWidgets(2));
+      expect(find.text('LN'), findsOneWidget);
       expect(find.text('Lê Hoàng Nam'), findsOneWidget);
       expect(find.text('ngày còn lại'), findsOneWidget);
-      expect(find.text('Bắt đầu tập →'), findsOneWidget);
-      expect(find.text('Xem giáo trình'), findsOneWidget);
+      expect(find.text('Giáo trình của Coach'), findsNothing);
+      expect(find.text('Bắt đầu tập →'), findsNothing);
+      expect(find.text('Xem giáo trình'), findsNothing);
 
       expect(find.text('Dinh dưỡng hôm nay'), findsOneWidget);
       expect(find.text('Lịch tập tuần của tôi'), findsOneWidget);
@@ -236,14 +234,25 @@ void main() {
 
       expect(find.text('Chưa có gói'), findsOneWidget);
       expect(find.text('Khám phá Coach'), findsOneWidget);
-      expect(find.text('Giáo trình của Coach'), findsOneWidget);
+      expect(find.text('Giáo trình của Coach'), findsNothing);
+      expect(find.text('Xem giáo trình'), findsNothing);
+      expect(find.text('Bắt đầu tập →'), findsNothing);
+      expect(find.text('Ngực & Tay sau · Chest & Triceps'), findsNothing);
+      expect(find.text('~540'), findsNothing);
 
-      await tester.tap(find.text('Xem giáo trình'));
+      await tester.scrollUntilVisible(
+        find.text('Nhật ký tập luyện'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Nhật ký tập luyện'));
       await tester.pumpAndSettle();
 
       expect(find.text('Cần gói tập'), findsWidgets);
       expect(
-        find.text('Đăng ký gói tập để sử dụng giáo trình của Coach.'),
+        find.text('Đăng ký gói tập để sử dụng nhật ký tập luyện.'),
         findsOneWidget,
       );
       expect(find.text('Đăng ký ngay'), findsOneWidget);
@@ -393,7 +402,7 @@ void main() {
   });
 
   testWidgets(
-    'Bắt đầu tập opens MemberDayPlanPage when Coach plan has today workout and does not open journal',
+    'hides Coach curriculum hero card even when active Coach plan exists and Lịch Coach opens CoachBookingPage',
     (tester) async {
       setPhoneViewport(tester);
       final vnNow = DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -402,6 +411,10 @@ void main() {
           '${vnNow.month.toString().padLeft(2, '0')}-'
           '${vnNow.day.toString().padLeft(2, '0')}';
 
+      final client = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: _CoachBookingEmptyAdapter(),
+      );
       final membership = MembershipController(
         _FakeMembershipService(
           memberships: [
@@ -449,62 +462,6 @@ void main() {
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: MetaGymTheme.dark,
-          home: MemberTrainingHubPage(
-            membershipController: membership,
-            coachingService: coaching,
-            trainingService: training,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Ngực & Tay sau hôm nay'), findsOneWidget);
-      expect(find.text('Bắt đầu tập →'), findsOneWidget);
-
-      await tester.tap(find.text('Bắt đầu tập →'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(MemberDayPlanPage), findsOneWidget);
-      expect(find.byType(MemberJournalPage), findsNothing);
-      expect(find.text('Barbell Bench Press'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'Bắt đầu tập falls back to MemberTrainingPage when active Coach has no plan and Lịch Coach opens CoachBookingPage',
-    (tester) async {
-      setPhoneViewport(tester);
-      final client = ApiClient.withAdapter(
-        config: ApiConfig.fromValues(environment: 'local'),
-        adapter: _CoachBookingEmptyAdapter(),
-      );
-      final membership = MembershipController(
-        _FakeMembershipService(
-          memberships: [
-            Membership(
-              id: 'mem-1',
-              startDate: pastIso(5),
-              endDate: futureIso(10),
-              status: 'ACTIVE',
-              planName: 'Gói Vàng 6 tháng',
-            ),
-          ],
-        ),
-      );
-      final coaching = _FakeCoachingService(
-        relationship: const MemberCoachRelationship(
-          id: 'rel-1',
-          coachId: 'coach-1',
-          status: 'ACTIVE',
-        ),
-        coachNames: const {'coach-1': 'Lê Hoàng Nam'},
-      );
-      final training = _FakeTrainingService();
-
-      await tester.pumpWidget(
         MultiProvider(
           providers: [
             Provider<ApiClient>.value(value: client),
@@ -523,13 +480,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Bắt đầu tập →'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MemberTrainingPage), findsOneWidget);
-      expect(find.byType(MemberJournalPage), findsNothing);
-
-      Navigator.of(tester.element(find.byType(MemberTrainingPage))).pop();
-      await tester.pumpAndSettle();
+      expect(find.text('Giáo trình của Coach'), findsNothing);
+      expect(find.text('Bắt đầu tập →'), findsNothing);
+      expect(find.text('Xem giáo trình'), findsNothing);
 
       await tester.tap(find.text('Lịch Coach'));
       await tester.pumpAndSettle();
@@ -645,11 +598,11 @@ void main() {
       expect(find.text('HẠNG VÀNG'), findsOneWidget);
       expect(find.text('Lê Hoàng Nam'), findsOneWidget);
 
-      await tester.tap(find.text('Bắt đầu tập →'));
+      await tester.tap(find.text('Lịch Coach'));
       await tester.pumpAndSettle();
-      expect(find.byType(MemberTrainingPage), findsOneWidget);
+      expect(find.byType(CoachBookingPage), findsOneWidget);
 
-      Navigator.of(tester.element(find.byType(MemberTrainingPage))).pop();
+      Navigator.of(tester.element(find.byType(CoachBookingPage))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 

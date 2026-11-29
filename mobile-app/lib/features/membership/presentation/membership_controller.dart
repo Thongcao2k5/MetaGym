@@ -1,18 +1,32 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
+import 'package:meta_gym_app/core/network/metagym_realtime.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 
 class MembershipController extends ChangeNotifier {
-  MembershipController(this._service, {SessionController? session})
-    : _session = session,
-      _userId = session?.user?.id {
+  MembershipController(
+    this._service, {
+    SessionController? session,
+    MetaGymRealtime? realtime,
+  }) : _session = session,
+       _userId = session?.user?.id {
+    if (_service is MembershipApi && _service.lastLoadedPlans != null) {
+      plans = _normalizePlans(_service.lastLoadedPlans!);
+    }
     _session?.addListener(_syncAccount);
+    _realtimeSub = realtime?.membershipPlansUpdated.listen((_) {
+      unawaited(refreshPlansSilently());
+    });
   }
 
   final MembershipService _service;
   final SessionController? _session;
+  StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   String? _userId;
   int _generation = 0;
   List<MembershipPlan> plans = const [];
@@ -27,6 +41,34 @@ class MembershipController extends ChangeNotifier {
   int _purchaseSequence = 0;
   final Map<String, String> _purchaseKeys = {};
   Future<void>? _loadInFlight;
+  Future<void>? _plansRefreshInFlight;
+
+  static List<MembershipPlan> _normalizePlans(List<MembershipPlan> raw) =>
+      raw.where((plan) => plan.isCurrentlyAvailable).toList()
+        ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
+
+  static bool arePlansEqual(List<MembershipPlan> a, List<MembershipPlan> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final p1 = a[i];
+      final p2 = b[i];
+      if (p1.id != p2.id ||
+          p1.name != p2.name ||
+          p1.price != p2.price ||
+          p1.durationDays != p2.durationDays ||
+          p1.status != p2.status ||
+          p1.cardTier != p2.cardTier ||
+          p1.frontImageUrl != p2.frontImageUrl ||
+          p1.backImageUrl != p2.backImageUrl ||
+          p1.isOnSale != p2.isOnSale ||
+          p1.salePhase != p2.salePhase ||
+          !listEquals(p1.cardHighlights, p2.cardHighlights)) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   MembershipCheckoutService? get checkoutService => switch (_service) {
     final MembershipCheckoutService service => service,
@@ -48,6 +90,7 @@ class MembershipController extends ChangeNotifier {
     isLoading = false;
     isConfirming = false;
     _loadInFlight = null;
+    _plansRefreshInFlight = null;
     _purchaseKeys.clear();
     notifyListeners();
   }
@@ -55,8 +98,45 @@ class MembershipController extends ChangeNotifier {
   @override
   void dispose() {
     _generation++;
+    unawaited(_realtimeSub?.cancel());
     _session?.removeListener(_syncAccount);
     super.dispose();
+  }
+
+  /// Đồng bộ danh sách gói tập từ luồng khác (Splash/Trang chủ) mà không bật loading spinner.
+  void syncPlansFromExternal(List<MembershipPlan> nextPlans) {
+    final normalized = _normalizePlans(nextPlans);
+    if (arePlansEqual(plans, normalized)) return;
+    plans = normalized;
+    notifyListeners();
+  }
+
+  /// Làm mới âm thầm danh sách gói đang mở bán và chỉ cập nhật UI nếu có thay đổi thật.
+  Future<void> refreshPlansSilently() {
+    if (isConfirming) return Future<void>.value();
+    if (_plansRefreshInFlight case final inFlight?) return inFlight;
+
+    final generation = _generation;
+    late final Future<void> future;
+    future = () async {
+      try {
+        final fetched = await _service.getPlans();
+        if (generation != _generation) return;
+        final normalized = _normalizePlans(fetched);
+        if (!arePlansEqual(plans, normalized)) {
+          plans = normalized;
+          notifyListeners();
+        }
+      } catch (_) {
+        // Silent refresh never surfaces transient errors or clears existing plans.
+      } finally {
+        if (identical(_plansRefreshInFlight, future)) {
+          _plansRefreshInFlight = null;
+        }
+      }
+    }();
+    _plansRefreshInFlight = future;
+    return future;
   }
 
   Future<MembershipQuote?> quote(MembershipPlan plan) async {
@@ -96,6 +176,14 @@ class MembershipController extends ChangeNotifier {
 
   Future<void> _performLoad() async {
     final generation = _generation;
+    if (plans.isEmpty &&
+        _service is MembershipApi &&
+        _service.lastLoadedPlans != null) {
+      plans = _service.lastLoadedPlans!
+          .where((plan) => plan.isCurrentlyAvailable)
+          .toList()
+        ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
+    }
     isLoading = true;
     errorMessage = null;
     notifyListeners();
@@ -109,7 +197,7 @@ class MembershipController extends ChangeNotifier {
       if (generation != _generation) return;
       plans =
           (result[0] as List<MembershipPlan>)
-              .where((plan) => plan.status == 'ACTIVE')
+              .where((plan) => plan.isCurrentlyAvailable)
               .toList()
             ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
       memberships = result[1] as List<Membership>;

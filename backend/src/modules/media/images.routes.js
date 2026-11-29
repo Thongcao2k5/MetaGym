@@ -24,6 +24,7 @@ import {
   zodValidationError,
 } from './image-server-helpers.js';
 import { assertSafeRemoteUrl, slugify } from './image-validation.js';
+import { evictPublicMediaCache } from './public-media-cache.js';
 import { resetSupabaseSyncCache, syncSupabaseToImageLibrary } from './supabase-sync.js';
 import { buildLibraryStorageKey } from '../../storage/storage-key.js';
 
@@ -845,6 +846,7 @@ export function createImagesRouter({ database, jwtSecret, imageStorage }) {
           [totalBytes, image.owner_id],
         );
         await client.query('COMMIT');
+        evictPublicMediaCache(id);
         for (const key of keys) {
           await imageStorage?.remove?.(key).catch(() => {});
         }

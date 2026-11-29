@@ -287,7 +287,11 @@ export function createNotificationsRouter({ database, jwtSecret, realtime, fcm }
          ON CONFLICT (token) DO UPDATE SET
            user_id = EXCLUDED.user_id,
            platform = EXCLUDED.platform,
-           device_label = COALESCE(EXCLUDED.device_label, user_device_tokens.device_label),
+           device_label = CASE
+             WHEN user_device_tokens.user_id = EXCLUDED.user_id
+               THEN COALESCE(EXCLUDED.device_label, user_device_tokens.device_label)
+             ELSE EXCLUDED.device_label
+           END,
            is_active = true,
            last_seen_at = now()
          RETURNING id, platform, is_active AS "isActive"`,
@@ -449,15 +453,21 @@ export function createNotificationsRouter({ database, jwtSecret, realtime, fcm }
           database,
           insertedNotifications.map((r) => r.user_id),
         );
-        for (const row of insertedNotifications) {
-          await deliverPushAndRealtime({
-            database,
-            realtime,
-            fcm,
-            userId: row.user_id,
-            notification: formatNotificationRow(row),
-            prefs: prefsMap.get(row.user_id),
-          });
+        const batchSize = 10;
+        for (let i = 0; i < insertedNotifications.length; i += batchSize) {
+          const chunk = insertedNotifications.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map((row) =>
+              deliverPushAndRealtime({
+                database,
+                realtime,
+                fcm,
+                userId: row.user_id,
+                notification: formatNotificationRow(row),
+                prefs: prefsMap.get(row.user_id),
+              }),
+            ),
+          );
         }
       })();
     }

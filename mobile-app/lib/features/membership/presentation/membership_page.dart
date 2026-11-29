@@ -105,24 +105,33 @@ class _MembershipPageState extends State<MembershipPage> {
       );
   }
 
-  MembershipPlan? _findRenewalPlan(
+  MembershipPlan? _findMatchingPlan(
     Membership active,
     List<MembershipPlan> plans,
   ) {
     if (plans.isEmpty) return null;
-    final activeLower = (active.planName ?? '').toLowerCase();
+    final activeLower = (active.planName ?? '').trim().toLowerCase();
     for (final plan in plans) {
-      if (plan.name.toLowerCase() == activeLower) return plan;
+      if (plan.name.trim().toLowerCase() == activeLower) return plan;
     }
     final activeTier = resolveMembershipTierInfo(planName: active.planName).kind;
     for (final plan in plans) {
       final planTier = resolveMembershipTierInfo(
+        cardTier: plan.cardTier,
         planName: plan.name,
         durationDays: plan.durationDays,
       ).kind;
       if (planTier == activeTier) return plan;
     }
-    return plans.first;
+    return null;
+  }
+
+  MembershipPlan? _findRenewalPlan(
+    Membership active,
+    List<MembershipPlan> plans,
+  ) {
+    if (plans.isEmpty) return null;
+    return _findMatchingPlan(active, plans) ?? plans.first;
   }
 
   String _resolveMemberName(BuildContext context) {
@@ -149,8 +158,15 @@ class _MembershipPageState extends State<MembershipPage> {
     final secondaryMemberships = controller.memberships
         .where((m) => m.id != primaryMembership?.id)
         .toList();
+    final primaryMatchedPlan = primaryMembership != null
+        ? _findMatchingPlan(primaryMembership, controller.plans)
+        : null;
     final primaryTier = primaryMembership != null
-        ? resolveMembershipTierInfo(planName: primaryMembership.planName)
+        ? resolveMembershipTierInfo(
+            cardTier: primaryMatchedPlan?.cardTier,
+            planName: primaryMembership.planName,
+            durationDays: primaryMatchedPlan?.durationDays,
+          )
         : null;
 
     final isEmptySelectionMode =
@@ -169,7 +185,7 @@ class _MembershipPageState extends State<MembershipPage> {
               children: [
                 MembershipTopBar(
                   eyebrow: isEmptySelectionMode
-                      ? 'THẺ HỘI VIÊN NFC · 4 HẠNG'
+                      ? 'THẺ HỘI VIÊN NFC · ${controller.plans.length} HẠNG'
                       : 'HỘI VIÊN & ƯU ĐÃI',
                   title: isEmptySelectionMode ? 'Chọn gói tập' : 'Gói tập',
                   actions: isEmptySelectionMode
@@ -252,6 +268,7 @@ class _MembershipPageState extends State<MembershipPage> {
                                   memberName: memberName,
                                   now: now,
                                   busy: controller.isLoading,
+                                  matchedPlan: primaryMatchedPlan,
                                   onRenew: controller.plans.isEmpty
                                       ? null
                                       : () {
@@ -596,6 +613,7 @@ _PlanCardMeta _resolvePlanCardMeta({
   required Membership? activeMembership,
 }) {
   final tier = resolveMembershipTierInfo(
+    cardTier: plan.cardTier,
     planName: plan.name,
     durationDays: plan.durationDays,
   );
@@ -607,13 +625,7 @@ _PlanCardMeta _resolvePlanCardMeta({
       activeMembership != null &&
       (plan.name.toLowerCase() == activeName || activeTier == tier.kind);
 
-  final periodSuffix = switch (plan.durationDays) {
-    >= 300 => '/ năm',
-    >= 150 => '/ 6 tháng',
-    >= 60 => '/ 3 tháng',
-    >= 28 => '/ tháng',
-    _ => '/ ${plan.durationDays} ngày',
-  };
+  final periodSuffix = formatMembershipPeriodSuffix(plan.durationDays);
 
   if (isCurrent) {
     return _PlanCardMeta(
@@ -821,12 +833,12 @@ class _MembershipPlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final description = (plan.description ?? '').trim().isNotEmpty
-        ? plan.description!.trim()
-        : resolveMembershipTierInfo(
-            planName: plan.name,
-            durationDays: plan.durationDays,
-          ).summaryPerks;
+    final tier = resolveMembershipTierInfo(
+      cardTier: plan.cardTier,
+      planName: plan.name,
+      durationDays: plan.durationDays,
+    );
+    final description = resolveMembershipPlanSubtitle(plan, tier);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
