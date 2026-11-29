@@ -12,7 +12,7 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
     NAV_GROUPS.map((g) => g.label),
     [
       'Vận hành',
-      'Quầy & Hội viên',
+      'Quầy & Khách hàng',
       'Nhân sự & Coach',
       'Gói & Ưu đãi',
       'Cơ sở & Nội dung',
@@ -25,6 +25,9 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
   assert.equal(NAV_GROUPS[2].items[0].id, 'staff');
   const systemGroup = NAV_GROUPS.find((g) => g.label === 'Hệ thống');
   assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Phòng gym & QR must belong to Hệ thống group');
+  const customerGroup = NAV_GROUPS.find((g) => g.label === 'Quầy & Khách hàng');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'members')?.label, 'Khách hàng');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'plan-entitlements')?.label, 'Hội viên gói Gym');
   assert.equal(parseHash('#/admin/nhansu').section, 'staff');
   for (const group of NAV_GROUPS) {
     assert.ok(group.label.length <= 20, `Group label too long: ${group.label}`);

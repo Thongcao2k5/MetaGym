@@ -16,11 +16,11 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    label: 'Quầy & Hội viên',
+    label: 'Quầy & Khách hàng',
     items: [
       { id: 'payments', href: '#/admin/payments', label: 'Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
-      { id: 'members', href: '#/admin/members', label: 'Hội viên', icon: 'users', permission: 'members:read', desc: 'Quản lý hồ sơ hội viên, ảnh đại diện WebP và khóa/mở D4.' },
-      { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hạn gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Theo dõi gói Gym hiệu lực, sắp hết hạn, xếp lịch hoặc hết hạn.' },
+      { id: 'members', href: '#/admin/members', label: 'Khách hàng', icon: 'users', permission: 'members:read', desc: 'Quản lý tài khoản khách hàng đã có trên hệ thống và khóa/mở D4.' },
+      { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hội viên gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Khách hàng đã sử dụng gói Gym: hiệu lực, sắp hết hạn hoặc hết hạn.' },
     ],
   },
   {
@@ -29,9 +29,9 @@ export const NAV_GROUPS = [
       { id: 'staff', href: '#/admin/staff', label: 'Nhân sự', icon: 'user', permission: 'staff:read', desc: 'Phân cấp 5 vị trí nhân viên, tài khoản vận hành và phân quyền.' },
       { id: 'coaches', href: '#/admin/coaches', label: 'Huấn luyện viên', icon: 'award', permission: 'coaches:read', desc: 'Quản lý hồ sơ Coach, ảnh WebP, trần cứng 8 suất và khóa D1.' },
       { id: 'coach-schedule', href: '#/admin/coach-schedule', label: 'Lịch trực Coach', icon: 'calendar', permission: 'coaches:read', desc: 'Xem tổng hợp số Coach trong ca, đang rảnh hoặc bận theo Ngày/Tuần/Tháng.' },
-      { id: 'relationships', href: '#/admin/relationships', label: 'Hội viên – Coach', icon: 'link', permission: 'relationships:read', desc: 'Theo dõi quan hệ Member–Coach ACTIVE/PAUSED/ENDED và điều chuyển.' },
+      { id: 'relationships', href: '#/admin/relationships', label: 'Hội viên – Coach', icon: 'link', permission: 'relationships:read', desc: 'Theo dõi quan hệ Hội viên–Coach ACTIVE/PAUSED/ENDED và điều chuyển.' },
       { id: 'coach-transfers', href: '#/admin/relationships?tab=transfers', label: 'Chuyển Coach', icon: 'swap', permission: 'transfers:read', desc: 'Truy vết lịch sử chuyển đổi Coach và ngày cộng bù đóng băng.' },
-      { id: 'coach-entitlements', href: '#/admin/coach-packages?tab=entitlements', label: 'Hạn gói Coach', icon: 'clock', permission: 'coach-packages:read', desc: 'Giám sát quyền lợi gói buổi Coach ACTIVE, QUEUED và đóng băng.' },
+      { id: 'coach-entitlements', href: '#/admin/coach-packages?tab=entitlements', label: 'Hội viên gói Coach', icon: 'clock', permission: 'coach-packages:read', desc: 'Khách hàng đang sử dụng gói Coach ACTIVE, QUEUED và đóng băng.' },
     ],
   },
   {
@@ -84,8 +84,8 @@ export const PAGE_META = {
     subtitle: 'Theo dõi các bút toán hoàn tiền mô phỏng phát sinh từ sự cố khóa Coach (D3).',
   },
   members: {
-    title: 'Quản lý Hội viên (Member)',
-    subtitle: 'Tìm kiếm server-side, hồ sơ vận hành (không lộ dữ liệu riêng tư) và khóa/mở theo quy tắc D4.',
+    title: 'Quản lý Khách hàng',
+    subtitle: 'Tài khoản khách hàng đã đăng ký trên hệ thống, tìm kiếm server-side và khóa/mở theo quy tắc D4.',
   },
   coaches: {
     title: 'Quản lý Huấn luyện viên (Coach)',
@@ -124,16 +124,16 @@ export const PAGE_META = {
     subtitle: 'Phát hành mã giảm giá (tiền cố định VND hoặc %), thời gian áp dụng, điều kiện đơn hàng và ảnh WebP.',
   },
   'plan-entitlements': {
-    title: 'Quyền sử dụng gói Gym',
-    subtitle: 'Theo dõi gói Gym hội viên đang hiệu lực, đã xếp lịch, hết hạn hoặc đã hủy.',
+    title: 'Hội viên gói Gym',
+    subtitle: 'Khách hàng đã sử dụng gói Gym: đang hiệu lực, sắp hết hạn, đã xếp lịch hoặc hết hạn.',
   },
   'coach-packages': {
     title: 'Danh mục gói Coach',
     subtitle: 'Danh mục Full CRUD không giới hạn 3 mã; giá và số buổi áp dụng cho giao dịch mới.',
   },
   'coach-entitlements': {
-    title: 'Quyền lợi gói Coach',
-    subtitle: 'Theo dõi quyền lợi gói Coach ACTIVE / QUEUED / ENDED và các gói đang đóng băng (COACH_LOCKED).',
+    title: 'Hội viên gói Coach',
+    subtitle: 'Khách hàng đang sử dụng gói Coach ACTIVE / QUEUED / ENDED và các gói đang đóng băng (COACH_LOCKED).',
   },
   payments: {
     title: 'Giao dịch tại quầy & Lịch sử',
