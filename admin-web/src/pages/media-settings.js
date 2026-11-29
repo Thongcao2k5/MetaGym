@@ -10,7 +10,15 @@ const ALL_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'gif', 'svg'];
 export async function renderMediaSettingsPage({ root, shell }) {
   shell({
     section: 'media-settings',
-    contentHtml: `<div id="settings-container">${renderTableSkeleton(6)}</div>`,
+    contentHtml: `<div id="settings-container" class="media-settings-grid" aria-busy="true" aria-label="Đang tải cấu hình Image Server">
+      ${['Thương hiệu & Giao diện', 'Giới hạn Upload & Định dạng', 'Xử lý ảnh Sharp', 'Rate Limit & Bảo trì'].map((title) => `
+        <section class="meta-card p-3 stack-12">
+          <h3 class="card-title mb-2">${title}</h3>
+          <div class="skel" style="height:40px;width:100%"></div>
+          <div class="skel" style="height:40px;width:100%"></div>
+          <div class="skel" style="height:40px;width:85%"></div>
+        </section>`).join('')}
+    </div>`,
   });
 
   const container = root.querySelector('#settings-container');

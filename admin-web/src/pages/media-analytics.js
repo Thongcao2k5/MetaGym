@@ -37,9 +37,38 @@ export async function renderMediaAnalyticsPage({ root, params, shell, ChartCtor 
     <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'storage'}" data-an-tab="storage">${icon('hardDrive', 15)} Quản lý Lưu trữ & Quota</button>
   </div>`;
 
+  const buildAnalyticsSkeleton = () => (tab === 'storage'
+    ? `<section class="media-kpi-strip mb-3" aria-busy="true">
+        ${['Storage Provider', 'Tổng dung lượng (Gốc + Biến thể)', 'Ảnh gốc / Biến thể', 'Thao tác bảo trì'].map((label) => `
+          <article class="kpi-card">
+            <div class="kpi-label">${label}</div>
+            <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
+          </article>`).join('')}
+      </section>
+      <section class="media-collections-grid mb-3" aria-busy="true">
+        <div class="meta-card p-3 stack-12"><div class="skel" style="height:20px;width:50%"></div>${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:32px;width:100%"></div>').join('')}</div>
+        <div class="meta-card p-3 stack-12"><div class="skel" style="height:20px;width:55%"></div>${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:32px;width:100%"></div>').join('')}</div>
+      </section>
+      ${renderTableSkeleton(4)}`
+    : `<section class="media-kpi-strip mb-3" aria-busy="true">
+        ${['Lượt xem thực tế', 'Lượt truy cập Bot', 'Băng thông phục vụ', 'API Requests'].map((label) => `
+          <article class="kpi-card">
+            <div class="kpi-label">${label}</div>
+            <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
+          </article>`).join('')}
+      </section>
+      <section class="media-charts-grid mb-3" aria-busy="true">
+        ${['Upload 14 ngày gần nhất', 'Lượt xem Thực tế vs Bot', 'Phân bổ HTTP Status Code API'].map((title) => `
+          <div class="meta-card p-3">
+            <h3 class="card-title mb-2">${title}</h3>
+            <div class="chart-box"><div class="skel" style="height:100%;width:100%;border-radius:var(--meta-radius-sm)"></div></div>
+          </div>`).join('')}
+      </section>
+      ${renderTableSkeleton(4)}`);
+
   shell({
     section: 'media-analytics',
-    contentHtml: `${tabsHtml}<div id="analytics-tab-body">${renderTableSkeleton(6)}</div>`,
+    contentHtml: `${tabsHtml}<div id="analytics-tab-body">${buildAnalyticsSkeleton()}</div>`,
   });
 
   const bodyEl = root.querySelector('#analytics-tab-body');

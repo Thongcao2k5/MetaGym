@@ -59,7 +59,31 @@ async function uploadGymCoverImage(file) {
 }
 
 export async function renderGymPage({ root, params, shell, QRCodeLib }) {
-  shell({ section: 'gym', contentHtml: renderSkeletonPage({ cards: 0, rows: 5 }) });
+  shell({
+    section: 'gym',
+    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải hồ sơ phòng gym">
+      <div class="meta-card stack-16">
+        <div>
+          <h2 class="card-title-text">Thông tin phòng gym công khai</h2>
+          <p class="card-sub">Đồng bộ trực tiếp lên ứng dụng Member và Coach sau khi lưu.</p>
+        </div>
+        ${Array.from({ length: 5 }).map(() => '<div class="skel" style="height:44px;width:100%"></div>').join('')}
+      </div>
+      <div class="stack-20">
+        <section class="meta-card stack-16">
+          <div>
+            <h2 class="card-title-text">Mã QR điểm danh tại quầy</h2>
+            <p class="card-sub">In mã này và đặt tại quầy lễ tân.</p>
+          </div>
+          <div class="skel" style="height:220px;width:100%;border-radius:var(--meta-radius-md)"></div>
+        </section>
+        <section class="meta-card stack-12">
+          <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
+          <div class="skel" style="height:120px;width:100%;border-radius:var(--meta-radius-md)"></div>
+        </section>
+      </div>
+    </div>`,
+  });
 
   try {
     const { data } = await api('/gym-profile');

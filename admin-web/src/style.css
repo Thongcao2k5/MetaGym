@@ -7169,3 +7169,17 @@ body.meta-scroll-locked {
   gap: 6px;
   align-items: center;
 }
+
+.skel-kpi-val {
+  display: inline-block;
+  height: 30px;
+  width: 68px;
+  vertical-align: middle;
+}
+
+.skel-staff-count {
+  display: inline-block;
+  height: 22px;
+  width: 44px;
+  vertical-align: middle;
+}

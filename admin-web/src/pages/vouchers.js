@@ -6,7 +6,7 @@ import { openConfirmModal, openModal } from '../components/modal.js';
 import { openImageCropper } from '../components/image-cropper.js';
 import { openImageViewer } from '../components/image-viewer.js';
 import { bindPagination, renderPagination } from '../components/pagination.js';
-import { renderBanner, renderEmptyState, renderErrorState, renderSkeletonPage } from '../components/states.js';
+import { renderBanner, renderEmptyState, renderErrorState, renderTableSkeleton } from '../components/states.js';
 import { toast } from '../components/toast.js';
 import { hasPermission } from '../services/permissions.js';
 import { updateQuery } from '../state/router.js';
@@ -68,12 +68,69 @@ export async function renderVouchersPage({ root, params, shell }) {
   const searchQuery = params?.get('search') || '';
   const page = Math.max(1, Number(params?.get('page') || 1));
 
+  const buildVoucherKpiHtml = (summaryData = {}, loading = false) => `<div class="kpi-grid staff-kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))"${loading ? ' aria-busy="true"' : ''}>
+    <div class="kpi-card is-coral staff-pos-kpi">
+      <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Tổng Voucher</span></div>
+      <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : (summaryData.totalVouchers ?? 0)}</span>
+    </div>
+    <div class="kpi-card is-success staff-pos-kpi">
+      <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Đang áp dụng</span></div>
+      <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : (summaryData.activeNowCount ?? 0)}</span>
+    </div>
+    <div class="kpi-card is-info staff-pos-kpi">
+      <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Sắp diễn ra</span></div>
+      <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : (summaryData.upcomingCount ?? 0)}</span>
+    </div>
+    <div class="kpi-card is-warning staff-pos-kpi">
+      <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Lượt đã sử dụng</span></div>
+      <span class="staff-kpi-count tabular">${loading ? '<span class="skel skel-staff-count"></span>' : (summaryData.totalUsedCount ?? 0)}</span>
+    </div>
+  </div>`;
+
+  const filterHtml = `<section class="meta-card stack-12">
+    <div class="filter-bar">
+      <div class="field" style="flex:1 1 220px">
+        <label class="field-label" for="voucher-search">Tìm mã hoặc tiêu đề Voucher</label>
+        <input id="voucher-search" class="form-control" placeholder="VD: METAGYM150K, Giảm 20%..." value="${esc(searchQuery)}" />
+      </div>
+      <div class="field" style="min-width:170px">
+        <label class="field-label" for="voucher-type-filter">Chế độ giảm</label>
+        <select id="voucher-type-filter" class="form-select">
+          <option value="ALL" ${discountTypeFilter === 'ALL' ? 'selected' : ''}>Tất cả chế độ</option>
+          <option value="FIXED_AMOUNT" ${discountTypeFilter === 'FIXED_AMOUNT' ? 'selected' : ''}>Tiền cố định (VND)</option>
+          <option value="PERCENT" ${discountTypeFilter === 'PERCENT' ? 'selected' : ''}>Phần trăm (%)</option>
+        </select>
+      </div>
+      <div class="field" style="min-width:170px">
+        <label class="field-label" for="voucher-scope-filter">Phạm vi</label>
+        <select id="voucher-scope-filter" class="form-select">
+          <option value="ALL" ${applyScopeFilter === 'ALL' ? 'selected' : ''}>Tất cả phạm vi</option>
+          <option value="GYM_PLAN" ${applyScopeFilter === 'GYM_PLAN' ? 'selected' : ''}>Chỉ gói Gym</option>
+          <option value="COACH_PACKAGE" ${applyScopeFilter === 'COACH_PACKAGE' ? 'selected' : ''}>Chỉ gói Coach</option>
+        </select>
+      </div>
+      <div class="field" style="min-width:160px">
+        <label class="field-label" for="voucher-status-filter">Trạng thái</label>
+        <select id="voucher-status-filter" class="form-select">
+          <option value="ALL" ${statusFilter === 'ALL' ? 'selected' : ''}>Tất cả</option>
+          <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang áp dụng</option>
+          <option value="PAUSED" ${statusFilter === 'PAUSED' ? 'selected' : ''}>Tạm ngưng</option>
+          <option value="ARCHIVED" ${statusFilter === 'ARCHIVED' ? 'selected' : ''}>Lưu trữ</option>
+        </select>
+      </div>
+    </div>
+  </section>`;
+
   shell({
     section: 'vouchers',
     topbarActionsHtml: canManage
       ? `<button type="button" class="btn btn-primary btn-sm" id="add-voucher-btn">${icon('plus', 15)} Tạo Voucher</button>`
       : '',
-    contentHtml: renderSkeletonPage({ cards: 4, rows: 6 }),
+    contentHtml: `<div class="stack-20">
+      ${buildVoucherKpiHtml({}, true)}
+      ${filterHtml}
+      ${renderTableSkeleton(6)}
+    </div>`,
   });
 
   const refresh = () => renderVouchersPage({ root, params, shell });
@@ -411,58 +468,12 @@ export async function renderVouchersPage({ root, params, shell }) {
       });
     };
 
-    const kpiHtml = `<div class="kpi-grid staff-kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-      <div class="kpi-card is-coral staff-pos-kpi">
-        <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Tổng Voucher</span></div>
-        <span class="staff-kpi-count tabular">${summary.totalVouchers ?? rows.length}</span>
-      </div>
-      <div class="kpi-card is-success staff-pos-kpi">
-        <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Đang áp dụng</span></div>
-        <span class="staff-kpi-count tabular">${summary.activeNowCount ?? 0}</span>
-      </div>
-      <div class="kpi-card is-info staff-pos-kpi">
-        <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Sắp diễn ra</span></div>
-        <span class="staff-kpi-count tabular">${summary.upcomingCount ?? 0}</span>
-      </div>
-      <div class="kpi-card is-warning staff-pos-kpi">
-        <div class="staff-kpi-info"><span class="staff-kpi-dot"></span><span class="staff-kpi-name">Lượt đã sử dụng</span></div>
-        <span class="staff-kpi-count tabular">${summary.totalUsedCount ?? 0}</span>
-      </div>
-    </div>`;
-
-    const filterHtml = `<section class="meta-card stack-12">
-      <div class="filter-bar">
-        <div class="field" style="flex:1 1 220px">
-          <label class="field-label" for="voucher-search">Tìm mã hoặc tiêu đề Voucher</label>
-          <input id="voucher-search" class="form-control" placeholder="VD: METAGYM150K, Giảm 20%..." value="${esc(searchQuery)}" />
-        </div>
-        <div class="field" style="min-width:170px">
-          <label class="field-label" for="voucher-type-filter">Chế độ giảm</label>
-          <select id="voucher-type-filter" class="form-select">
-            <option value="ALL" ${discountTypeFilter === 'ALL' ? 'selected' : ''}>Tất cả chế độ</option>
-            <option value="FIXED_AMOUNT" ${discountTypeFilter === 'FIXED_AMOUNT' ? 'selected' : ''}>Tiền cố định (VND)</option>
-            <option value="PERCENT" ${discountTypeFilter === 'PERCENT' ? 'selected' : ''}>Phần trăm (%)</option>
-          </select>
-        </div>
-        <div class="field" style="min-width:170px">
-          <label class="field-label" for="voucher-scope-filter">Phạm vi</label>
-          <select id="voucher-scope-filter" class="form-select">
-            <option value="ALL" ${applyScopeFilter === 'ALL' ? 'selected' : ''}>Tất cả phạm vi</option>
-            <option value="GYM_PLAN" ${applyScopeFilter === 'GYM_PLAN' ? 'selected' : ''}>Chỉ gói Gym</option>
-            <option value="COACH_PACKAGE" ${applyScopeFilter === 'COACH_PACKAGE' ? 'selected' : ''}>Chỉ gói Coach</option>
-          </select>
-        </div>
-        <div class="field" style="min-width:160px">
-          <label class="field-label" for="voucher-status-filter">Trạng thái</label>
-          <select id="voucher-status-filter" class="form-select">
-            <option value="ALL" ${statusFilter === 'ALL' ? 'selected' : ''}>Tất cả</option>
-            <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang áp dụng</option>
-            <option value="PAUSED" ${statusFilter === 'PAUSED' ? 'selected' : ''}>Tạm ngưng</option>
-            <option value="ARCHIVED" ${statusFilter === 'ARCHIVED' ? 'selected' : ''}>Lưu trữ</option>
-          </select>
-        </div>
-      </div>
-    </section>`;
+    const kpiHtml = buildVoucherKpiHtml({
+      totalVouchers: summary.totalVouchers ?? rows.length,
+      activeNowCount: summary.activeNowCount ?? 0,
+      upcomingCount: summary.upcomingCount ?? 0,
+      totalUsedCount: summary.totalUsedCount ?? 0,
+    }, false);
 
     const tableHtml = rows.length
       ? renderDataTable({

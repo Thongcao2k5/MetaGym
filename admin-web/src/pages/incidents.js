@@ -422,10 +422,23 @@ export async function renderIncidentsPage({ root, params, shell }) {
     </form>`;
   };
 
-  // Keep .filter-bar mounted during loading (guidelines §2)
+  const buildRefundKpiHtml = (summary = {}, loading = false) => `<div class="grid-2"${loading ? ' aria-busy="true"' : ''}>
+    <div class="kpi-card">
+      <div class="kpi-top"><span class="kpi-label">Tổng tiền hoàn mô phỏng</span><span class="kpi-icon" style="color:var(--meta-danger)">${icon('refund', 17)}</span></div>
+      <div class="kpi-val tabular" style="color:var(--meta-danger-text)">${loading ? '<span class="skel skel-kpi-val" style="width:130px"></span>' : vnd(summary.totalRefundAmount ?? 0)}</div>
+      <div class="kpi-meta"><span>Tính theo bộ lọc hiện tại (ACTIVE + QUEUED)</span></div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-top"><span class="kpi-label">Số bút toán hoàn mô phỏng</span><span class="kpi-icon">${icon('receipt', 17)}</span></div>
+      <div class="kpi-val tabular">${loading ? '<span class="skel skel-kpi-val" style="width:64px"></span>' : Number(summary.count ?? 0)}</div>
+      <div class="kpi-meta"><span>Chỉ phát sinh từ sự cố khóa Coach (D3)</span></div>
+    </div>
+  </div>`;
+
+  // Keep fixed KPI shells + .filter-bar mounted during loading (guidelines §2)
   shell({
     section,
-    contentHtml: `<div class="stack-20">${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
+    contentHtml: `<div class="stack-20">${tab === 'refunds' ? buildRefundKpiHtml({}, true) : ''}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {
@@ -490,18 +503,10 @@ export async function renderIncidentsPage({ root, params, shell }) {
       };
       const pagination = result?.pagination || { page, pageSize, totalItems: rows.length, totalPages: 1 };
 
-      const kpiHtml = `<div class="grid-2">
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Tổng tiền hoàn mô phỏng</span><span class="kpi-icon" style="color:var(--meta-danger)">${icon('refund', 17)}</span></div>
-          <div class="kpi-val tabular" style="color:var(--meta-danger-text)">${vnd(summary.totalRefundAmount ?? 0)}</div>
-          <div class="kpi-meta"><span>Tính theo bộ lọc hiện tại (ACTIVE + QUEUED)</span></div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Số bút toán hoàn mô phỏng</span><span class="kpi-icon">${icon('receipt', 17)}</span></div>
-          <div class="kpi-val tabular">${Number(summary.count ?? pagination.totalItems ?? 0)}</div>
-          <div class="kpi-meta"><span>Chỉ phát sinh từ sự cố khóa Coach (D3)</span></div>
-        </div>
-      </div>`;
+      const kpiHtml = buildRefundKpiHtml({
+        totalRefundAmount: summary.totalRefundAmount ?? 0,
+        count: summary.count ?? pagination.totalItems ?? 0,
+      }, false);
 
       const columns = [
         {

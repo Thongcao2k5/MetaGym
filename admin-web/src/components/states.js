@@ -46,7 +46,7 @@ export function renderSkeletonPage({ cards = 3, rows = 5 } = {}) {
   </div>`;
 }
 
-export function renderDashboardSkeleton() {
+export function renderDashboardSkeleton({ withFilterBar = true } = {}) {
   const kpiSkeleton = () => `<div class="kpi-card">
     <div class="kpi-top">
       <div class="skel" style="height:13px;width:52%"></div>
@@ -57,9 +57,7 @@ export function renderDashboardSkeleton() {
   </div>`;
 
   const barHeights = [42, 68, 54, 82, 60, 90, 48, 74, 86, 58, 70, 64];
-
-  return `<div class="stack-20" aria-busy="true" aria-label="Đang tải tổng quan vận hành">
-    <div class="filter-bar">
+  const filterBarBlock = withFilterBar ? `<div class="filter-bar">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1">
         <div class="skel" style="height:28px;width:170px;border-radius:999px"></div>
         <div class="skel" style="height:40px;width:150px"></div>
@@ -71,7 +69,10 @@ export function renderDashboardSkeleton() {
         <div class="skel" style="height:34px;width:74px;border-radius:999px"></div>
         <div class="skel" style="height:34px;width:84px;border-radius:999px"></div>
       </div>
-    </div>
+    </div>` : '';
+
+  const body = `<div class="stack-20" aria-busy="true" aria-label="Đang tải tổng quan vận hành">
+    ${filterBarBlock}
 
     <div class="grid-3">
       ${Array.from({ length: 3 }).map(kpiSkeleton).join('')}
@@ -89,6 +90,7 @@ export function renderDashboardSkeleton() {
       </div>
     </section>
   </div>`;
+  return body;
 }
 
 export function renderTableSkeleton(rowsOrOptions = 5) {

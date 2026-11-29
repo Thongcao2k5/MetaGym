@@ -246,9 +246,50 @@ export async function renderPaymentsPage({ root, params, shell }) {
     </button>
   </form>`;
 
+  const buildPosLoadingShellHtml = () => `<section class="meta-card stack-16" aria-label="Ghi nhận thanh toán gói Gym tại quầy">
+    <div class="card-header-row" style="margin-bottom:0">
+      <div>
+        <h2 class="card-title-text">Ghi nhận thanh toán gói Gym tại quầy</h2>
+        <p class="card-sub">CHỈ áp dụng cho Gói Gym · Tìm kiếm hội viên ACTIVE trực tiếp trên máy chủ (hỗ trợ danh sách &gt;100 hội viên).</p>
+      </div>
+      <span class="meta-badge meta-badge-info">Chỉ gói Gym đang mở bán</span>
+    </div>
+    <div class="grid-split">
+      <div class="stack-16">
+        <div class="field combo-wrap">
+          <span class="field-label">Chọn hội viên ACTIVE</span>
+          <div class="skel" style="height:44px;width:100%"></div>
+          <div class="combo-list" aria-busy="true">
+            <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+              <div class="skel" style="height:36px;width:100%"></div>
+              <div class="skel" style="height:36px;width:100%"></div>
+            </div>
+          </div>
+          <span class="field-hint">Đang tải danh sách hội viên…</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Chọn gói Gym đang mở bán</span>
+          <div class="skel" style="height:44px;width:100%"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Mã Voucher (tùy chọn)</span>
+          <div class="skel" style="height:44px;width:100%"></div>
+        </div>
+      </div>
+      <div class="impact-box" aria-busy="true">
+        <div class="skel" style="height:18px;width:65%"></div>
+        <div class="skel" style="height:18px;width:82%"></div>
+        <div class="skel" style="height:18px;width:70%"></div>
+        <div class="impact-divider"></div>
+        <div class="skel" style="height:28px;width:48%"></div>
+        <div class="skel" style="height:44px;width:100%;margin-top:4px"></div>
+      </div>
+    </div>
+  </section>`;
+
   shell({
     section: 'payments',
-    contentHtml: `<div class="stack-20">${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
+    contentHtml: `<div class="stack-20">${buildPosLoadingShellHtml()}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {

@@ -516,7 +516,7 @@ function formatDaysRemainingCsv(row) {
   return `Còn ${days} ngày`;
 }
 
-function buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWithinDays }) {
+function buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWithinDays, loading = false }) {
   const activeFallback = rows.filter((r) => r.status === 'ACTIVE').length;
   const exp7Fallback = rows.filter((r) => {
     const d = computeDaysRemaining(r);
@@ -572,14 +572,14 @@ function buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWith
     },
   ];
 
-  return `<div class="grid-4" aria-label="Thống kê nhanh quyền sử dụng gói Gym">
-    ${cards.map((c) => `<button type="button" class="kpi-card ${c.variant}${c.active ? ' is-active-filter' : ''}" data-ent-kpi="${c.key}" aria-pressed="${c.active ? 'true' : 'false'}">
+  return `<div class="grid-4" aria-label="Thống kê nhanh quyền sử dụng gói Gym"${loading ? ' aria-busy="true"' : ''}>
+    ${cards.map((c) => `<button type="button" class="kpi-card ${c.variant}${c.active ? ' is-active-filter' : ''}" data-ent-kpi="${c.key}" aria-pressed="${c.active ? 'true' : 'false'}"${loading ? ' disabled' : ''}>
       <span class="kpi-watermark" aria-hidden="true">${icon(c.iconName, 84)}</span>
       <div class="kpi-top">
         <span class="kpi-label">${esc(c.label)}</span>
         <span class="kpi-icon">${icon(c.iconName, 17)}</span>
       </div>
-      <div class="kpi-val tabular">${esc(c.value)}</div>
+      <div class="kpi-val tabular">${loading ? '<span class="skel skel-kpi-val"></span>' : esc(c.value)}</div>
       <div class="kpi-meta"><span>${esc(c.meta)}</span><span class="kpi-link-hint">${c.active ? 'Bỏ lọc ×' : 'Lọc ngay →'}</span></div>
     </button>`).join('')}
   </div>`;
@@ -653,10 +653,14 @@ export async function renderPlansPage({ root, params, shell }) {
     ? `<button type="button" class="btn btn-primary" id="create-plan">${icon('plus', 16)} Tạo gói Gym</button>`
     : '';
 
+  const loadingTopHtml = tab === 'catalog'
+    ? snapshotBannerHtml
+    : buildEntitlementSummaryHtml({ summary: null, rows: [], statusFilter, expiringWithinDays, loading: true });
+
   shell({
     section,
     topbarActionsHtml,
-    contentHtml: `<div class="stack-20">${tab === 'catalog' ? snapshotBannerHtml : ''}${buildFilterHtml(false)}${renderTableSkeleton(5)}</div>`,
+    contentHtml: `<div class="stack-20">${loadingTopHtml}${buildFilterHtml(false)}${renderTableSkeleton(5)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {

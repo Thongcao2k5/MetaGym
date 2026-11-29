@@ -4,7 +4,7 @@ import { icon } from '../components/icons.js';
 import { renderDataTable } from '../components/data-table.js';
 import { openConfirmModal, openModal } from '../components/modal.js';
 import { bindPagination, renderPagination } from '../components/pagination.js';
-import { renderBanner, renderEmptyState, renderErrorState, renderSkeletonPage } from '../components/states.js';
+import { renderBanner, renderEmptyState, renderErrorState, renderTableSkeleton } from '../components/states.js';
 import { toast } from '../components/toast.js';
 import { NAV_GROUPS } from '../components/layout.js';
 import { FRONTEND_POSITION_PERMISSIONS, POSITION_LABELS, hasPermission } from '../services/permissions.js';
@@ -55,12 +55,78 @@ export async function renderStaffPage({ root, params, shell }) {
   const page = Math.max(1, Number(params.get('page') || 1));
   const previewPos = (params.get('preview') || 'MANAGER').toUpperCase();
 
+  const buildStaffFilterBarHtml = (positionsList = []) => `<section class="meta-card stack-16">
+    <div class="filter-bar">
+      <div class="field" style="flex:1 1 240px">
+        <label class="field-label" for="staff-search">Tìm kiếm nhân sự</label>
+        <input id="staff-search" class="form-control" placeholder="Họ tên, email, SĐT, bộ phận..." value="${esc(searchQuery)}" />
+      </div>
+      <div class="field" style="min-width:190px">
+        <label class="field-label" for="staff-pos-filter">Vị trí nhân viên</label>
+        <select id="staff-pos-filter" class="form-select">
+          <option value="ALL" ${positionFilter === 'ALL' ? 'selected' : ''}>Tất cả vị trí</option>
+          ${positionsList.map((p) => `<option value="${esc(p.code)}" ${positionFilter === p.code ? 'selected' : ''}>${esc(p.shortTitle)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field" style="min-width:150px">
+        <label class="field-label" for="staff-status-filter">Trạng thái</label>
+        <select id="staff-status-filter" class="form-select">
+          <option value="ALL" ${statusFilter === 'ALL' ? 'selected' : ''}>Tất cả</option>
+          <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang hoạt động</option>
+          <option value="DISABLED" ${statusFilter === 'DISABLED' ? 'selected' : ''}>Đã khóa</option>
+        </select>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:8px">
+        <button type="button" class="btn btn-graphite" id="staff-filter-apply">${icon('search', 16)} Lọc</button>
+      </div>
+    </div>
+  </section>`;
+
+  const loadingKpiSkeleton = `<div class="kpi-grid staff-kpi-grid" aria-busy="true">
+    ${[
+      { code: 'ADMIN', label: 'Quản trị viên', portal: 'Web' },
+      { code: 'MANAGER', label: 'Quản lý vận hành', portal: 'Web' },
+      { code: 'RECEPTIONIST', label: 'Lễ tân & Thu ngân', portal: 'Web' },
+      { code: 'COACH', label: 'Huấn luyện viên', portal: 'Mobile' },
+      { code: 'TECHNICIAN', label: 'Kỹ thuật viên', portal: 'Web' },
+    ].map((p) => `<div class="kpi-card ${POSITION_KPI_ACCENT[p.code] || 'is-neutral'} staff-pos-kpi">
+      <div class="staff-kpi-info">
+        <span class="staff-kpi-dot" aria-hidden="true"></span>
+        <span class="staff-kpi-name">${esc(p.label)}</span>
+        <span class="staff-kpi-portal">${p.portal}</span>
+      </div>
+      <span class="staff-kpi-count tabular"><span class="skel skel-staff-count"></span></span>
+    </div>`).join('')}
+  </div>`;
+
+  const loadingBodyHtml = activeTab === 'positions'
+    ? `<section class="meta-card stack-16" aria-busy="true">
+        <div class="card-header-row" style="margin-bottom:0">
+          <div>
+            <h2 class="card-title-text">Phân cấp 5 vị trí nhân viên MetaGym</h2>
+            <p class="card-sub">Thứ tự ưu tiên menu Sidebar thay đổi tự động theo đúng quyền hạn và cổng làm việc của từng vị trí.</p>
+          </div>
+          <span class="meta-badge meta-badge-neutral tabular">5 vị trí chính thức</span>
+        </div>
+        <div class="staff-positions-grid">
+          ${Array.from({ length: 5 }).map(() => `<div class="meta-card stack-12">
+            <div class="skel" style="height:22px;width:55%"></div>
+            <div class="skel" style="height:16px;width:85%"></div>
+            <div class="skel" style="height:40px;width:100%"></div>
+          </div>`).join('')}
+        </div>
+      </section>`
+    : `<div class="stack-20">
+        ${buildStaffFilterBarHtml([])}
+        ${renderTableSkeleton(6)}
+      </div>`;
+
   shell({
     section: 'staff',
     topbarActionsHtml: canManage
       ? `<button type="button" class="btn btn-primary btn-sm" id="add-staff-btn">${icon('plus', 15)} Thêm nhân sự</button>`
       : '',
-    contentHtml: renderSkeletonPage({ cards: 5, rows: 6 }),
+    contentHtml: `<div class="stack-20">${renderStaffSubnav(activeTab)}${loadingKpiSkeleton}${loadingBodyHtml}</div>`,
   });
 
   const refresh = () => renderStaffPage({ root, params, shell });
@@ -260,32 +326,7 @@ export async function renderStaffPage({ root, params, shell }) {
       const rows = listRes?.data || [];
       const pagination = listRes?.pagination || { page: 1, pageSize: 20, totalItems: rows.length, totalPages: 1 };
 
-      const filterBarHtml = `<section class="meta-card stack-16">
-        <div class="filter-bar">
-          <div class="field" style="flex:1 1 240px">
-            <label class="field-label" for="staff-search">Tìm kiếm nhân sự</label>
-            <input id="staff-search" class="form-control" placeholder="Họ tên, email, SĐT, bộ phận..." value="${esc(searchQuery)}" />
-          </div>
-          <div class="field" style="min-width:190px">
-            <label class="field-label" for="staff-pos-filter">Vị trí nhân viên</label>
-            <select id="staff-pos-filter" class="form-select">
-              <option value="ALL" ${positionFilter === 'ALL' ? 'selected' : ''}>Tất cả vị trí</option>
-              ${positions.map((p) => `<option value="${esc(p.code)}" ${positionFilter === p.code ? 'selected' : ''}>${esc(p.shortTitle)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field" style="min-width:150px">
-            <label class="field-label" for="staff-status-filter">Trạng thái</label>
-            <select id="staff-status-filter" class="form-select">
-              <option value="ALL" ${statusFilter === 'ALL' ? 'selected' : ''}>Tất cả</option>
-              <option value="ACTIVE" ${statusFilter === 'ACTIVE' ? 'selected' : ''}>Đang hoạt động</option>
-              <option value="DISABLED" ${statusFilter === 'DISABLED' ? 'selected' : ''}>Đã khóa</option>
-            </select>
-          </div>
-          <div style="display:flex;align-items:flex-end;gap:8px">
-            <button type="button" class="btn btn-graphite" id="staff-filter-apply">${icon('search', 16)} Lọc</button>
-          </div>
-        </div>
-      </section>`;
+      const filterBarHtml = buildStaffFilterBarHtml(positions);
 
       const tableHtml = rows.length
         ? renderDataTable({

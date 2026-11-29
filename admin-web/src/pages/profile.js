@@ -5,7 +5,33 @@ import { renderBanner, renderErrorState, renderSkeletonPage } from '../component
 import { toast } from '../components/toast.js';
 
 export async function renderProfilePage({ root, shell, onSignOut }) {
-  shell({ section: 'profile', contentHtml: renderSkeletonPage({ cards: 0, rows: 3 }) });
+  shell({
+    section: 'profile',
+    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải hồ sơ quản trị">
+      <section class="meta-card stack-16">
+        <div style="display:flex;align-items:center;gap:14px">
+          <div class="skel skel-avatar" style="width:52px;height:52px"></div>
+          <div class="skel-lines" style="flex:1">
+            <div class="skel" style="height:18px;width:55%"></div>
+            <div class="skel" style="height:13px;width:72%"></div>
+          </div>
+        </div>
+        <div class="impact-box">
+          <div class="skel" style="height:18px;width:60%"></div>
+          <div class="skel" style="height:18px;width:50%"></div>
+        </div>
+      </section>
+      <section class="meta-card stack-16">
+        <div>
+          <h2 class="card-title-text">Đổi mật khẩu quản trị</h2>
+          <p class="card-sub">Đổi mật khẩu thành công sẽ tự động thu hồi toàn bộ phiên cũ và yêu cầu đăng nhập lại.</p>
+        </div>
+        <div class="skel" style="height:44px;width:100%"></div>
+        <div class="skel" style="height:44px;width:100%"></div>
+        <div class="skel" style="height:44px;width:100%"></div>
+      </section>
+    </div>`,
+  });
 
   try {
     const { data } = await api('/users/me');
