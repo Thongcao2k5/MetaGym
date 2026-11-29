@@ -511,10 +511,50 @@ export async function renderMediaLibraryPage({ root, params, shell }) {
     <button type="button" class="btn btn-graphite btn-sm" id="media-import-url-btn">${icon('globe', 15)} Nhập từ URL</button>
     <button type="button" class="btn btn-primary btn-sm" id="media-trigger-upload-btn">${icon('upload', 15)} Tải ảnh lên</button>`;
 
+  const buildInitialBodySkeleton = () => {
+    if (tab === 'library') {
+      return `<section class="media-kpi-strip" aria-busy="true">
+          ${['Tổng hình ảnh', 'Dung lượng đang lưu', 'Upload hôm nay', 'Tổng lượt xem'].map((label) => `
+            <article class="kpi-card">
+              <div class="kpi-label">${label}</div>
+              <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
+            </article>`).join('')}
+        </section>
+        <section class="meta-card media-upload-card mb-3">
+          <div class="media-dropzone">
+            <div class="media-dropzone-icon">${icon('upload', 26)}</div>
+            <div><strong>Kéo & thả ảnh vào đây</strong>, bấm chọn tệp hoặc nhấn <kbd>Ctrl+V</kbd> để dán ảnh từ Clipboard</div>
+            <div class="text-secondary" style="font-size:12px">Hỗ trợ JPEG, PNG, WebP, AVIF, GIF, SVG · Kiểm tra magic-bytes & tạo thumbnail WebP tự động</div>
+          </div>
+        </section>
+        <form class="filter-bar mb-3">
+          <input type="search" class="form-control filter-grow" placeholder="Tìm tên ảnh hoặc mô tả…" value="${esc(q)}" disabled aria-label="Tìm ảnh" />
+        </form>
+        ${renderTableSkeleton(5)}`;
+    }
+    if (tab === 'supabase') {
+      return `<section class="media-kpi-strip" aria-busy="true">
+          ${['Bucket Supabase', 'Tổng tệp đang lưu', 'Tổng dung lượng thật', 'File mồ côi'].map((label) => `
+            <article class="kpi-card">
+              <div class="kpi-label">${label}</div>
+              <div class="kpi-value tabular"><span class="skel skel-kpi-val"></span></div>
+            </article>`).join('')}
+        </section>
+        ${renderTableSkeleton(5)}`;
+    }
+    if (tab === 'collections') {
+      return `<div class="media-collections-grid" aria-busy="true">
+        <div class="meta-card p-3 stack-12"><div class="skel" style="height:22px;width:45%"></div>${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:40px;width:100%"></div>').join('')}</div>
+        <div class="meta-card p-3 stack-12"><div class="skel" style="height:22px;width:45%"></div>${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:40px;width:100%"></div>').join('')}</div>
+      </div>`;
+    }
+    return renderTableSkeleton(4);
+  };
+
   shell({
     section: 'media-library',
     topbarActionsHtml,
-    contentHtml: `${tabsHtml}<div id="media-tab-body">${renderTableSkeleton(6)}</div>`,
+    contentHtml: `${tabsHtml}<div id="media-tab-body">${buildInitialBodySkeleton()}</div>`,
   });
 
   const bodyEl = root.querySelector('#media-tab-body');

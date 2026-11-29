@@ -11,19 +11,30 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
   assert.deepEqual(
     NAV_GROUPS.map((g) => g.label),
     [
-      'Ưu tiên xử lý',
-      'Quầy lễ tân & Hội viên',
-      'Nhân sự & Vị trí nhân viên',
-      'Gói dịch vụ & Bảng giá',
-      'Thiết bị & Chuyên môn',
-      'Kho Media & Image Server',
-      'Hệ thống & Kiểm soát',
+      'Vận hành',
+      'Quầy & Khách hàng',
+      'Nhân sự & Coach',
+      'Gói & Ưu đãi',
+      'Cơ sở & Nội dung',
+      'Kho Media',
+      'Hệ thống',
     ],
   );
   assert.equal(NAV_GROUPS[0].items[0].id, 'dashboard');
   assert.equal(NAV_GROUPS[1].items[0].id, 'payments');
   assert.equal(NAV_GROUPS[2].items[0].id, 'staff');
+  const systemGroup = NAV_GROUPS.find((g) => g.label === 'Hệ thống');
+  assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Phòng gym & QR must belong to Hệ thống group');
+  const customerGroup = NAV_GROUPS.find((g) => g.label === 'Quầy & Khách hàng');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'members')?.label, 'Khách hàng');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'plan-entitlements')?.label, 'Hội viên gói Gym');
   assert.equal(parseHash('#/admin/nhansu').section, 'staff');
+  for (const group of NAV_GROUPS) {
+    assert.ok(group.label.length <= 20, `Group label too long: ${group.label}`);
+    for (const item of group.items) {
+      assert.ok(item.label.length <= 20, `Item label too long: ${item.label}`);
+    }
+  }
 
   // Receptionist sees Reception & Dashboard, never Admin Audit Logs or Staff Management
   const recEnv = createDomEnvironment({ hash: '#/admin/payments', token: 'tok' });
@@ -34,6 +45,7 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
     contentHtml: '<p>ok</p>',
   });
   assert.ok(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/payments"]'));
+  assert.ok(recEnv.root.querySelector('.nav-group.has-active'));
   assert.ok(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/gym"]'));
   assert.equal(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/audit-logs"]'), null);
   assert.equal(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/staff"]'), null);

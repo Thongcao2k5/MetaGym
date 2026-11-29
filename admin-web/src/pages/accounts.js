@@ -242,7 +242,7 @@ function buildLockPreviewImpactHtml(role, target, preview) {
         </div>
         <div class="impact-row">
           <span class="impact-key">Suất giữ chỗ 15 phút bị hủy</span>
-          <span class="impact-val tabular">${cancelledHolds} hold</span>
+          <span class="impact-val tabular">${cancelledHolds} suất giữ chỗ</span>
         </div>
         <div class="impact-divider"></div>
         <ul class="rule-list">
@@ -283,7 +283,7 @@ function buildLockPreviewImpactHtml(role, target, preview) {
       </div>
       <div class="impact-row">
         <span class="impact-key">Suất giữ chỗ thanh toán 15p bị hủy</span>
-        <span class="impact-val tabular">${cancelledHolds} hold</span>
+        <span class="impact-val tabular">${cancelledHolds} suất giữ chỗ</span>
       </div>
       <div class="impact-divider"></div>
       <ul class="rule-list">

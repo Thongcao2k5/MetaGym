@@ -129,6 +129,18 @@ test('T10: Gym plan editable after purchase, Coach package full CRUD, snapshot e
       assert.equal(adminMemberships.body.data[0].memberName, 'Nguyễn Lan Anh');
       assert.equal(adminMemberships.body.data[0].memberEmail, `lananh-${memberId}@example.com`);
       assert.equal(adminMemberships.body.data[0].planName, 'Gói T10 Cơ Bản');
+      assert.equal(adminMemberships.body.data[0].amount, 500000);
+      assert.equal(adminMemberships.body.data[0].daysRemaining, 29);
+      assert.ok(adminMemberships.body.summary);
+
+      // Filtering expiringWithinDays=7 excludes 30-day membership (29 days remaining), while 30 includes it
+      const exp7 = await call(base, `/admin/memberships?memberId=${memberId}&expiringWithinDays=7`, adminToken);
+      assert.equal(exp7.status, 200);
+      assert.equal(exp7.body.pagination.totalItems, 0);
+
+      const exp30 = await call(base, `/admin/memberships?memberId=${memberId}&expiringWithinDays=30`, adminToken);
+      assert.equal(exp30.status, 200);
+      assert.equal(exp30.body.pagination.totalItems, 1);
 
       // 2. Coach packages full CRUD (POST + PATCH any code + GET with counts)
       const badCode = await call(base, '/admin/coach-packages', adminToken, 'POST', {

@@ -133,6 +133,39 @@ export function destroyDashboardChart() {
   activeChart = null;
 }
 
+function buildDashboardPeriodFormHtml({
+  from,
+  to,
+  today,
+  monthStart,
+  isComparing,
+  activeCompareFrom,
+  activeCompareTo,
+  autoPrev,
+}) {
+  return `<form class="filter-bar" id="dashboard-period-form">
+    <div class="desktop-filters" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1">
+      ${renderDateInput({ id: 'dash-from', name: 'from', value: from, ariaLabel: 'Từ ngày' })}
+      <span style="color:var(--meta-text-secondary)">đến</span>
+      ${renderDateInput({ id: 'dash-to', name: 'to', value: to, ariaLabel: 'Đến ngày' })}
+      <button type="submit" class="btn btn-graphite btn-sm">Áp dụng</button>
+    </div>
+    <div class="mobile-filters" style="flex:1;width:100%">
+      ${renderDateRangePicker({ id: 'dash-range', from, to })}
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <button type="button" class="pill-toggle ${to === today && from === daysAgoVN(6) ? 'active' : ''}" data-quick-range="7">7 ngày</button>
+      <button type="button" class="pill-toggle ${to === today && from === daysAgoVN(29) ? 'active' : ''}" data-quick-range="30">30 ngày</button>
+      <button type="button" class="pill-toggle ${to === today && from === daysAgoVN(59) ? 'active' : ''}" data-quick-range="60">60 ngày</button>
+      <button type="button" class="pill-toggle ${to === today && from === daysAgoVN(89) ? 'active' : ''}" data-quick-range="90">90 ngày</button>
+      <button type="button" class="pill-toggle ${to === today && from === monthStart ? 'active' : ''}" data-quick-range="month">Tháng này</button>
+      <button type="button" class="pill-toggle dash-compare-toggle ${isComparing ? 'active' : ''}" id="dash-compare-btn" aria-pressed="${isComparing ? 'true' : 'false'}" title="So sánh với kỳ trước (${formatDateVN(autoPrev.compareFrom)} – ${formatDateVN(autoPrev.compareTo)})">
+        ${icon('swap', 14)} ${isComparing ? `Kỳ trước (${formatShortDay(activeCompareFrom)}–${formatShortDay(activeCompareTo)})` : 'So sánh kỳ trước'}
+      </button>
+    </div>
+  </form>`;
+}
+
 export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
   destroyDashboardChart();
 
@@ -142,10 +175,24 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
   const compareFromParam = params.get('compareFrom') || '';
   const compareToParam = params.get('compareTo') || '';
   const isComparing = Boolean(compareFromParam && compareToParam);
+  const monthStart = `${today.slice(0, 8)}01`;
+  const initialAutoPrev = computePreviousPeriod(from, to);
 
   shell({
     section: 'dashboard',
-    contentHtml: renderDashboardSkeleton(),
+    contentHtml: `<div class="stack-20">
+      ${buildDashboardPeriodFormHtml({
+        from,
+        to,
+        today,
+        monthStart,
+        isComparing,
+        activeCompareFrom: compareFromParam,
+        activeCompareTo: compareToParam,
+        autoPrev: initialAutoPrev,
+      })}
+      ${renderDashboardSkeleton({ withFilterBar: false })}
+    </div>`,
   });
 
   try {
@@ -234,7 +281,6 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
     const currentFrom = data.from || from;
     const currentTo = data.to || to;
     const paymentsLink = `#/admin/payments?from=${encodeURIComponent(currentFrom)}&to=${encodeURIComponent(currentTo)}`;
-    const monthStart = `${today.slice(0, 8)}01`;
     const autoPrev = computePreviousPeriod(currentFrom, currentTo);
 
     const chartHasRefunds = chartByDay.some((row) => Number(row.simulatedRefunds ?? 0) > 0);
@@ -245,27 +291,16 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
     </div>` : '';
 
     const contentHtml = `<div class="stack-20">
-      <form class="filter-bar" id="dashboard-period-form">
-        <div class="desktop-filters" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1">
-          ${renderDateInput({ id: 'dash-from', name: 'from', value: currentFrom, ariaLabel: 'Từ ngày' })}
-          <span style="color:var(--meta-text-secondary)">đến</span>
-          ${renderDateInput({ id: 'dash-to', name: 'to', value: currentTo, ariaLabel: 'Đến ngày' })}
-          <button type="submit" class="btn btn-graphite btn-sm">Áp dụng</button>
-        </div>
-        <div class="mobile-filters" style="flex:1;width:100%">
-          ${renderDateRangePicker({ id: 'dash-range', from: currentFrom, to: currentTo })}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-          <button type="button" class="pill-toggle ${currentTo === today && currentFrom === daysAgoVN(6) ? 'active' : ''}" data-quick-range="7">7 ngày</button>
-          <button type="button" class="pill-toggle ${currentTo === today && currentFrom === daysAgoVN(29) ? 'active' : ''}" data-quick-range="30">30 ngày</button>
-          <button type="button" class="pill-toggle ${currentTo === today && currentFrom === daysAgoVN(59) ? 'active' : ''}" data-quick-range="60">60 ngày</button>
-          <button type="button" class="pill-toggle ${currentTo === today && currentFrom === daysAgoVN(89) ? 'active' : ''}" data-quick-range="90">90 ngày</button>
-          <button type="button" class="pill-toggle ${currentTo === today && currentFrom === monthStart ? 'active' : ''}" data-quick-range="month">Tháng này</button>
-          <button type="button" class="pill-toggle dash-compare-toggle ${isComparing ? 'active' : ''}" id="dash-compare-btn" aria-pressed="${isComparing ? 'true' : 'false'}" title="So sánh với kỳ trước (${formatDateVN(autoPrev.compareFrom)} – ${formatDateVN(autoPrev.compareTo)})">
-            ${icon('swap', 14)} ${isComparing ? `Kỳ trước (${formatShortDay(activeCompareFrom)}–${formatShortDay(activeCompareTo)})` : 'So sánh kỳ trước'}
-          </button>
-        </div>
-      </form>
+      ${buildDashboardPeriodFormHtml({
+        from: currentFrom,
+        to: currentTo,
+        today,
+        monthStart,
+        isComparing,
+        activeCompareFrom,
+        activeCompareTo,
+        autoPrev,
+      })}
 
       <div class="grid-3">
         <a class="kpi-card is-coral" href="${paymentsLink}">

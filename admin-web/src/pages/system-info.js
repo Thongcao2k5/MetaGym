@@ -1014,9 +1014,6 @@ async function renderEquipmentSubTab({ tabId, bodyEl, params, onFilterChange, on
   const statusFilter = params?.get('status') || '';
   const hasFilter = Boolean(search || statusFilter);
 
-  const eqRes = await api(`/admin/equipment${buildQuery({ search, status: statusFilter, page: 1, pageSize: 50 })}`);
-  const rows = eqRes?.data || [];
-
   const filterHtml = `<form class="filter-bar" id="sys-eq-filter">
     <input type="search" id="sys-eq-search" class="form-control filter-grow" placeholder="${isGuide ? 'Tìm thiết bị cần xem hoặc sửa hướng dẫn…' : 'Tìm tên thiết bị, danh mục…'}" value="${esc(search)}" aria-label="Tìm thiết bị" />
     <select id="sys-eq-status-filter" class="form-select filter-fixed" aria-label="Lọc trạng thái">
@@ -1026,6 +1023,11 @@ async function renderEquipmentSubTab({ tabId, bodyEl, params, onFilterChange, on
     </select>
     ${hasFilter ? '<button type="button" class="btn btn-ghost btn-sm" id="sys-eq-clear">Xóa lọc</button>' : ''}
   </form>`;
+
+  bodyEl.innerHTML = `<div class="stack-20">${filterHtml}<div id="sys-eq-table-slot">${renderTableSkeleton(5)}</div></div>`;
+
+  const eqRes = await api(`/admin/equipment${buildQuery({ search, status: statusFilter, page: 1, pageSize: 50 })}`);
+  const rows = eqRes?.data || [];
 
   const tableHtml = isGuide
     ? renderDataTable({
@@ -1122,7 +1124,12 @@ async function renderEquipmentSubTab({ tabId, bodyEl, params, onFilterChange, on
       ariaLabel: 'Danh mục thiết bị hệ thống',
     });
 
-  bodyEl.innerHTML = `<div class="stack-20">${filterHtml}${tableHtml}</div>`;
+  const tableSlot = bodyEl.querySelector('#sys-eq-table-slot');
+  if (tableSlot) {
+    tableSlot.innerHTML = tableHtml;
+  } else {
+    bodyEl.innerHTML = `<div class="stack-20">${filterHtml}${tableHtml}</div>`;
+  }
 
   const searchEl = bodyEl.querySelector('#sys-eq-search');
   const statusEl = bodyEl.querySelector('#sys-eq-status-filter');
@@ -1188,10 +1195,25 @@ export async function renderSystemInfoPage({ root, params, shell }) {
     `).join('')}
   </div>`;
 
+  const initialBodySkeleton = (tab === 'equipment' || tab === 'equipment-guides')
+    ? `<div class="stack-20">
+        <form class="filter-bar" id="sys-eq-filter">
+          <input type="search" id="sys-eq-search" class="form-control filter-grow" placeholder="${tab === 'equipment-guides' ? 'Tìm thiết bị cần xem hoặc sửa hướng dẫn…' : 'Tìm tên thiết bị, danh mục…'}" value="${esc(params?.get('search') || '')}" aria-label="Tìm thiết bị" />
+          <select id="sys-eq-status-filter" class="form-select filter-fixed" aria-label="Lọc trạng thái">
+            <option value="">Tất cả trạng thái</option>
+          </select>
+        </form>
+        <div id="sys-eq-table-slot">${renderTableSkeleton(5)}</div>
+      </div>`
+    : `<div class="meta-card stack-16" aria-busy="true">
+        <div class="skel" style="height:22px;width:40%"></div>
+        <div class="skel" style="height:180px;width:100%"></div>
+      </div>`;
+
   shell({
     section: 'system-info',
     topbarActionsHtml,
-    contentHtml: `${tabsHtml}<div id="sysinfo-tab-body">${renderTableSkeleton(5)}</div>`,
+    contentHtml: `${tabsHtml}<div id="sysinfo-tab-body">${initialBodySkeleton}</div>`,
   });
 
   const bodyEl = root.querySelector('#sysinfo-tab-body');

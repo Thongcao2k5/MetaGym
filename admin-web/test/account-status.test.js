@@ -168,7 +168,7 @@ test('Admin khóa tài khoản Member gửi lý do đã chuẩn hóa và hiển 
   assert.equal(requests.some((r) => r.path === '/api/v1/admin/users/member-test-id/lock-preview'), true);
   assert.equal(env.modalDialog.innerHTML.includes('Lê Hoàng Nam'), true);
   assert.equal(env.modalDialog.innerHTML.includes('3 buổi (KHÔNG trừ buổi)'), true);
-  assert.equal(env.modalDialog.innerHTML.includes('1 hold'), true);
+  assert.equal(env.modalDialog.innerHTML.includes('1 suất giữ chỗ'), true);
   assert.equal(env.modalDialog.innerHTML.includes('TIẾP TỤC CHẠY'), true);
 
   const textarea = env.modalDialog.querySelector('#meta-confirm-reason');
@@ -260,7 +260,7 @@ test('T9 Lock Coach calls lock-preview showing affected Members + D1 freeze rule
   assert.equal(env.modalDialog.innerHTML.includes('Trần Thu Hà'), true);
   assert.equal(env.modalDialog.innerHTML.includes('Lê Quang Huy'), true);
   assert.equal(env.modalDialog.innerHTML.includes('4 buổi (KHÔNG trừ buổi)'), true);
-  assert.equal(env.modalDialog.innerHTML.includes('2 hold'), true);
+  assert.equal(env.modalDialog.innerHTML.includes('2 suất giữ chỗ'), true);
   assert.equal(env.modalDialog.innerHTML.includes('Đóng băng gói Coach (D1)'), true);
 
   const textarea = env.modalDialog.querySelector('#meta-confirm-reason');

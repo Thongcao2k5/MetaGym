@@ -444,3 +444,111 @@ test('T10 Gym Plans sale window renders phase badges, validates end >= start, an
   assert.equal(requests[0].salesStartAt, '2026-11-28T01:00:00.000Z');
   assert.equal(requests[0].salesEndAt, '2026-12-10T16:59:00.000Z');
 });
+
+test('Entitlements tab supports expiringWithinDays filter, summary KPI quick-filters, remaining days badges, and renewal link without raw UUIDs', async () => {
+  const env = createDomEnvironment({ hash: '#/admin/plans?tab=entitlements', token: 'tok' });
+  setToken('tok');
+  setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin' });
+
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    const parsed = new URL(url, 'http://localhost');
+    requests.push({ path: parsed.pathname, search: parsed.search, params: parsed.searchParams });
+    if (parsed.pathname === '/api/v1/admin/memberships') {
+      return jsonResponse({
+        data: [
+          {
+            id: 'ms-uuid-01',
+            memberId: 'mem-uuid-01',
+            memberName: 'Lê Minh Tuấn',
+            memberPhone: '0909123456',
+            memberEmail: 'tuan@metagym.vn',
+            planName: 'Gói Gym 30 ngày',
+            amount: 650000,
+            startDate: '2026-11-01',
+            endDate: '2026-11-29',
+            daysRemaining: 0,
+            hasScheduledRenewal: false,
+            status: 'ACTIVE',
+          },
+          {
+            id: 'ms-uuid-02',
+            memberId: 'mem-uuid-02',
+            memberName: 'Phạm Thu Hà',
+            memberPhone: '0912345678',
+            memberEmail: 'ha@metagym.vn',
+            planName: 'Gói Gym 90 ngày',
+            amount: 1650000,
+            startDate: '2026-09-06',
+            endDate: '2026-12-05',
+            daysRemaining: 6,
+            hasScheduledRenewal: true,
+            status: 'ACTIVE',
+          },
+        ],
+        summary: {
+          activeCount: 18,
+          expiringIn3DaysCount: 2,
+          expiringIn7DaysCount: 5,
+          expiringIn14DaysCount: 9,
+          scheduledCount: 3,
+        },
+        pagination: { page: 1, pageSize: 10, totalItems: 2, totalPages: 1 },
+      });
+    }
+    throw new Error(`Unexpected ${parsed.pathname}`);
+  };
+
+  await renderPlansPage({
+    root: env.root,
+    params: new URLSearchParams({ tab: 'entitlements' }),
+    shell: makeShell(env.root),
+  });
+
+  // Summary KPI cards show server counts
+  assert.equal(env.root.querySelector('[data-ent-kpi="active"]').innerHTML.includes('18'), true);
+  assert.equal(env.root.querySelector('[data-ent-kpi="expiring-7"]').innerHTML.includes('5'), true);
+  assert.equal(env.root.querySelector('[data-ent-kpi="expiring-3"]').innerHTML.includes('2'), true);
+  assert.equal(env.root.querySelector('[data-ent-kpi="scheduled"]').innerHTML.includes('3'), true);
+
+  // Table renders remaining days badges, phone, amount, renewal badge, and ZERO raw UUIDs
+  const tableHtml = env.root.querySelector('table').innerHTML;
+  assert.equal(tableHtml.includes('Hết hạn hôm nay'), true);
+  assert.equal(tableHtml.includes('Còn 6 ngày'), true);
+  assert.equal(tableHtml.includes('Đã có gói nối tiếp'), true);
+  assert.equal(tableHtml.includes('0909123456'), true);
+  assert.equal(tableHtml.includes('650.000'), true);
+  assert.equal(tableHtml.includes('mem-uuid-01'), false, 'Must not leak raw memberId UUID in table HTML');
+  assert.equal(tableHtml.includes('ms-uuid-01'), false, 'Must not leak raw membership UUID in table HTML');
+
+  // Click KPI card "Sắp hết hạn ≤ 7 ngày" -> filters ACTIVE + expiringWithinDays=7 + sort=end_asc
+  env.root.querySelector('[data-ent-kpi="expiring-7"]').click();
+  await flush();
+  const afterKpi = requests[requests.length - 1].params;
+  assert.equal(afterKpi.get('status'), 'ACTIVE');
+  assert.equal(afterKpi.get('expiringWithinDays'), '7');
+  assert.equal(afterKpi.get('sort'), 'end_asc');
+  assert.equal(env.root.querySelector('[data-ent-kpi="expiring-7"]').getAttribute('aria-pressed'), 'true');
+
+  // Change #plans-expiring to "0" (Hết hạn hôm nay)
+  const expSel = env.root.querySelector('#plans-expiring');
+  expSel.value = '0';
+  expSel.dispatchEvent({ type: 'change' });
+  await flush();
+  const afterZero = requests[requests.length - 1].params;
+  assert.equal(afterZero.get('expiringWithinDays'), '0');
+  assert.equal(afterZero.get('status'), 'ACTIVE');
+
+  // Switching status to EXPIRED automatically clears expiringWithinDays
+  const statusSel = env.root.querySelector('#plans-status');
+  statusSel.value = 'EXPIRED';
+  statusSel.dispatchEvent({ type: 'change' });
+  await flush();
+  const afterExpired = requests[requests.length - 1].params;
+  assert.equal(afterExpired.get('status'), 'EXPIRED');
+  assert.equal(afterExpired.get('expiringWithinDays'), null);
+
+  // Clicking "Gia hạn tại quầy" navigates to payments with renewMemberId
+  env.root.querySelector('.renew-membership').click();
+  assert.equal(globalThis.location.hash, '#/admin/payments?renewMemberId=mem-uuid-01');
+});
