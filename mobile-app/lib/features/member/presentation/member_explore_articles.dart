@@ -1,153 +1,239 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
+import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
+import 'package:meta_gym_app/features/news/data/news_api.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
+import 'package:provider/provider.dart';
 
-enum ExploreArticleType { gymIntroduction, beginnerGuide }
-
-class ExploreArticleSection {
-  const ExploreArticleSection({
-    required this.heading,
-    required this.paragraphs,
-    this.bullets = const [],
-  });
-
-  final String heading;
-  final List<String> paragraphs;
-  final List<String> bullets;
+/// Ánh xạ màu badge danh mục bài viết nhất quán trên Trang chủ, Danh sách và Chi tiết.
+Color newsCategoryColor(MetaGymPalette palette, NewsArticle article) {
+  final key = '${article.categorySlug ?? ''} ${article.displayCategory}'
+      .toLowerCase();
+  if (key.contains('dinh-duong') || key.contains('dinh dưỡng')) {
+    return palette.success;
+  }
+  if (key.contains('su-kien') ||
+      key.contains('uu-dai') ||
+      key.contains('ưu đãi')) {
+    return palette.warning;
+  }
+  if (key.contains('phong-tap') || key.contains('phòng tập')) {
+    return palette.reflection;
+  }
+  return palette.primaryText;
 }
 
-class ExploreArticleItem {
-  const ExploreArticleItem({
-    required this.id,
-    required this.type,
-    required this.eyebrow,
-    required this.title,
-    required this.shortDescription,
-    required this.categoryLabel,
-    required this.categoryColor,
-    required this.readTimeLabel,
-    required this.publishedDateLabel,
-    required this.authorInitials,
-    required this.authorName,
-    required this.sections,
-    required this.practiceTipTitle,
-    required this.practiceTipBody,
-    required this.ctaLabel,
-    required this.ctaRoute,
-    required this.imageAsset,
+/// Ảnh bìa bài viết ưu tiên đọc trực tiếp từ RAM LRU đã prewarm ở Splash, sau đó fallback network.
+class NewsCoverThumb extends StatelessWidget {
+  const NewsCoverThumb({
+    required this.url,
+    this.width,
+    this.height,
+    this.size,
+    this.borderRadius = 12,
+    super.key,
   });
 
-  final String id;
-  final ExploreArticleType type;
-  final String eyebrow;
-  final String title;
-  final String shortDescription;
-  final String categoryLabel;
-  final Color categoryColor;
-  final String readTimeLabel;
-  final String publishedDateLabel;
-  final String authorInitials;
-  final String authorName;
-  final List<ExploreArticleSection> sections;
-  final String practiceTipTitle;
-  final String practiceTipBody;
-  final String ctaLabel;
-  final String ctaRoute;
-  final String imageAsset;
+  final String url;
+  final double? width;
+  final double? height;
+  final double? size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MetaGymTheme.paletteOf(context);
+    final memoryBytes = PlanCardImageCache.getMemory(url);
+    final w = width ?? size;
+    final h = height ?? size;
+
+    final Widget img = memoryBytes != null
+        ? Image.memory(
+            memoryBytes,
+            width: w,
+            height: h,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          )
+        : Image.network(
+            url,
+            width: w,
+            height: h,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Container(
+              width: w,
+              height: h,
+              color: palette.surfaceSolid,
+              alignment: Alignment.center,
+              child: Icon(
+                Icons.article_outlined,
+                size: 20,
+                color: palette.textSecondary,
+              ),
+            ),
+          );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: SizedBox(width: w, height: h, child: img),
+    );
+  }
 }
 
-/// Hai bài viết kiến thức & dinh dưỡng đồng bộ 1:1 với mục "Tin tức & Bài viết"
-/// trên Trang chủ và màn hình 1.5 Chi tiết bài viết.
-const List<ExploreArticleItem> kMemberExploreArticles = [
-  ExploreArticleItem(
-    id: 'pre-post-workout-nutrition',
-    type: ExploreArticleType.gymIntroduction,
-    eyebrow: 'DINH DƯỠNG & PHỤC HỒI',
-    title: 'Bữa ăn trước & sau tập giúp tối ưu tổng hợp đạm',
-    shortDescription:
-        'Khung giờ vàng nạp carb và protein cho buổi tập 90 phút để tối đa hiệu suất và phục hồi cơ.',
-    categoryLabel: 'Dinh dưỡng',
-    categoryColor: MetaGymTheme.progressGreen,
-    readTimeLabel: '3 phút đọc',
-    publishedDateLabel: '21/11/2026',
-    authorInitials: 'LN',
-    authorName: 'HLV Lê Hoàng Nam',
-    sections: [
-      ExploreArticleSection(
-        heading: '1. Trước buổi tập 60–90 phút nên ăn gì?',
-        paragraphs: [
-          'Một bữa ăn giàu tinh bột hấp thu vừa kết hợp lượng đạm nhẹ bụng giúp duy trì năng lượng ổn định suốt 90 phút tập tạ mà không gây nặng bụng.',
-        ],
-        bullets: [
-          '35–45g tinh bột sạch: khoai lang hấp, yến mạch hoặc 1 quả chuối chín.',
-          '25–30g đạm nhanh: 100g ức gà áp chảo hoặc 1 muỗng Whey Protein Isolate.',
-          'Uống trước 400ml nước lọc để hạn chế chuột rút và hụt sức ở hiệp cuối.',
-        ],
-      ),
-      ExploreArticleSection(
-        heading: '2. Tối ưu tổng hợp đạm sau buổi tập',
-        paragraphs: [
-          'Trong vòng 45–60 phút sau khi kết thúc buổi tập, cơ bắp nhạy cảm nhất với axit amin và glycogen. Đừng bỏ qua bữa ăn phục hồi này.',
-        ],
-        bullets: [
-          'Nạp tối thiểu 30–40g đạm chất lượng cao (ức gà, cá hồi, trứng, Whey).',
-          'Bổ sung 50–60g tinh bột để lấp đầy glycogen cho buổi tập ngày hôm sau.',
-          'Theo dõi tổng đạm cả ngày đạt 1.8–2.0g / kg cân nặng trong mục Dinh dưỡng.',
-        ],
-      ),
-    ],
-    practiceTipTitle: 'Gợi ý thực hành ngay',
-    practiceTipBody:
-        'Ghi lại bữa ăn trước và sau tập hôm nay để kiểm tra mức đạm (Protein) đạt mục tiêu 180g/ngày.',
-    ctaLabel: 'Mở Dinh dưỡng hôm nay →',
-    ctaRoute: '/member/features/nutrition',
-    imageAsset: 'assets/images/gym_banner.png',
-  ),
-  ExploreArticleItem(
-    id: 'progressive-overload-guide',
-    type: ExploreArticleType.beginnerGuide,
-    eyebrow: 'KIẾN THỨC TẬP LUYỆN',
-    title: 'Nguyên tắc tăng tiến tải trọng (Progressive Overload)',
-    shortDescription:
-        'Cách ghi tạ và phục hồi hiệu quả để tăng cơ bền vững mỗi tuần.',
-    categoryLabel: 'Kiến thức tập luyện',
-    categoryColor: MetaGymTheme.brandOrange,
-    readTimeLabel: '4 phút đọc',
-    publishedDateLabel: '22/11/2026',
-    authorInitials: 'LN',
-    authorName: 'HLV Lê Hoàng Nam',
-    sections: [
-      ExploreArticleSection(
-        heading: '1. Progressive Overload là gì?',
-        paragraphs: [
-          'Tăng tiến tải trọng là việc tăng dần áp lực lên cơ bắp theo thời gian — có thể tăng mức tạ (+2.5 kg), tăng số lần lặp (+1–2 reps) hoặc cải thiện tốc độ kiểm soát nhịp tạ (tempo).',
-        ],
-      ),
-      ExploreArticleSection(
-        heading: '2. Cách áp dụng an toàn mỗi tuần',
-        paragraphs: [],
-        bullets: [
-          'Ghi lại mức tạ & số reps sau mỗi buổi trong Nhật ký tập luyện.',
-          'Khi hoàn thành đủ 4 hiệp × 10 reps đúng kỹ thuật, tăng thêm 2.5 kg ở tuần kế tiếp.',
-          'Đảm bảo ngủ đủ 7–8 tiếng và nạp đủ 1.8–2.0g đạm / kg cân nặng.',
-        ],
-      ),
-    ],
-    practiceTipTitle: 'Gợi ý thực hành ngay',
-    practiceTipBody:
-        'Mở Nhật ký tập luyện để lưu lại kỷ lục mức tạ (PR) buổi tập tối nay.',
-    ctaLabel: 'Mở Nhật ký tập luyện →',
-    ctaRoute: '/member/features/workouts',
-    imageAsset: 'assets/images/gym_banner.png',
-  ),
-];
+NewsService? _resolveNewsService(BuildContext context, NewsService? override) {
+  if (override != null) return override;
+  try {
+    return context.read<NewsService>();
+  } catch (_) {
+    try {
+      return NewsApi(context.read<ApiClient>());
+    } catch (_) {
+      return null;
+    }
+  }
+}
 
-/// Trang danh sách bài viết kiến thức & dinh dưỡng đồng bộ Warm Smoked Glass.
-class MemberExploreListPage extends StatelessWidget {
-  const MemberExploreListPage({super.key});
+/// Trang danh sách Tin tức & Bài viết lấy dữ liệu trực tiếp từ `/api/v1/news`.
+class MemberExploreListPage extends StatefulWidget {
+  const MemberExploreListPage({
+    this.service,
+    this.initialArticles = const [],
+    this.initialCategories = const [],
+    super.key,
+  });
+
+  final NewsService? service;
+  final List<NewsArticle> initialArticles;
+  final List<NewsCategory> initialCategories;
+
+  @override
+  State<MemberExploreListPage> createState() => _MemberExploreListPageState();
+}
+
+class _MemberExploreListPageState extends State<MemberExploreListPage> {
+  final TextEditingController _searchController = TextEditingController();
+  NewsService? _service;
+  List<NewsCategory> _categories = const [];
+  List<NewsArticle> _articles = const [];
+  String? _selectedCategoryId;
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = false;
+  int _page = 1;
+  String? _error;
+  Timer? _searchDebounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _categories = widget.initialCategories;
+    _articles = widget.initialArticles;
+    if (_articles.isNotEmpty) {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_service != null) return;
+    _service = _resolveNewsService(context, widget.service);
+    final svc = _service;
+    if (svc is NewsApi) {
+      if (_categories.isEmpty && svc.lastLoadedCategories != null) {
+        _categories = svc.lastLoadedCategories!;
+      }
+      if (_articles.isEmpty && svc.lastLoadedHomeArticles != null) {
+        _articles = svc.lastLoadedHomeArticles!;
+        _loading = false;
+      }
+    }
+    unawaited(_loadInitial());
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitial() async {
+    final svc = _service;
+    if (svc == null) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (_articles.isEmpty && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    await Future.wait<void>([
+      svc.getCategories().then((cats) {
+        if (!mounted) return;
+        setState(() => _categories = cats);
+      }).catchError((_) {}),
+      _fetchArticles(page: 1, replace: true),
+    ]);
+  }
+
+  Future<void> _fetchArticles({required int page, required bool replace}) async {
+    final svc = _service;
+    if (svc == null) return;
+    try {
+      final result = await svc.getArticles(
+        categoryId: _selectedCategoryId,
+        search: _searchController.text.trim(),
+        page: page,
+        pageSize: 12,
+      );
+      if (!mounted) return;
+      setState(() {
+        _articles = replace ? result.items : [..._articles, ...result.items];
+        _page = result.page;
+        _hasMore = result.hasMore;
+        _error = null;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Không tải được danh sách tin tức.';
+        _loading = false;
+        _loadingMore = false;
+      });
+    }
+  }
+
+  void _selectCategory(String? categoryId) {
+    if (_selectedCategoryId == categoryId) return;
+    setState(() {
+      _selectedCategoryId = categoryId;
+      _loading = true;
+      _error = null;
+    });
+    unawaited(_fetchArticles(page: 1, replace: true));
+  }
+
+  void _onSearchChanged(String _) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _loading = true);
+      unawaited(_fetchArticles(page: 1, replace: true));
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +266,7 @@ class MemberExploreListPage extends StatelessWidget {
                               'KIẾN THỨC & CẨM NANG',
                               style: TextStyle(
                                 color: palette.primaryText,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 1.4,
                               ),
@@ -190,7 +276,7 @@ class MemberExploreListPage extends StatelessWidget {
                               'Tin tức & Bài viết',
                               style: TextStyle(
                                 color: palette.textPrimary,
-                                fontSize: 21,
+                                fontSize: 20,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                               ),
@@ -201,95 +287,74 @@ class MemberExploreListPage extends StatelessWidget {
                     ],
                   ),
                 ),
-                Expanded(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
-                    itemCount: kMemberExploreArticles.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final article = kMemberExploreArticles[index];
-                      final badgeColor =
-                          article.type == ExploreArticleType.gymIntroduction
-                          ? palette.success
-                          : palette.primaryText;
-                      return MetaGymGlassCard(
-                        solid: false,
-                        onTap: () {
-                          Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) => MemberExploreArticleDetailPage(
-                                article: article,
-                              ),
-                            ),
-                          );
-                        },
-                        padding: const EdgeInsets.all(15),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 9,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: badgeColor.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: badgeColor.withValues(
-                                        alpha: 0.40,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    article.categoryLabel,
-                                    style: TextStyle(
-                                      color: badgeColor,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const Spacer(),
-                                Text(
-                                  '${article.readTimeLabel} · ${article.publishedDateLabel}',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 11.5,
-                                    fontFeatures: MetaGymTheme.tabularFigures,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              article.title,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              article.shortDescription,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textWarmMuted,
-                                fontSize: 12.5,
-                                height: 1.45,
-                              ),
-                            ),
-                          ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: TextField(
+                    key: const Key('news-list-search-input'),
+                    controller: _searchController,
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (_) => _fetchArticles(page: 1, replace: true),
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 14,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Tìm bài viết, dinh dưỡng, tập luyện...',
+                      hintStyle: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 14,
+                      ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        color: palette.textSecondary,
+                      ),
+                      filled: true,
+                      fillColor: palette.surfaceSolid,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: palette.borderSolid),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(
+                          color: MetaGymTheme.brandOrange,
                         ),
-                      );
-                    },
+                      ),
+                    ),
+                  ),
+                ),
+                if (_categories.isNotEmpty)
+                  SizedBox(
+                    height: 44,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        _NewsFilterChip(
+                          label: 'Tất cả',
+                          selected: _selectedCategoryId == null,
+                          onTap: () => _selectCategory(null),
+                        ),
+                        for (final cat in _categories) ...[
+                          const SizedBox(width: 8),
+                          _NewsFilterChip(
+                            label: cat.name,
+                            selected: _selectedCategoryId == cat.id,
+                            onTap: () => _selectCategory(cat.id),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => _fetchArticles(page: 1, replace: true),
+                    child: _buildListBody(palette),
                   ),
                 ),
               ],
@@ -299,13 +364,273 @@ class MemberExploreListPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildListBody(MetaGymPalette palette) {
+    if (_loading && _articles.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 48),
+        children: const [
+          SizedBox(height: 120),
+          Center(child: CircularProgressIndicator()),
+        ],
+      );
+    }
+    if (_error != null && _articles.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
+        children: [
+          MetaGymGlassCard(
+            solid: true,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 48,
+                  child: FilledButton(
+                    onPressed: () => _fetchArticles(page: 1, replace: true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: MetaGymTheme.brandOrange,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: const Text('Thử lại'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (_articles.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
+        children: [
+          MetaGymGlassCard(
+            solid: true,
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'Không tìm thấy bài viết phù hợp.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: palette.textSecondary, fontSize: 14),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 48),
+      itemCount: _articles.length + (_hasMore ? 1 : 0),
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        if (index >= _articles.length) {
+          return SizedBox(
+            height: 48,
+            child: OutlinedButton(
+              onPressed: _loadingMore
+                  ? null
+                  : () {
+                      setState(() => _loadingMore = true);
+                      unawaited(
+                        _fetchArticles(page: _page + 1, replace: false),
+                      );
+                    },
+              child: Text(
+                _loadingMore ? 'Đang tải...' : 'Tải thêm bài viết',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ),
+          );
+        }
+
+        final article = _articles[index];
+        final badgeColor = newsCategoryColor(palette, article);
+        final coverUrl = article.coverThumbnailUrl ?? article.coverUrl;
+
+        return MetaGymGlassCard(
+          solid: true,
+          onTap: () {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => MemberExploreArticleDetailPage(
+                  article: article,
+                  service: _service,
+                ),
+              ),
+            );
+          },
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: badgeColor.withValues(alpha: 0.40),
+                        ),
+                      ),
+                      child: Text(
+                        article.displayCategory,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (article.isFeatured) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Nổi bật',
+                        style: TextStyle(
+                          color: palette.primaryText,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${article.estimatedReadTimeLabel} · ${article.publishedDateLabel}',
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                        fontFeatures: MetaGymTheme.tabularFigures,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          article.title,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            height: 1.3,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          article.displaySummary,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textWarmMuted,
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (coverUrl != null && coverUrl.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    NewsCoverThumb(url: coverUrl, size: 76, borderRadius: 12),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
-/// Màn hình 1.5 Chi tiết bài viết đồng bộ Warm Smoked Glass + nút Lưu bài viết.
-class MemberExploreArticleDetailPage extends StatefulWidget {
-  const MemberExploreArticleDetailPage({required this.article, super.key});
+class _NewsFilterChip extends StatelessWidget {
+  const _NewsFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final ExploreArticleItem article;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MetaGymTheme.paletteOf(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? MetaGymTheme.brandOrange.withValues(alpha: 0.16)
+              : palette.surfaceSolid,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? MetaGymTheme.brandOrange : palette.borderSolid,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? palette.primaryText : palette.textPrimary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Màn hình Chi tiết bài viết tải nội dung đầy đủ từ `/api/v1/news/:idOrSlug`.
+class MemberExploreArticleDetailPage extends StatefulWidget {
+  const MemberExploreArticleDetailPage({
+    required this.article,
+    this.service,
+    super.key,
+  });
+
+  final NewsArticle article;
+  final NewsService? service;
 
   @override
   State<MemberExploreArticleDetailPage> createState() =>
@@ -314,7 +639,56 @@ class MemberExploreArticleDetailPage extends StatefulWidget {
 
 class _MemberExploreArticleDetailPageState
     extends State<MemberExploreArticleDetailPage> {
+  NewsService? _service;
+  late NewsArticle _article;
   bool _bookmarked = false;
+  bool _loadingDetail = false;
+  String? _detailError;
+
+  @override
+  void initState() {
+    super.initState();
+    _article = widget.article;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_service != null) return;
+    _service = _resolveNewsService(context, widget.service);
+    final svc = _service;
+    if (svc != null && _article.id.isNotEmpty) {
+      unawaited(_loadFullArticle(svc));
+    }
+  }
+
+  Future<void> _loadFullArticle(NewsService svc) async {
+    final needsContent =
+        _article.content == null || _article.content!.trim().isEmpty;
+    if (needsContent && mounted) {
+      setState(() {
+        _loadingDetail = true;
+        _detailError = null;
+      });
+    }
+    try {
+      final detailed = await svc.getArticleDetail(_article.id);
+      if (!mounted) return;
+      setState(() {
+        _article = detailed;
+        _loadingDetail = false;
+        _detailError = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDetail = false;
+        if (needsContent) {
+          _detailError = 'Không tải được nội dung đầy đủ của bài viết.';
+        }
+      });
+    }
+  }
 
   void _toggleBookmark() {
     final palette = MetaGymTheme.paletteOf(context);
@@ -329,7 +703,9 @@ class _MemberExploreArticleDetailPageState
               ? palette.surfaceSolid
               : const Color(0xFF2B2622),
           content: Text(
-            _bookmarked ? 'Đã lưu bài viết vào danh sách đọc.' : 'Đã bỏ lưu bài viết.',
+            _bookmarked
+                ? 'Đã lưu bài viết vào danh sách đọc.'
+                : 'Đã bỏ lưu bài viết.',
             style: TextStyle(
               color: palette.textPrimary,
               fontWeight: FontWeight.w600,
@@ -342,13 +718,13 @@ class _MemberExploreArticleDetailPageState
   void _openCta() {
     final router = GoRouter.maybeOf(context);
     if (router != null) {
-      router.push(widget.article.ctaRoute);
+      router.push(_article.ctaRoute);
       return;
     }
     Navigator.of(context).maybePop();
   }
 
-  Widget _buildBulletText(String text, MetaGymPalette palette) {
+  Widget _buildHighlightedText(String text, MetaGymPalette palette) {
     const highlight = 'Nhật ký tập luyện';
     final idx = text.indexOf(highlight);
     if (idx < 0) {
@@ -356,7 +732,7 @@ class _MemberExploreArticleDetailPageState
         text,
         style: TextStyle(
           color: palette.textWarmMuted,
-          fontSize: 13,
+          fontSize: 14,
           height: 1.55,
         ),
       );
@@ -365,7 +741,7 @@ class _MemberExploreArticleDetailPageState
       TextSpan(
         style: TextStyle(
           color: palette.textWarmMuted,
-          fontSize: 13,
+          fontSize: 14,
           height: 1.55,
         ),
         children: [
@@ -384,13 +760,84 @@ class _MemberExploreArticleDetailPageState
     );
   }
 
+  List<Widget> _buildContentBlocks(String rawContent, MetaGymPalette palette) {
+    final lines = rawContent.split(RegExp(r'\r?\n'));
+    final widgets = <Widget>[];
+    final numberedHeading = RegExp(r'^\d+\.\s+');
+
+    for (final rawLine in lines) {
+      final line = rawLine.trim();
+      if (line.isEmpty) {
+        if (widgets.isNotEmpty) {
+          widgets.add(const SizedBox(height: 8));
+        }
+        continue;
+      }
+      if (line.startsWith('### ') ||
+          line.startsWith('## ') ||
+          line.startsWith('# ') ||
+          (numberedHeading.hasMatch(line) && line.length <= 90)) {
+        final heading = line.replaceFirst(RegExp(r'^#{1,3}\s+'), '');
+        if (widgets.isNotEmpty) widgets.add(const SizedBox(height: 8));
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              heading,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+                height: 1.35,
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      if (line.startsWith('- ') ||
+          line.startsWith('* ') ||
+          line.startsWith('• ')) {
+        final bulletBody = line.substring(2).trim();
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '•  ',
+                  style: TextStyle(
+                    color: palette.primaryText,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    height: 1.48,
+                  ),
+                ),
+                Expanded(child: _buildHighlightedText(bulletBody, palette)),
+              ],
+            ),
+          ),
+        );
+        continue;
+      }
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: _buildHighlightedText(line, palette),
+        ),
+      );
+    }
+    return widgets;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final article = widget.article;
+    final article = _article;
     final palette = MetaGymTheme.paletteOf(context);
-    final badgeColor = article.type == ExploreArticleType.gymIntroduction
-        ? palette.success
-        : palette.primaryText;
+    final badgeColor = newsCategoryColor(palette, article);
+    final fullContent = article.content?.trim() ?? '';
+    final heroCoverUrl = article.coverUrl ?? article.coverThumbnailUrl;
 
     return Scaffold(
       backgroundColor: palette.canvas,
@@ -401,7 +848,6 @@ class _MemberExploreArticleDetailPageState
           SafeArea(
             child: Column(
               children: [
-                // Header chuẩn 1.5
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: Row(
@@ -423,7 +869,7 @@ class _MemberExploreArticleDetailPageState
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: palette.primaryText,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 1.4,
                               ),
@@ -435,7 +881,7 @@ class _MemberExploreArticleDetailPageState
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: palette.textPrimary,
-                                fontSize: 21,
+                                fontSize: 20,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.3,
                               ),
@@ -465,88 +911,90 @@ class _MemberExploreArticleDetailPageState
                     ],
                   ),
                 ),
-
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 40),
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 48),
                     children: [
-                      // 1. Thẻ Hero tiêu đề + Tác giả (Warm Smoked Glass)
                       MetaGymGlassCard(
-                        solid: false,
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+                        solid: true,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (heroCoverUrl != null &&
+                                heroCoverUrl.isNotEmpty) ...[
+                              NewsCoverThumb(
+                                url: heroCoverUrl,
+                                width: double.infinity,
+                                height: 180,
+                                borderRadius: 14,
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: badgeColor.withValues(
-                                      alpha: 0.14,
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
                                     ),
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: badgeColor.withValues(
-                                        alpha: 0.42,
+                                    decoration: BoxDecoration(
+                                      color: badgeColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: badgeColor.withValues(
+                                          alpha: 0.42,
+                                        ),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      article.displayCategory,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: badgeColor,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                   ),
-                                  child: Text(
-                                    article.categoryLabel,
-                                    style: TextStyle(
-                                      color: badgeColor,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
                                 ),
-                                const Spacer(),
-                                Text(
-                                  '${article.readTimeLabel} · ${article.publishedDateLabel}',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    fontFeatures: MetaGymTheme.tabularFigures,
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${article.estimatedReadTimeLabel} · ${article.publishedDateLabel}',
+                                    textAlign: TextAlign.end,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
                             Text(
                               article.title,
                               style: TextStyle(
                                 color: palette.textPrimary,
                                 fontSize: 18,
                                 fontWeight: FontWeight.w800,
-                                height: 1.3,
+                                height: 1.32,
                                 letterSpacing: -0.2,
                               ),
                             ),
-                            const SizedBox(height: 9),
+                            const SizedBox(height: 10),
                             Row(
                               children: [
-                                Container(
-                                  width: 28,
-                                  height: 28,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFF5B041),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    article.authorInitials,
-                                    style: const TextStyle(
-                                      color: Color(0xFF181B22),
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
+                                _AuthorAvatar(
+                                  initials: article.authorInitials,
+                                  avatarUrl: article.authorAvatarUrl,
                                 ),
                                 const SizedBox(width: 8),
                                 Expanded(
@@ -571,116 +1019,82 @@ class _MemberExploreArticleDetailPageState
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '${article.viewCount} lượt xem',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 12,
+                                    fontFeatures: MetaGymTheme.tabularFigures,
+                                  ),
+                                ),
                               ],
                             ),
                           ],
                         ),
                       ),
-
-                      // 2. Thẻ Nội dung chi tiết + Gợi ý thực hành + Nút CTA
                       MetaGymGlassCard(
-                        solid: false,
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                        solid: true,
+                        padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (var i = 0; i < article.sections.length; i++) ...[
-                              if (i > 0) const SizedBox(height: 11),
-                              Text(
-                                article.sections[i].heading,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.32,
+                            if (article.summary?.trim().isNotEmpty == true) ...[
+                              MetaGymMetricPanel(
+                                padding: const EdgeInsets.all(12),
+                                child: Text(
+                                  article.summary!.trim(),
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.45,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(height: 5),
-                              for (final p in article.sections[i].paragraphs)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 5),
-                                  child: Text(
-                                    p,
-                                    style: TextStyle(
-                                      color: palette.textWarmMuted,
-                                      fontSize: 13,
-                                      height: 1.55,
-                                    ),
-                                  ),
-                                ),
-                              for (final b in article.sections[i].bullets)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 5),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '•  ',
-                                        style: TextStyle(
-                                          color: palette.primaryText,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w800,
-                                          height: 1.48,
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: _buildBulletText(b, palette),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                              const SizedBox(height: 12),
                             ],
-                            const SizedBox(height: 9),
-
-                            // Hộp Gợi ý thực hành ngay
-                            MetaGymMetricPanel(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                            if (_loadingDetail && fullContent.isEmpty)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 20),
+                                child: Center(
+                                  child: CircularProgressIndicator(),
+                                ),
+                              )
+                            else if (_detailError != null &&
+                                fullContent.isEmpty)
+                              Column(
                                 children: [
-                                  const Padding(
-                                    padding: EdgeInsets.only(top: 1),
-                                    child: MetaGymSvgIcon(
-                                      MetaGymIcons.exerciseStepGuide,
-                                      size: 16,
+                                  Text(
+                                    _detailError!,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 14,
                                     ),
                                   ),
-                                  const SizedBox(width: 9),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          article.practiceTipTitle,
-                                          style: TextStyle(
-                                            color: palette.primaryText,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          article.practiceTipBody,
-                                          style: TextStyle(
-                                            color: palette.textPrimary,
-                                            fontSize: 12.2,
-                                            height: 1.42,
-                                          ),
-                                        ),
-                                      ],
+                                  if (_service != null) ...[
+                                    const SizedBox(height: 10),
+                                    TextButton(
+                                      onPressed: () =>
+                                          _loadFullArticle(_service!),
+                                      child: const Text('Thử lại'),
                                     ),
-                                  ),
+                                  ],
                                 ],
+                              )
+                            else if (fullContent.isNotEmpty)
+                              ..._buildContentBlocks(fullContent, palette)
+                            else
+                              Text(
+                                article.displaySummary,
+                                style: TextStyle(
+                                  color: palette.textWarmMuted,
+                                  fontSize: 14,
+                                  height: 1.55,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 11),
-
-                            // Nút CTA hành động chính
+                            const SizedBox(height: 16),
                             SizedBox(
                               height: 48,
                               child: FilledButton(
@@ -696,7 +1110,7 @@ class _MemberExploreArticleDetailPageState
                                 child: Text(
                                   article.ctaLabel,
                                   style: const TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -712,6 +1126,45 @@ class _MemberExploreArticleDetailPageState
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AuthorAvatar extends StatelessWidget {
+  const _AuthorAvatar({required this.initials, this.avatarUrl});
+
+  final String initials;
+  final String? avatarUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: 28,
+      height: 28,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF5B041),
+        shape: BoxShape.circle,
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initials,
+        style: const TextStyle(
+          color: Color(0xFF181B22),
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+    final url = avatarUrl?.trim();
+    if (url == null || url.isEmpty) return fallback;
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: 28,
+        height: 28,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
       ),
     );
   }

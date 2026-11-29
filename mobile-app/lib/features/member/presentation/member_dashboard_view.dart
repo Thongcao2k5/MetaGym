@@ -24,6 +24,9 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
+import 'package:meta_gym_app/features/news/data/news_api.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/progress/data/member_progress_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:meta_gym_app/features/progress/domain/progress_models.dart';
@@ -68,9 +71,13 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   bool _isLoading = true;
   bool _isPlansLoading = true;
   bool _plansLiveResolved = false;
+  bool _isArticlesLoading = true;
+  bool _articlesLiveResolved = false;
   String? _loadError;
+  String? _articlesError;
   List<Membership> _memberships = const [];
   List<MembershipPlan> _plans = const [];
+  List<NewsArticle> _articles = const [];
   List<MemberCoachRequest> _coachRequests = const [];
   MemberCoachRelationship? _activeRelationship;
   Map<String, String> _coachNames = const {};
@@ -98,6 +105,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       _initialized = true;
       if (widget.previewMode) {
         _isPlansLoading = false;
+        _isArticlesLoading = false;
         _loadFrame3Data();
         return;
       }
@@ -121,12 +129,14 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         final inFlight = preloadStore.inFlightFor(userId);
         if (inFlight != null) {
           _seedInitialPlans();
+          _seedInitialNews();
           unawaited(_consumeInFlightPreload(inFlight));
           return;
         }
       }
 
       _seedInitialPlans();
+      _seedInitialNews();
       _loadFrame3Data();
     }
   }
@@ -167,6 +177,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             activePlan: current.activePlan,
             sessions: current.sessions,
             progressSummary: current.progressSummary,
+            articles: current.articles,
             loadedAt: DateTime.now(),
             loadError: current.loadError,
           ),
@@ -185,6 +196,14 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     _plans = snapshot.plans;
     _coachRequests = snapshot.coachRequests;
     _progressSummary = snapshot.progressSummary;
+    if (snapshot.articles.isNotEmpty) {
+      _articles = snapshot.articles;
+      _articlesLiveResolved = true;
+      _articlesError = null;
+    } else {
+      _seedInitialNews();
+    }
+    _isArticlesLoading = false;
     _loadError = snapshot.loadError;
     _isLoading = false;
     _isPlansLoading = false;
@@ -251,6 +270,39 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     PlanCardImageCache.prewarm(context, active);
   }
 
+  void _seedInitialNews() {
+    NewsService? service;
+    try {
+      service = context.read<NewsService>();
+    } catch (_) {}
+    if (service is NewsApi) {
+      final cachedMem = service.lastLoadedHomeArticles;
+      if (cachedMem != null && cachedMem.isNotEmpty) {
+        _articles = cachedMem;
+        _isArticlesLoading = false;
+        _articlesError = null;
+        unawaited(service.prewarmCoverImages(cachedMem, context: context));
+        return;
+      }
+      unawaited(_hydrateCachedNews(service));
+    } else if (service == null) {
+      _isArticlesLoading = false;
+    }
+  }
+
+  Future<void> _hydrateCachedNews(NewsApi api) async {
+    final cached = await api.readCachedHomeArticles();
+    if (!mounted || cached == null || cached.isEmpty || _articlesLiveResolved) {
+      return;
+    }
+    setState(() {
+      _articles = cached;
+      _isArticlesLoading = false;
+      _articlesError = null;
+    });
+    unawaited(api.prewarmCoverImages(cached, context: context));
+  }
+
   @override
   void dispose() {
     _membershipController?.removeListener(_handleMembershipControllerChanged);
@@ -265,6 +317,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     MemberSessionsService? sessionsService;
     MembershipService? membershipService;
     MemberProgressService? progressService;
+    NewsService? newsService;
     final journalService = context.read<MemberJournalService?>();
 
     try {
@@ -289,6 +342,9 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     try {
       progressService = context.read<MemberProgressService>();
     } catch (_) {}
+    try {
+      newsService = context.read<NewsService>();
+    } catch (_) {}
 
     MemberCoachRelationship? relationship;
     Map<String, String> coachNames = const {};
@@ -297,7 +353,10 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     List<TrainingSession> sessions = const [];
     List<Membership> memberships = const [];
     List<MembershipPlan> plans = _plans;
+    List<NewsArticle> articles = _articles;
     var fetchedPlansLive = false;
+    var fetchedArticlesLive = false;
+    String? articlesError;
     List<MemberCoachRequest> coachRequests = const [];
     ProgressSummary? progressSummary;
     Object? firstError;
@@ -425,6 +484,34 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             progressSummary = await progressService!.getSummary();
           } catch (_) {}
         }(),
+      if (newsService != null && !widget.previewMode)
+        () async {
+          try {
+            final page = await newsService!.getArticles(page: 1, pageSize: 12);
+            articles = page.items;
+            fetchedArticlesLive = true;
+            _articlesLiveResolved = true;
+            if (mounted) {
+              setState(() {
+                _articles = articles;
+                _isArticlesLoading = false;
+                _articlesError = null;
+              });
+              final svc = newsService;
+              if (svc is NewsApi) {
+                unawaited(svc.prewarmCoverImages(articles, context: context));
+              }
+            }
+          } catch (_) {
+            articlesError = 'Không tải được tin tức mới nhất.';
+            if (mounted && _isArticlesLoading) {
+              setState(() {
+                _isArticlesLoading = false;
+                _articlesError = articlesError;
+              });
+            }
+          }
+        }(),
     ];
 
     await Future.wait<void>(tasks);
@@ -443,10 +530,17 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       if (fetchedPlansLive) {
         _plans = plans;
       }
+      if (fetchedArticlesLive) {
+        _articles = articles;
+        _articlesError = null;
+      } else if (_articles.isEmpty && articlesError != null) {
+        _articlesError = articlesError;
+      }
       _coachRequests = coachRequests;
       _progressSummary = progressSummary;
       _isLoading = false;
       _isPlansLoading = false;
+      _isArticlesLoading = false;
       _loadError = nextError;
     });
 
@@ -466,6 +560,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             activePlan: activePlan,
             sessions: sessions,
             progressSummary: progressSummary,
+            articles: _articles,
             loadedAt: DateTime.now(),
             loadError: nextError,
           ),
@@ -685,21 +780,35 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 8. Tin tức & Bài viết (thẻ kính khói ấm)
+                      // 8. Tin tức & Bài viết (nạp từ API + prewarm từ Splash)
                       MemberHomeArticlesSection(
-                        onOpenGymIntro: () => MetaGymNavigation.pushOnce(
+                        articles: widget.previewMode
+                            ? MemberHomeArticlesSection.previewArticles
+                            : _articles,
+                        isLoading: _isArticlesLoading && !widget.previewMode,
+                        errorMessage: widget.previewMode
+                            ? null
+                            : _articlesError,
+                        onRetry: () {
+                          setState(() {
+                            _isArticlesLoading = true;
+                            _articlesError = null;
+                          });
+                          _loadFrame3Data();
+                        },
+                        onOpenAll: () => MetaGymNavigation.pushOnce(
                           context,
                           MetaGymPageRoute<void>(
-                            builder: (_) => MemberExploreArticleDetailPage(
-                              article: kMemberExploreArticles.first,
+                            builder: (_) => MemberExploreListPage(
+                              initialArticles: _articles,
                             ),
                           ),
                         ),
-                        onOpenBeginnerGuide: () => MetaGymNavigation.pushOnce(
+                        onOpenArticle: (article) => MetaGymNavigation.pushOnce(
                           context,
                           MetaGymPageRoute<void>(
                             builder: (_) => MemberExploreArticleDetailPage(
-                              article: kMemberExploreArticles.last,
+                              article: article,
                             ),
                           ),
                         ),

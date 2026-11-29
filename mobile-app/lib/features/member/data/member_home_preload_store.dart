@@ -1,5 +1,6 @@
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/progress/domain/progress_models.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
@@ -19,6 +20,7 @@ class MemberHomeSnapshot {
     required this.sessions,
     required this.progressSummary,
     required this.loadedAt,
+    this.articles = const [],
     this.loadError,
   });
 
@@ -33,6 +35,7 @@ class MemberHomeSnapshot {
   final List<TrainingSession> sessions;
   final ProgressSummary? progressSummary;
   final DateTime loadedAt;
+  final List<NewsArticle> articles;
   final String? loadError;
 }
 

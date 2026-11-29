@@ -21,6 +21,8 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:provider/provider.dart';
 
@@ -51,8 +53,9 @@ void main() {
                 ),
                 const SizedBox(height: 16),
                 MemberHomeArticlesSection(
-                  onOpenGymIntro: () {},
-                  onOpenBeginnerGuide: () {},
+                  articles: MemberHomeArticlesSection.previewArticles,
+                  onOpenAll: () {},
+                  onOpenArticle: (_) {},
                 ),
               ],
             ),
@@ -448,12 +451,26 @@ void main() {
             activePlan: null,
             sessions: const [],
             progressSummary: null,
+            articles: [
+              NewsArticle(
+                id: 'news-splash-1',
+                categoryId: 'cat-1',
+                categoryName: 'Kiến thức tập luyện',
+                categorySlug: 'kien-thuc-tap-luyen',
+                title: 'Bài viết nạp sẵn từ Splash',
+                slug: 'bai-viet-nap-san-tu-splash',
+                summary: 'Hiển thị tức thì không cần chờ mạng.',
+                isFeatured: true,
+                publishedAt: DateTime(2026, 11, 29),
+              ),
+            ],
             loadedAt: DateTime.now(),
           ),
         );
 
-      // Even if MembershipService never completes, the preloaded snapshot paints immediately.
+      // Even if MembershipService & NewsService never complete, the preloaded snapshot paints immediately.
       final neverCompletesPlans = Completer<List<MembershipPlan>>();
+      final neverCompletesNews = Completer<NewsPageResult>();
       await tester.pumpWidget(
         MultiProvider(
           providers: [
@@ -461,6 +478,9 @@ void main() {
             Provider<MemberHomePreloadStore>.value(value: preloadStore),
             Provider<MembershipService>.value(
               value: _PendingPlansMembershipService(neverCompletesPlans.future),
+            ),
+            Provider<NewsService>.value(
+              value: _PendingNewsService(neverCompletesNews.future),
             ),
             Provider<MemberJournalService?>.value(value: null),
           ],
@@ -484,6 +504,14 @@ void main() {
 
       expect(find.text('Gói Vàng Nạp Sẵn Từ Splash'), findsOneWidget);
       expect(find.text('Đang cập nhật các gói hội viên...'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Bài viết nạp sẵn từ Splash'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.text('Bài viết nạp sẵn từ Splash'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -675,7 +703,7 @@ void main() {
           GoRoute(
             path: '/',
             builder: (_, _) => MemberExploreArticleDetailPage(
-              article: kMemberExploreArticles.last,
+              article: MemberHomeArticlesSection.previewArticles.first,
             ),
           ),
           GoRoute(
@@ -854,5 +882,28 @@ class _MutableDashboardMembershipService implements MembershipService {
 
   @override
   Future<PurchaseResult> confirmMockPayment(String paymentId) async =>
+      throw UnimplementedError();
+}
+
+class _PendingNewsService implements NewsService {
+  _PendingNewsService(this._newsFuture);
+
+  final Future<NewsPageResult> _newsFuture;
+
+  @override
+  Future<List<NewsCategory>> getCategories() async => const [];
+
+  @override
+  Future<NewsPageResult> getArticles({
+    String? categoryId,
+    String? categorySlug,
+    bool? featured,
+    String? search,
+    int page = 1,
+    int pageSize = 12,
+  }) => _newsFuture;
+
+  @override
+  Future<NewsArticle> getArticleDetail(String idOrSlug) async =>
       throw UnimplementedError();
 }
