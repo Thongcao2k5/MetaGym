@@ -120,6 +120,8 @@ export function createCallsRouter({ database, jwtSecret, callTokenProvider, live
             : 'Bạn có một cuộc gọi nhỡ.',
           actionRoute: isCoachReceiver ? '/coach/features/calls' : '/member/features/calls',
           metadata: { callId: call.id, callerId: call.caller_id, callType: call.call_type },
+          dedupeKey: `missed_call:${call.id}`,
+          highPriority: true,
         }).catch(() => {});
       }
       return response.json({ data: view(call) });
@@ -292,6 +294,8 @@ export function createCallsRouter({ database, jwtSecret, callTokenProvider, live
               callerId: updatedCall.caller_id,
               callType: updatedCall.call_type,
             },
+            dedupeKey: `missed_call:${updatedCall.id}`,
+            highPriority: true,
           });
         })().catch(() => {});
       }

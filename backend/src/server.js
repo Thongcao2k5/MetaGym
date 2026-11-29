@@ -16,6 +16,7 @@ import {
 } from './config/providers.js';
 import { createImageStorageFromEnv } from './storage/image-storage.js';
 import { createLocalImageStorage } from './storage/local-image-storage.js';
+import { startNotificationScheduler } from './services/notification-scheduler.js';
 
 const port = Number(process.env.PORT ?? 3000);
 const database = createDatabasePool();
@@ -48,6 +49,7 @@ try {
 } catch {
   console.error('Kiểm tra cấu hình Firebase Cloud Messaging (FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY).');
 }
+const realtime = createRealtimeFromEnv();
 const app = createApp({
   database,
   enableCoachWorkflows: process.env.ENABLE_COACH_WORKFLOWS === 'true',
@@ -58,7 +60,7 @@ const app = createApp({
   momo,
   zalopay,
   preferredPaymentGateway: process.env.PAYMENT_GATEWAY,
-  realtime: createRealtimeFromEnv(),
+  realtime,
   fcm,
   imageStorage,
   sendPasswordResetCode: createPasswordResetSenderFromEnv(),
@@ -67,11 +69,18 @@ const app = createApp({
   liveKit: createLiveKitFromEnv(),
 });
 
+const notificationScheduler = startNotificationScheduler({
+  database,
+  realtime,
+  fcm,
+});
+
 const server = app.listen(port, '0.0.0.0', () => {
   console.log(`Meta Gym API is running at http://0.0.0.0:${port}`);
 });
 
 async function shutdown() {
+  notificationScheduler.stop();
   server.close(async () => {
     await database.end();
   });

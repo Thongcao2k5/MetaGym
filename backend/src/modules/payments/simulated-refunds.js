@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+} from '../../services/notification-dispatcher.js';
+
 export function computeActiveSimulatedRefundBigInt(snapshotPrice, remainingSessions, totalSessions) {
   if (snapshotPrice === null || snapshotPrice === undefined) return 0n;
   const price = BigInt(snapshotPrice);
@@ -55,7 +60,7 @@ function mapSavedBatchResponse(rows) {
 
 export async function executeSimulatedRefund(
   database,
-  { adminUser, incidentId, reason, idempotencyKey },
+  { adminUser, incidentId, reason, idempotencyKey, realtime = null, fcm = null },
 ) {
   const requestHash = createHash('sha256')
     .update(JSON.stringify({ incidentId, reason }))
@@ -368,15 +373,49 @@ export async function executeSimulatedRefund(
       [incident.id, refundBatchId, adminUser.id],
     );
 
-    // 5. Emit SIMULATED_REFUND_COMPLETED notifications
-    await client.query(
-      `INSERT INTO coach_notifications (user_id, kind, subject_id)
-       VALUES ($1, 'SIMULATED_REFUND_COMPLETED', $3),
-              ($2, 'SIMULATED_REFUND_COMPLETED', $3)`,
-      [incident.member_id, incident.coach_id, refundBatchId],
-    );
-
     const totalRefundAmount = Number(totalRefundBig);
+    const totalRefundFormatted = `${formatVnd(totalRefundAmount)} ₫`;
+    const collector = createPostCommitNotificationCollector();
+    const refundMeta = {
+      refundBatchId,
+      incidentId: incident.id,
+      relationshipId: rel.id,
+      totalRefundAmount,
+      itemCount: responseItems.length,
+      isSimulated: true,
+    };
+
+    // 5. Emit role-tailored SIMULATED_REFUND_COMPLETED notifications
+    await dispatchNotification({
+      database: client,
+      client,
+      collector,
+      userId: incident.member_id,
+      kind: 'SIMULATED_REFUND_COMPLETED',
+      category: 'COACH',
+      subjectId: refundBatchId,
+      title: `Hoàn tiền mô phỏng ${totalRefundFormatted}`,
+      body: `Yêu cầu hoàn tiền mô phỏng (không phát sinh chuyển khoản ngân hàng/ví thật) với giá trị ${totalRefundFormatted} cho ${responseItems.length} gói Coach chưa dùng đã xử lý xong.`,
+      actionRoute: '/member/features/payments',
+      metadata: refundMeta,
+      dedupeKey: `sim_refund:${refundBatchId}:member`,
+      highPriority: true,
+    });
+    await dispatchNotification({
+      database: client,
+      client,
+      collector,
+      userId: incident.coach_id,
+      kind: 'SIMULATED_REFUND_COMPLETED',
+      category: 'COACH',
+      subjectId: refundBatchId,
+      title: 'Quan hệ Coach đã kết thúc qua hoàn tiền mô phỏng',
+      body: `Quản trị viên đã chốt hoàn tiền mô phỏng (${totalRefundFormatted}) cho sự cố khóa Coach; quan hệ và các gói liên quan đã đóng.`,
+      actionRoute: '/coach/features/members',
+      metadata: refundMeta,
+      dedupeKey: `sim_refund:${refundBatchId}:coach`,
+      highPriority: true,
+    });
 
     // 6. Write SIMULATED_REFUND_CREATED audit log (strict operational allowlist)
     await client.query(
@@ -404,6 +443,9 @@ export async function executeSimulatedRefund(
 
     await client.query('COMMIT');
     transactionOpen = false;
+    if (collector.size > 0) {
+      void collector.flush({ database, realtime, fcm }).catch(() => {});
+    }
 
     return {
       ok: true,

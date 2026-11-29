@@ -344,6 +344,8 @@ export function createStructuredNutritionRouter({ database, jwtSecret, realtime,
         title: 'Coach đã cập nhật thực đơn',
         body: `Thực đơn "${title}" đã sẵn sàng trong mục Dinh dưỡng.`,
         actionRoute: '/member/features/nutrition',
+        metadata: { mealPlanId: id },
+        highPriority: true,
       }).catch(() => {});
       return response.json({ data: { id, title, items: savedItems } });
     } catch {

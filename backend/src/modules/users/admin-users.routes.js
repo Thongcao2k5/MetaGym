@@ -7,6 +7,10 @@ import { z } from 'zod';
 import { processAvatarImages } from '../media/image-processor.js';
 import { resetSupabaseSyncCache } from '../media/supabase-sync.js';
 import { buildAvatarStorageKeys } from '../../storage/storage-key.js';
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+} from '../../services/notification-dispatcher.js';
 import { createAuthentication, prepareAvatarCleanup } from './users.routes.js';
 
 const uuid = z.uuid();
@@ -295,7 +299,7 @@ async function reconcileSingleMemberLifecycle(client, memberId, todayVn) {
   );
 }
 
-export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
+export function createAdminUsersRouter({ database, jwtSecret, imageStorage, realtime = null, fcm = null }) {
   const router = Router();
   router.use(createAuthentication({ database, jwtSecret }));
   router.use((request, response, next) => request.authUser.role === 'ADMIN'
@@ -1104,6 +1108,11 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
       const { rows: [{ today_vn: todayVn }] } = await client.query(
         `SELECT (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS today_vn`,
       );
+      const { rows: [maxNotifRow] } = await client.query(
+        'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+      ).catch(() => ({ rows: [{ max_id: 0 }] }));
+      const maxNotifBeforeId = Number(maxNotifRow?.max_id ?? 0);
+      const collector = createPostCommitNotificationCollector();
 
       // 3. Lock users: Coach FIRST, Member SECOND (id ASC within role)
       let before;
@@ -1312,11 +1321,27 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
             ],
           );
 
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'COACH_LOCKED', $2)`,
-            [rel.member_id, incidentId],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: rel.member_id,
+            kind: 'COACH_LOCKED',
+            category: 'SYSTEM',
+            subjectId: incidentId,
+            title: 'Tài khoản Coach đang tạm khóa',
+            body: `Quan hệ với Coach ${before.full_name} tạm ngưng; quyền lợi gói Coach được bảo lưu đóng băng trong thời gian này.`,
+            actionRoute: '/member/features/my-coach',
+            metadata: {
+              incidentId,
+              relationshipId: rel.id,
+              coachId: before.id,
+              entitlementFrozen: Boolean(frozenStartedAt),
+            },
+            dedupeKey: `coach_locked_incident:${incidentId}:member`,
+            bypassPreferences: true,
+            highPriority: true,
+          });
 
           incidentsCreated.push({
             incidentId,
@@ -1327,6 +1352,27 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
             frozenStartedAt,
           });
         }
+
+        await client.query(
+          `DELETE FROM coach_notifications WHERE id > $1 AND kind = 'CANCELLED'`,
+          [maxNotifBeforeId],
+        ).catch(() => {});
+
+        await dispatchNotification({
+          database: client,
+          client,
+          collector,
+          userId: before.id,
+          kind: 'ACCOUNT_LOCKED',
+          category: 'SYSTEM',
+          subjectId: before.id,
+          title: 'Tài khoản Coach của bạn đã bị tạm khóa',
+          body: `Tài khoản đã tạm khóa (${parsed.data.reason}). ${incidentsCreated.length} quan hệ đang hoạt động được đóng băng tạm thời.`,
+          actionRoute: '/profile',
+          metadata: { userId: before.id, role: 'COACH', reason: parsed.data.reason },
+          bypassPreferences: true,
+          highPriority: true,
+        });
 
         const after = await fetchAccount(client, before.id);
         const effects = {
@@ -1346,6 +1392,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
           incidentIds: incidentsCreated.map((item) => item.incidentId),
         });
         await client.query('COMMIT');
+        if (collector.size > 0) {
+          void collector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return response.json({ data: { user: publicAccount(after), effects } });
       }
 
@@ -1501,12 +1550,49 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
             }
           }
 
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'COACH_UNLOCKED_RESTORED', $3),
-                    ($2, 'COACH_UNLOCKED_RESTORED', $3)`,
-            [incident.member_id, before.id, rel.id],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: incident.member_id,
+            kind: 'COACH_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: rel.id,
+            title: 'Coach đã hoạt động trở lại',
+            body: `Coach ${before.full_name} đã mở khóa${frozenDaysAdded > 0 ? ` và gói tập được cộng bù +${frozenDaysAdded} ngày đóng băng` : ''}.`,
+            actionRoute: '/member/features/my-coach',
+            metadata: {
+              incidentId: incident.id,
+              relationshipId: rel.id,
+              coachId: before.id,
+              frozenDaysAdded,
+              newEndsOn,
+            },
+            dedupeKey: `coach_unlocked:${incident.id}:member`,
+            bypassPreferences: true,
+            highPriority: true,
+          });
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: before.id,
+            kind: 'COACH_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: rel.id,
+            title: `Đã khôi phục quan hệ với ${memberRow?.full_name || 'Hội viên'}`,
+            body: `Quan hệ huấn luyện với ${memberRow?.full_name || 'Hội viên'} đã được khôi phục sau khi mở khóa tài khoản.`,
+            actionRoute: '/coach/features/members',
+            metadata: {
+              incidentId: incident.id,
+              relationshipId: rel.id,
+              memberId: incident.member_id,
+              frozenDaysAdded,
+            },
+            dedupeKey: `coach_unlocked:${incident.id}:coach`,
+            bypassPreferences: true,
+            highPriority: true,
+          });
 
           restored.push({
             incidentId: incident.id,
@@ -1517,6 +1603,24 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
             newPauseReason,
             frozenDaysAdded,
             newEndsOn,
+          });
+        }
+
+        if (!restored.length) {
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: before.id,
+            kind: 'ACCOUNT_UNLOCKED',
+            category: 'SYSTEM',
+            subjectId: before.id,
+            title: 'Tài khoản Coach đã được mở khóa',
+            body: 'Tài khoản Meta Gym của bạn đã hoạt động trở lại bình thường.',
+            actionRoute: '/profile',
+            metadata: { userId: before.id, role: 'COACH' },
+            bypassPreferences: true,
+            highPriority: true,
           });
         }
 
@@ -1539,6 +1643,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
           })),
         });
         await client.query('COMMIT');
+        if (collector.size > 0) {
+          void collector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return response.json({ data: { user: publicAccount(after), effects } });
       }
 
@@ -1618,14 +1725,49 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
                AND scheduled_start_at > statement_timestamp()`,
             [currentRel.id],
           );
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'MEMBER_LOCKED', $2)`,
-            [currentRel.coach_id, currentRel.id],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: currentRel.coach_id,
+            kind: 'MEMBER_LOCKED',
+            category: 'SYSTEM',
+            subjectId: currentRel.id,
+            title: `Hội viên ${before.full_name} đang tạm khóa`,
+            body: `Tài khoản hội viên ${before.full_name} vừa bị tạm khóa; quan hệ huấn luyện tạm ngưng${cancelledBookings.rowCount > 0 ? ` và ${cancelledBookings.rowCount} lịch sắp tới đã hủy` : ''}.`,
+            actionRoute: '/coach/features/members',
+            metadata: {
+              relationshipId: currentRel.id,
+              memberId: before.id,
+              cancelledFutureBookingsCount: cancelledBookings.rowCount,
+            },
+            bypassPreferences: true,
+            highPriority: true,
+          });
           resultRelStatus = 'PAUSED';
           resultPauseReason = 'MEMBER_LOCKED';
         }
+
+        await client.query(
+          `DELETE FROM coach_notifications WHERE id > $1 AND kind = 'CANCELLED'`,
+          [maxNotifBeforeId],
+        ).catch(() => {});
+
+        await dispatchNotification({
+          database: client,
+          client,
+          collector,
+          userId: before.id,
+          kind: 'ACCOUNT_LOCKED',
+          category: 'SYSTEM',
+          subjectId: before.id,
+          title: 'Tài khoản của bạn đã bị tạm khóa',
+          body: `Tài khoản Meta Gym đang tạm khóa (${parsed.data.reason}). Liên hệ quầy lễ tân hoặc hỗ trợ để được mở khóa.`,
+          actionRoute: '/profile',
+          metadata: { userId: before.id, role: 'MEMBER', reason: parsed.data.reason },
+          bypassPreferences: true,
+          highPriority: true,
+        });
 
         const after = await fetchAccount(client, before.id);
         const effects = {
@@ -1648,6 +1790,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
           pauseReason: resultPauseReason,
         });
         await client.query('COMMIT');
+        if (collector.size > 0) {
+          void collector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return response.json({ data: { user: publicAccount(after), effects } });
       }
 
@@ -1744,11 +1889,21 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
               frozenStartedAt,
             ],
           );
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'COACH_LOCKED', $2)`,
-            [before.id, incidentId],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: before.id,
+            kind: 'COACH_LOCKED',
+            category: 'SYSTEM',
+            subjectId: incidentId,
+            title: 'Tài khoản của bạn đã mở khóa, Coach hiện đang tạm khóa',
+            body: 'Tài khoản hội viên đã mở khóa; quan hệ Coach tiếp tục đóng băng vì Coach đang tạm khóa.',
+            actionRoute: '/member/features/my-coach',
+            metadata: { incidentId, relationshipId: relAfterReconcile.id, coachId: relAfterReconcile.coach_id },
+            bypassPreferences: true,
+            highPriority: true,
+          });
           finalRelStatus = 'PAUSED';
           finalPauseReason = 'COACH_LOCKED';
         } else if (hasGym) {
@@ -1758,12 +1913,36 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
              WHERE id = $1`,
             [relAfterReconcile.id],
           );
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'MEMBER_UNLOCKED_RESTORED', $3),
-                    ($2, 'MEMBER_UNLOCKED_RESTORED', $3)`,
-            [before.id, relAfterReconcile.coach_id, relAfterReconcile.id],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: before.id,
+            kind: 'MEMBER_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: relAfterReconcile.id,
+            title: 'Tài khoản đã được mở khóa',
+            body: 'Tài khoản và quan hệ huấn luyện với Coach của bạn đã hoạt động trở lại.',
+            actionRoute: '/member/features/my-coach',
+            metadata: { relationshipId: relAfterReconcile.id, coachId: relAfterReconcile.coach_id },
+            bypassPreferences: true,
+            highPriority: true,
+          });
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: relAfterReconcile.coach_id,
+            kind: 'MEMBER_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: relAfterReconcile.id,
+            title: `Hội viên ${before.full_name} đã mở khóa tài khoản`,
+            body: `Quan hệ huấn luyện với ${before.full_name} đã được khôi phục bình thường.`,
+            actionRoute: '/coach/features/members',
+            metadata: { relationshipId: relAfterReconcile.id, memberId: before.id },
+            bypassPreferences: true,
+            highPriority: true,
+          });
           finalRelStatus = 'ACTIVE';
           finalPauseReason = null;
         } else {
@@ -1773,15 +1952,57 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
              WHERE id = $1`,
             [relAfterReconcile.id],
           );
-          await client.query(
-            `INSERT INTO coach_notifications (user_id, kind, subject_id)
-             VALUES ($1, 'MEMBER_UNLOCKED_RESTORED', $3),
-                    ($2, 'MEMBER_UNLOCKED_RESTORED', $3)`,
-            [before.id, relAfterReconcile.coach_id, relAfterReconcile.id],
-          );
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: before.id,
+            kind: 'MEMBER_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: relAfterReconcile.id,
+            title: 'Tài khoản đã được mở khóa',
+            body: 'Tài khoản đã mở khóa; gia hạn gói Gym để khôi phục đặt lịch cùng Coach.',
+            actionRoute: '/member/features/membership',
+            metadata: { relationshipId: relAfterReconcile.id, coachId: relAfterReconcile.coach_id },
+            bypassPreferences: true,
+            highPriority: true,
+          });
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: relAfterReconcile.coach_id,
+            kind: 'MEMBER_UNLOCKED_RESTORED',
+            category: 'SYSTEM',
+            subjectId: relAfterReconcile.id,
+            title: `Hội viên ${before.full_name} đã mở khóa tài khoản`,
+            body: `Tài khoản ${before.full_name} đã mở khóa (hiện tạm ngưng do chờ gia hạn gói Gym).`,
+            actionRoute: '/coach/features/members',
+            metadata: { relationshipId: relAfterReconcile.id, memberId: before.id },
+            bypassPreferences: true,
+            highPriority: true,
+          });
           finalRelStatus = 'PAUSED';
           finalPauseReason = 'MEMBERSHIP_EXPIRED';
         }
+      }
+
+      if (collector.size === 0) {
+        await dispatchNotification({
+          database: client,
+          client,
+          collector,
+          userId: before.id,
+          kind: 'ACCOUNT_UNLOCKED',
+          category: 'SYSTEM',
+          subjectId: before.id,
+          title: 'Tài khoản của bạn đã được mở khóa',
+          body: 'Tài khoản Meta Gym của bạn đã hoạt động trở lại bình thường.',
+          actionRoute: '/profile',
+          metadata: { userId: before.id, role: 'MEMBER' },
+          bypassPreferences: true,
+          highPriority: true,
+        });
       }
 
       const after = await fetchAccount(client, before.id);
@@ -1796,6 +2017,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage }) {
         pauseReason: finalPauseReason,
       });
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.json({ data: { user: publicAccount(after), effects } });
     } catch {
       await client.query('ROLLBACK').catch(() => {});

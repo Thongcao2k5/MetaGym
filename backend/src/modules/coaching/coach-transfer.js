@@ -1,5 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+} from '../../services/notification-dispatcher.js';
 import { hasCoachCapacity, isCoachScheduleConfigured } from './coach-capacity.js';
 
 // D3 integer BigInt formula (floor to 1,000 VND multiple)
@@ -179,7 +183,17 @@ function errorResult(status, code, message, details = {}) {
 
 export async function executeCoachTransfer(
   database,
-  { adminUser, incidentId = null, memberId = null, newCoachId, reason, idempotencyKey = null, mode = 'INCIDENT' },
+  {
+    adminUser,
+    incidentId = null,
+    memberId = null,
+    newCoachId,
+    reason,
+    idempotencyKey = null,
+    mode = 'INCIDENT',
+    realtime = null,
+    fcm = null,
+  },
 ) {
   const requestHash = idempotencyKey
     ? createHash('sha256')
@@ -781,14 +795,68 @@ export async function executeCoachTransfer(
       resolvedIncidentStatus = 'RESOLVED_TRANSFERRED';
     }
 
-    // 11. Emit COACH_TRANSFERRED notifications to Member, old Coach, and new Coach
-    await client.query(
-      `INSERT INTO coach_notifications (user_id, kind, subject_id)
-       VALUES ($1, 'COACH_TRANSFERRED', $4),
-              ($2, 'COACH_TRANSFERRED', $4),
-              ($3, 'COACH_TRANSFERRED', $4)`,
-      [memberRow.id, oldRel.coach_id, newCoachId, newRelationshipId],
-    );
+    // 11. Emit role-tailored COACH_TRANSFERRED notifications to Member, old Coach, and new Coach
+    const collector = createPostCommitNotificationCollector();
+    const oldCoachName = (await client.query(
+      'SELECT full_name FROM users WHERE id = $1',
+      [oldRel.coach_id],
+    ).catch(() => ({ rows: [] }))).rows[0]?.full_name || 'Coach cũ';
+    const transferMeta = {
+      transferId,
+      oldRelationshipId: oldRel.id,
+      newRelationshipId,
+      memberId: memberRow.id,
+      oldCoachId: oldRel.coach_id,
+      newCoachId,
+      frozenDaysAdded,
+      transferredCount: transferredEntitlements.length,
+    };
+
+    await dispatchNotification({
+      database: client,
+      client,
+      collector,
+      userId: memberRow.id,
+      kind: 'COACH_TRANSFERRED',
+      category: 'COACH',
+      subjectId: newRelationshipId,
+      title: `Đã chuyển sang Coach ${newCoach.full_name}`,
+      body: `Gói tập và quyền lợi của bạn${frozenDaysAdded > 0 ? ` (bao gồm +${frozenDaysAdded} ngày đóng băng)` : ''} đã chuyển từ ${oldCoachName} sang ${newCoach.full_name}.`,
+      actionRoute: '/member/features/my-coach',
+      metadata: transferMeta,
+      dedupeKey: `coach_transfer:${transferId}:member`,
+      highPriority: true,
+    });
+    await dispatchNotification({
+      database: client,
+      client,
+      collector,
+      userId: oldRel.coach_id,
+      kind: 'COACH_TRANSFERRED',
+      category: 'COACH',
+      subjectId: newRelationshipId,
+      title: `Hội viên ${memberRow.full_name} đã chuyển Coach`,
+      body: `Quản trị viên đã chuyển ${memberRow.full_name} sang Coach ${newCoach.full_name} (${reason}).`,
+      actionRoute: '/coach/features/members',
+      metadata: transferMeta,
+      dedupeKey: `coach_transfer:${transferId}:old_coach`,
+      highPriority: true,
+    });
+    await dispatchNotification({
+      database: client,
+      client,
+      collector,
+      userId: newCoachId,
+      kind: 'COACH_TRANSFERRED',
+      category: 'COACH',
+      subjectId: newRelationshipId,
+      title: `Bạn được chuyển giao Hội viên ${memberRow.full_name}`,
+      body: `Hội viên ${memberRow.full_name} đã được chuyển sang bạn phụ trách (${transferredEntitlements.length} gói bảo lưu quyền lợi).`,
+      actionRoute: '/coach/features/members',
+      metadata: transferMeta,
+      dedupeKey: `coach_transfer:${transferId}:new_coach`,
+      highPriority: true,
+    });
 
     const responseData = {
       transferId,
@@ -827,6 +895,9 @@ export async function executeCoachTransfer(
 
     await client.query('COMMIT');
     transactionOpen = false;
+    if (collector.size > 0) {
+      void collector.flush({ database, realtime, fcm }).catch(() => {});
+    }
     return { ok: true, status: 201, data: responseData };
   } catch {
     if (transactionOpen) await client.query('ROLLBACK').catch(() => {});

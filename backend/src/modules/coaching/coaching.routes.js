@@ -5,6 +5,11 @@ import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
 import { executeCoachTransfer } from './coach-transfer.js';
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+  formatNotificationRow,
+} from '../../services/notification-dispatcher.js';
 
 const uuid = z.uuid();
 
@@ -432,7 +437,7 @@ async function ensureConversation(client, memberId, coachId, relationshipId) {
   return id;
 }
 
-export function createCoachingRouter({ database, jwtSecret }) {
+export function createCoachingRouter({ database, jwtSecret, realtime = null, fcm = null }) {
   const router = Router();
   router.use(createAuthentication({ database, jwtSecret }));
 
@@ -866,14 +871,31 @@ export function createCoachingRouter({ database, jwtSecret }) {
         ],
       );
 
-      await client.query(
-        `INSERT INTO coach_notifications (user_id, kind, subject_id)
-         VALUES ($1, 'TERMINATION_REQUESTED', $2)`,
-        [counterpartyUserId, requestId],
-      );
-
+      const collector = createPostCommitNotificationCollector();
       const fullRow = await fetchTerminationRow(client, requestId);
+      const counterpartyRoute = counterpartyUserId === rel.coach_id
+        ? '/coach/features/members'
+        : '/member/features/my-coach';
+      await dispatchNotification({
+        database: client,
+        client,
+        collector,
+        userId: counterpartyUserId,
+        kind: 'TERMINATION_REQUESTED',
+        category: 'COACH',
+        subjectId: requestId,
+        title: 'Có yêu cầu kết thúc sớm quan hệ Coach',
+        body: `${fullRow?.requested_by_name || 'Đối tác'} vừa gửi yêu cầu kết thúc sớm quan hệ Coach. Vui lòng phản hồi trong vòng 72 giờ.`,
+        actionRoute: counterpartyRoute,
+        metadata: { requestId, relationshipId: rel.id },
+        dedupeKey: `termination_requested:${requestId}`,
+        highPriority: true,
+      });
+
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.status(201).json({ data: terminationView(fullRow) });
     } catch (cause) {
       await client.query('ROLLBACK').catch(() => {});
@@ -1008,13 +1030,29 @@ export function createCoachingRouter({ database, jwtSecret }) {
            WHERE id = $1`,
           [item.id],
         );
-        await client.query(
-          `INSERT INTO coach_notifications (user_id, kind, subject_id)
-           VALUES ($1, 'TERMINATION_DISPUTED', $3),
-                  ($2, 'TERMINATION_DISPUTED', $3)`,
-          [item.requested_by_user_id, item.counterparty_user_id, item.id],
-        );
+        const timeoutCollector = createPostCommitNotificationCollector();
+        for (const recipientId of [item.requested_by_user_id, item.counterparty_user_id]) {
+          const isCoachRecipient = recipientId === rel?.coach_id;
+          await dispatchNotification({
+            database: client,
+            client,
+            collector: timeoutCollector,
+            userId: recipientId,
+            kind: 'TERMINATION_DISPUTED',
+            category: 'COACH',
+            subjectId: item.id,
+            title: 'Yêu cầu kết thúc sớm chuyển sang Admin phân xử',
+            body: 'Đã quá hạn 72 giờ phản hồi; yêu cầu kết thúc sớm tự động chuyển sang Admin xem xét.',
+            actionRoute: isCoachRecipient ? '/coach/features/members' : '/member/features/my-coach',
+            metadata: { requestId: item.id, relationshipId: rel?.id },
+            dedupeKey: `termination_disputed:${item.id}:${recipientId}`,
+            highPriority: true,
+          });
+        }
         await client.query('COMMIT');
+        if (timeoutCollector.size > 0) {
+          void timeoutCollector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return fail(
           response,
           409,
@@ -1060,13 +1098,29 @@ export function createCoachingRouter({ database, jwtSecret }) {
            WHERE id = $1`,
           [item.id],
         );
-        await client.query(
-          `INSERT INTO coach_notifications (user_id, kind, subject_id)
-           VALUES ($1, 'TERMINATION_WITHDRAWN', $2)`,
-          [item.counterparty_user_id, item.id],
-        );
+        const collector = createPostCommitNotificationCollector();
         const fullRow = await fetchTerminationRow(client, item.id);
+        await dispatchNotification({
+          database: client,
+          client,
+          collector,
+          userId: item.counterparty_user_id,
+          kind: 'TERMINATION_WITHDRAWN',
+          category: 'COACH',
+          subjectId: item.id,
+          title: 'Yêu cầu kết thúc sớm đã được rút lại',
+          body: `${fullRow?.requested_by_name || 'Đối tác'} đã rút yêu cầu kết thúc sớm; quan hệ Coach tiếp tục bình thường.`,
+          actionRoute: item.counterparty_user_id === rel.coach_id
+            ? '/coach/features/members'
+            : '/member/features/my-coach',
+          metadata: { requestId: item.id, relationshipId: rel.id },
+          dedupeKey: `termination_withdrawn:${item.id}`,
+          highPriority: true,
+        });
         await client.query('COMMIT');
+        if (collector.size > 0) {
+          void collector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return response.json({ data: terminationView(fullRow) });
       }
 
@@ -1082,14 +1136,31 @@ export function createCoachingRouter({ database, jwtSecret }) {
            WHERE id = $2`,
           [reason, item.id],
         );
-        await client.query(
-          `INSERT INTO coach_notifications (user_id, kind, subject_id)
-           VALUES ($1, 'TERMINATION_DISPUTED', $3),
-                  ($2, 'TERMINATION_DISPUTED', $3)`,
-          [item.requested_by_user_id, item.counterparty_user_id, item.id],
-        );
+        const collector = createPostCommitNotificationCollector();
         const fullRow = await fetchTerminationRow(client, item.id);
+        for (const recipientId of [item.requested_by_user_id, item.counterparty_user_id]) {
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: recipientId,
+            kind: 'TERMINATION_DISPUTED',
+            category: 'COACH',
+            subjectId: item.id,
+            title: 'Yêu cầu kết thúc sớm đang chờ Admin phân xử',
+            body: 'Đối tác không đồng thuận kết thúc sớm; yêu cầu đã chuyển sang tranh chấp để Admin phán quyết.',
+            actionRoute: recipientId === rel.coach_id
+              ? '/coach/features/members'
+              : '/member/features/my-coach',
+            metadata: { requestId: item.id, relationshipId: rel.id },
+            dedupeKey: `termination_disputed:${item.id}:${recipientId}`,
+            highPriority: true,
+          });
+        }
         await client.query('COMMIT');
+        if (collector.size > 0) {
+          void collector.flush({ database, realtime, fcm }).catch(() => {});
+        }
         return response.json({ data: terminationView(fullRow) });
       }
 
@@ -1105,6 +1176,10 @@ export function createCoachingRouter({ database, jwtSecret }) {
         [reason ?? null, item.id],
       );
 
+      const { rows: [maxBeforeAccept] } = await client.query(
+        'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+      ).catch(() => ({ rows: [{ max_id: 0 }] }));
+
       const effects = await executeEarlyTermination(client, {
         relationship: rel,
         lockedEntitlements,
@@ -1113,14 +1188,36 @@ export function createCoachingRouter({ database, jwtSecret }) {
       });
 
       await client.query(
-        `INSERT INTO coach_notifications (user_id, kind, subject_id)
-         VALUES ($1, 'TERMINATION_ACCEPTED', $3),
-                ($2, 'TERMINATION_ACCEPTED', $3)`,
-        [item.requested_by_user_id, item.counterparty_user_id, item.id],
-      );
+        `DELETE FROM coach_notifications WHERE id > $1 AND kind = 'PACKAGE_ENDED' AND user_id = $2`,
+        [Number(maxBeforeAccept?.max_id ?? 0), rel.member_id],
+      ).catch(() => {});
 
+      const collector = createPostCommitNotificationCollector();
       const fullRow = await fetchTerminationRow(client, item.id);
+      for (const recipientId of [item.requested_by_user_id, item.counterparty_user_id]) {
+        await dispatchNotification({
+          database: client,
+          client,
+          collector,
+          userId: recipientId,
+          kind: 'TERMINATION_ACCEPTED',
+          category: 'COACH',
+          subjectId: item.id,
+          title: 'Đã đồng ý kết thúc sớm quan hệ Coach',
+          body: 'Hai bên đã xác nhận kết thúc sớm quan hệ huấn luyện 1:1 và đóng các gói Coach liên quan.',
+          actionRoute: recipientId === rel.coach_id
+            ? '/coach/features/members'
+            : '/member/features/my-coach',
+          metadata: { requestId: item.id, relationshipId: rel.id },
+          dedupeKey: `termination_accepted:${item.id}:${recipientId}`,
+          highPriority: true,
+        });
+      }
+
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.json({ data: { ...terminationView(fullRow), effects } });
     } catch {
       await client.query('ROLLBACK').catch(() => {});
@@ -1671,8 +1768,12 @@ export function createCoachingRouter({ database, jwtSecret }) {
         [targetStatus, reason, request.authUser.id, item.id],
       );
 
+      const collector = createPostCommitNotificationCollector();
       let effects;
       if (decision === 'APPROVED') {
+        const { rows: [maxBeforeAdminApprove] } = await client.query(
+          'SELECT COALESCE(MAX(id), 0) AS max_id FROM coach_notifications',
+        ).catch(() => ({ rows: [{ max_id: 0 }] }));
         effects = await executeEarlyTermination(client, {
           relationship: rel,
           lockedEntitlements,
@@ -1680,11 +1781,28 @@ export function createCoachingRouter({ database, jwtSecret }) {
           endReason: reason,
         });
         await client.query(
-          `INSERT INTO coach_notifications (user_id, kind, subject_id)
-           VALUES ($1, 'TERMINATION_ADMIN_APPROVED', $3),
-                  ($2, 'TERMINATION_ADMIN_APPROVED', $3)`,
-          [rel.member_id, rel.coach_id, item.id],
-        );
+          `DELETE FROM coach_notifications WHERE id > $1 AND kind = 'PACKAGE_ENDED' AND user_id = $2`,
+          [Number(maxBeforeAdminApprove?.max_id ?? 0), rel.member_id],
+        ).catch(() => {});
+        for (const recipientId of [rel.member_id, rel.coach_id]) {
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: recipientId,
+            kind: 'TERMINATION_ADMIN_APPROVED',
+            category: 'COACH',
+            subjectId: item.id,
+            title: 'Admin đã duyệt kết thúc sớm quan hệ Coach',
+            body: `Quản trị viên đã phê duyệt yêu cầu kết thúc sớm (${reason}). Quan hệ Coach đã đóng.`,
+            actionRoute: recipientId === rel.coach_id
+              ? '/coach/features/members'
+              : '/member/features/my-coach',
+            metadata: { requestId: item.id, relationshipId: rel.id, reason },
+            dedupeKey: `termination_admin_approved:${item.id}:${recipientId}`,
+            highPriority: true,
+          });
+        }
       } else {
         effects = {
           relationshipStatus: rel.status,
@@ -1694,12 +1812,25 @@ export function createCoachingRouter({ database, jwtSecret }) {
           plansArchived: false,
           coachSeatReleased: false,
         };
-        await client.query(
-          `INSERT INTO coach_notifications (user_id, kind, subject_id)
-           VALUES ($1, 'TERMINATION_ADMIN_REJECTED', $3),
-                  ($2, 'TERMINATION_ADMIN_REJECTED', $3)`,
-          [rel.member_id, rel.coach_id, item.id],
-        );
+        for (const recipientId of [rel.member_id, rel.coach_id]) {
+          await dispatchNotification({
+            database: client,
+            client,
+            collector,
+            userId: recipientId,
+            kind: 'TERMINATION_ADMIN_REJECTED',
+            category: 'COACH',
+            subjectId: item.id,
+            title: 'Admin từ chối yêu cầu kết thúc sớm',
+            body: `Quản trị viên không chấp thuận kết thúc sớm (${reason}). Quan hệ Coach tiếp tục giữ nguyên.`,
+            actionRoute: recipientId === rel.coach_id
+              ? '/coach/features/members'
+              : '/member/features/my-coach',
+            metadata: { requestId: item.id, relationshipId: rel.id, reason },
+            dedupeKey: `termination_admin_rejected:${item.id}:${recipientId}`,
+            highPriority: true,
+          });
+        }
       }
 
       await client.query(
@@ -1730,6 +1861,9 @@ export function createCoachingRouter({ database, jwtSecret }) {
 
       const fullRow = await fetchTerminationRow(client, item.id);
       await client.query('COMMIT');
+      if (collector.size > 0) {
+        void collector.flush({ database, realtime, fcm }).catch(() => {});
+      }
       return response.json({ data: { ...terminationView(fullRow), effects } });
     } catch {
       await client.query('ROLLBACK').catch(() => {});
@@ -1763,6 +1897,8 @@ export function createCoachingRouter({ database, jwtSecret }) {
       reason: parsed.data.reason,
       idempotencyKey,
       mode: 'DIRECT',
+      realtime,
+      fcm,
     });
 
     if (!result.ok) {
