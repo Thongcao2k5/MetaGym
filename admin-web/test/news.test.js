@@ -158,6 +158,8 @@ test('News & Articles module renders list with/without cover, Coach author, view
   // Create article without cover image and with Coach author
   env.root.querySelector('#add-news-btn').click();
   await flush();
+  assert.ok(env.modalDialog.querySelector('#news-article-form .meta-modal-body .meta-modal-horizontal-layout'));
+  assert.ok(env.modalDialog.querySelector('#news-article-form .news-publish-grid'));
   env.modalDialog.querySelector('#nf-title').value = '5 bài giãn cơ sau buổi tập chân';
   env.modalDialog.querySelector('#nf-author-select').value = 'coach-1';
   env.modalDialog.querySelector('#nf-featured').checked = true;
@@ -182,6 +184,7 @@ test('News & Articles module renders list with/without cover, Coach author, view
   assert.equal(env.root.innerHTML.includes('kien-thuc-tap-luyen'), true);
   env.root.querySelector('#add-news-category-btn').click();
   await flush();
+  assert.ok(env.modalDialog.querySelector('#news-category-form .meta-modal-body .modal-section-card'));
   env.modalDialog.querySelector('#nc-name').value = 'Dinh dưỡng & Thực đơn';
   env.modalDialog.querySelector('#news-category-form').dispatchEvent({ type: 'submit' });
   await flush();

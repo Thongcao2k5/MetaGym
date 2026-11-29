@@ -180,24 +180,36 @@ export async function renderNewsPage({ root, params, shell }) {
         const isEdit = Boolean(existing);
         const item = existing || { name: '', description: '', sortOrder: categories.length + 1, isActive: true };
         openModal({
-          title: isEdit ? `Cập nhật danh mục — ${item.name}` : 'Thêm danh mục bài viết',
-          maxWidth: '520px',
-          bodyHtml: `<form id="news-category-form" class="meta-form-stack">
-            <div class="field">
-              <label class="field-label" for="nc-name">Tên danh mục *</label>
-              <input id="nc-name" name="name" class="form-control" required maxlength="80" value="${esc(item.name || '')}" placeholder="Ví dụ: Kiến thức tập luyện" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="nc-desc">Mô tả ngắn</label>
-              <textarea id="nc-desc" name="description" class="form-control" rows="3" maxlength="400" placeholder="Mô tả nội dung chính của danh mục...">${esc(item.description || '')}</textarea>
-            </div>
-            <div class="meta-form-grid-2">
-              <div class="field">
-                <label class="field-label" for="nc-order">Thứ tự hiển thị</label>
-                <input id="nc-order" name="sortOrder" type="number" class="form-control tabular" min="0" max="9999" value="${Number(item.sortOrder ?? 0)}" />
-              </div>
-              <div class="field" style="justify-content:flex-end">
-                ${renderToggle({ id: 'nc-active', label: 'Đang hiển thị danh mục', checked: item.isActive !== false })}
+          title: isEdit ? `Cập nhật danh mục · ${item.name}` : 'Thêm danh mục bài viết',
+          subtitle: 'Phân loại bài viết tin tức, kiến thức tập luyện và dinh dưỡng trên hệ thống',
+          maxWidth: '560px',
+          bodyHtml: `<form id="news-category-form" novalidate>
+            <div class="meta-modal-body">
+              <div class="modal-section-card">
+                <div class="meta-form-section-header">
+                  <span class="meta-form-section-title">Thông tin danh mục</span>
+                  <span class="meta-form-section-desc">Đường dẫn tĩnh sẽ tự động tạo từ tên danh mục</span>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="nc-name">Tên danh mục <span class="text-danger">*</span></label>
+                  <input id="nc-name" name="name" class="form-control" required maxlength="80" value="${esc(item.name || '')}" placeholder="Ví dụ: Kiến thức tập luyện" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="nc-desc">Mô tả ngắn</label>
+                  <textarea id="nc-desc" name="description" class="form-control" rows="3" maxlength="400" placeholder="Mô tả nội dung chính của danh mục...">${esc(item.description || '')}</textarea>
+                </div>
+                <div class="meta-form-grid-2 news-cat-bottom-row">
+                  <div class="field">
+                    <label class="field-label" for="nc-order">Thứ tự hiển thị</label>
+                    <input id="nc-order" name="sortOrder" type="number" class="form-control tabular" min="0" max="9999" value="${Number(item.sortOrder ?? 0)}" />
+                  </div>
+                  <div class="field news-switch-field">
+                    <span class="field-label">Hiển thị</span>
+                    <div class="news-switch-box">
+                      ${renderToggle({ id: 'nc-active', label: 'Đang hiển thị danh mục', checked: item.isActive !== false })}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
             <div class="meta-modal-footer">
@@ -415,29 +427,33 @@ export async function renderNewsPage({ root, params, shell }) {
       const previewCoverSrc = item.coverUrl ? resolveApiAssetUrl(item.coverUrl) : '';
 
       openModal({
-        title: isEdit ? `Chỉnh sửa bài viết` : 'Đăng Tin tức & Bài viết mới',
+        title: isEdit ? 'Chỉnh sửa bài viết' : 'Đăng Tin tức & Bài viết mới',
+        subtitle: 'Cấu hình danh mục, tác giả (Coach hoặc nhân sự), lịch đăng, trạng thái nổi bật và ảnh đại diện tùy chọn',
         maxWidth: '960px',
-        bodyHtml: `<form id="news-article-form" class="meta-modal-form">
-          <div class="meta-modal-horizontal-layout">
-            <div class="modal-col-left">
-              <div class="modal-section-card stack-12">
-                <div class="meta-form-section-header">${icon('image', 15)} Hình ảnh đại diện <span class="meta-badge meta-badge-neutral">Tùy chọn</span></div>
+        bodyHtml: `<form id="news-article-form" novalidate>
+          <div class="meta-modal-body">
+            <div class="meta-modal-horizontal-layout">
+              <div class="modal-col-left">
                 <div class="voucher-banner-preview-box">
+                  <div class="meta-form-section-header news-cover-header">
+                    <span class="meta-form-section-title">Hình ảnh đại diện</span>
+                    <span class="meta-badge meta-badge-neutral">Tùy chọn</span>
+                  </div>
                   <div id="news-cover-preview" class="voucher-banner-frame">
                     ${previewCoverSrc
                       ? `<img src="${esc(previewCoverSrc)}" alt="Ảnh đại diện bài viết" class="voucher-banner-img" />`
-                      : `<div class="voucher-banner-empty">${icon('newspaper', 26)}<span>Không dùng ảnh đại diện (tùy chọn WebP)</span></div>`}
-                  </div>
-                  <div class="d-flex flex-wrap gap-2 mt-2">
-                    <button type="button" class="btn btn-graphite btn-sm" id="btn-news-pick-img">${icon('upload', 14)} Chọn ảnh đại diện</button>
-                    <button type="button" class="btn btn-ghost btn-sm text-danger" id="btn-news-remove-img" style="${previewCoverSrc ? '' : 'display:none'}">${icon('trash', 14)} Gỡ ảnh</button>
+                      : `<div class="voucher-banner-empty">${icon('newspaper', 26)}<span>Không dùng ảnh đại diện</span></div>`}
                   </div>
                   <input type="file" id="news-file-input" accept="image/png,image/jpeg,image/webp" hidden />
-                  <div id="news-image-error" class="field-error"></div>
+                  <div class="news-cover-actions">
+                    <button type="button" class="btn btn-graphite btn-sm" id="btn-news-pick-img">${icon('upload', 14)} Chọn / Đổi ảnh</button>
+                    <button type="button" class="btn btn-ghost btn-sm text-danger" id="btn-news-remove-img" style="${previewCoverSrc ? '' : 'display:none'}">${icon('trash', 14)} Gỡ ảnh</button>
+                  </div>
+                  <div id="news-image-error" class="field-error" aria-live="polite"></div>
                 </div>
 
                 <div class="field">
-                  <label class="field-label" for="nf-category">Danh mục bài viết *</label>
+                  <label class="field-label" for="nf-category">Danh mục bài viết <span class="text-danger">*</span></label>
                   <select id="nf-category" name="categoryId" class="form-select" required>
                     ${activeCats.length
                       ? activeCats.map((c) => `<option value="${esc(c.id)}" ${item.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')
@@ -446,7 +462,7 @@ export async function renderNewsPage({ root, params, shell }) {
                 </div>
 
                 <div class="field">
-                  <label class="field-label" for="nf-author-select">Tác giả bài viết *</label>
+                  <label class="field-label" for="nf-author-select">Tác giả bài viết <span class="text-danger">*</span></label>
                   <select id="nf-author-select" name="authorUserId" class="form-select">
                     ${authors.map((a) => `<option value="${esc(a.id)}" ${!isCustomAuthor && item.authorUserId === a.id ? 'selected' : ''}>${esc(a.fullName)} · ${esc(a.isCoach ? 'Huấn luyện viên' : getAuthorRoleLabel(a.staffPosition || a.role))}</option>`).join('')}
                     <option value="__CUSTOM__" ${isCustomAuthor || !authors.length ? 'selected' : ''}>Tác giả tự nhập (bên ngoài)</option>
@@ -454,51 +470,58 @@ export async function renderNewsPage({ root, params, shell }) {
                 </div>
 
                 <div class="field" id="nf-custom-author-wrap" ${isCustomAuthor || !authors.length ? '' : 'hidden'}>
-                  <label class="field-label" for="nf-author-name">Tên tác giả hiển thị *</label>
+                  <label class="field-label" for="nf-author-name">Tên tác giả hiển thị <span class="text-danger">*</span></label>
                   <input id="nf-author-name" name="authorName" class="form-control" maxlength="120" value="${esc(isCustomAuthor ? (item.authorName || '') : '')}" placeholder="Ví dụ: Đội ngũ biên tập MetaGym" />
                 </div>
 
-                <div class="meta-form-grid-2">
-                  <div class="field">
-                    <label class="field-label" for="nf-published-at">Ngày đăng bài</label>
-                    <input id="nf-published-at" name="publishedAt" type="datetime-local" class="form-control tabular" value="${esc(toDateTimeLocalVN(item.publishedAt))}" />
-                  </div>
-                  <div class="field">
-                    <label class="field-label" for="nf-views">Lượt xem</label>
-                    <input id="nf-views" name="viewCount" type="number" min="0" class="form-control tabular" value="${Number(item.viewCount ?? 0)}" />
-                  </div>
-                </div>
-
-                <div class="meta-form-grid-2">
-                  <div class="field">
-                    <label class="field-label" for="nf-status">Trạng thái</label>
-                    <select id="nf-status" name="status" class="form-select">
-                      <option value="PUBLISHED" ${item.status === 'PUBLISHED' ? 'selected' : ''}>Đã đăng</option>
-                      <option value="DRAFT" ${item.status === 'DRAFT' ? 'selected' : ''}>Bản nháp</option>
-                      <option value="HIDDEN" ${item.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
-                    </select>
-                  </div>
-                  <div class="field" style="justify-content:flex-end">
-                    ${renderToggle({ id: 'nf-featured', label: 'Đánh dấu nổi bật', checked: Boolean(item.isFeatured) })}
-                  </div>
+                <div class="news-switch-box news-featured-box">
+                  ${renderToggle({ id: 'nf-featured', label: 'Đánh dấu bài viết nổi bật', checked: Boolean(item.isFeatured) })}
                 </div>
               </div>
-            </div>
 
-            <div class="modal-col-right">
-              <div class="modal-section-card stack-12">
-                <div class="meta-form-section-header">${icon('newspaper', 15)} Nội dung bài viết</div>
-                <div class="field">
-                  <label class="field-label" for="nf-title">Tiêu đề bài viết *</label>
-                  <input id="nf-title" name="title" class="form-control" required maxlength="180" value="${esc(item.title || '')}" placeholder="Ví dụ: 5 nguyên tắc hít thở khi tập Squat nặng cùng Coach" />
+              <div class="modal-col-right">
+                <div class="modal-section-card">
+                  <div class="meta-form-section-header">
+                    <span class="meta-form-section-title">Nội dung bài viết</span>
+                    <span class="meta-form-section-desc">Tiêu đề, đoạn tóm tắt hiển thị ở danh sách và nội dung chi tiết</span>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="nf-title">Tiêu đề bài viết <span class="text-danger">*</span></label>
+                    <input id="nf-title" name="title" class="form-control" required maxlength="180" value="${esc(item.title || '')}" placeholder="Ví dụ: 5 nguyên tắc hít thở khi tập Squat nặng cùng Coach" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="nf-summary">Tóm tắt ngắn</label>
+                    <textarea id="nf-summary" name="summary" class="form-control" rows="3" maxlength="600" placeholder="Đoạn mở đầu ngắn gọn hiển thị ở danh sách tin tức...">${esc(item.summary || '')}</textarea>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="nf-content">Nội dung chi tiết</label>
+                    <textarea id="nf-content" name="content" class="form-control" rows="8" maxlength="50000" placeholder="Nhập nội dung đầy đủ của bài viết...">${esc(item.content || '')}</textarea>
+                  </div>
                 </div>
-                <div class="field">
-                  <label class="field-label" for="nf-summary">Tóm tắt ngắn</label>
-                  <textarea id="nf-summary" name="summary" class="form-control" rows="3" maxlength="600" placeholder="Đoạn mở đầu ngắn gọn hiển thị ở danh sách tin tức...">${esc(item.summary || '')}</textarea>
-                </div>
-                <div class="field">
-                  <label class="field-label" for="nf-content">Nội dung chi tiết</label>
-                  <textarea id="nf-content" name="content" class="form-control" rows="11" maxlength="50000" placeholder="Nhập nội dung đầy đủ của bài viết...">${esc(item.content || '')}</textarea>
+
+                <div class="modal-section-card">
+                  <div class="meta-form-section-header">
+                    <span class="meta-form-section-title">Lịch đăng &amp; Hiển thị</span>
+                    <span class="meta-form-section-desc">Thiết lập thời điểm xuất bản (GMT+7), trạng thái và số lượt xem</span>
+                  </div>
+                  <div class="news-publish-grid">
+                    <div class="field">
+                      <label class="field-label" for="nf-published-at">Ngày đăng bài (GMT+7)</label>
+                      <input id="nf-published-at" name="publishedAt" type="datetime-local" class="form-control tabular" value="${esc(toDateTimeLocalVN(item.publishedAt))}" />
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="nf-status">Trạng thái</label>
+                      <select id="nf-status" name="status" class="form-select">
+                        <option value="PUBLISHED" ${item.status === 'PUBLISHED' ? 'selected' : ''}>Đã đăng</option>
+                        <option value="DRAFT" ${item.status === 'DRAFT' ? 'selected' : ''}>Bản nháp</option>
+                        <option value="HIDDEN" ${item.status === 'HIDDEN' ? 'selected' : ''}>Đang ẩn</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label class="field-label" for="nf-views">Lượt xem</label>
+                      <input id="nf-views" name="viewCount" type="number" min="0" class="form-control tabular" value="${Number(item.viewCount ?? 0)}" />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -557,14 +580,14 @@ export async function renderNewsPage({ root, params, shell }) {
             });
           };
 
-          if (removeImgBtn) {
-            removeImgBtn.onclick = () => {
-              pendingImageBlob = null;
-              removeImageFlag = Boolean(item.coverMediaId);
-              previewBox.innerHTML = `<div class="voucher-banner-empty">${icon('newspaper', 26)}<span>Không dùng ảnh đại diện (tùy chọn WebP)</span></div>`;
-              removeImgBtn.style.display = 'none';
-            };
-          }
+            if (removeImgBtn) {
+              removeImgBtn.onclick = () => {
+                pendingImageBlob = null;
+                removeImageFlag = Boolean(item.coverMediaId);
+                previewBox.innerHTML = `<div class="voucher-banner-empty">${icon('newspaper', 26)}<span>Không dùng ảnh đại diện</span></div>`;
+                removeImgBtn.style.display = 'none';
+              };
+            }
 
           form.onsubmit = async (e) => {
             e.preventDefault();
