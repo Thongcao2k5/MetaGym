@@ -66,6 +66,7 @@ const ICONS = {
   zoomIn: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>',
   video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>',
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
   treadmill: '<path d="M4 18h14l3-4"/><path d="M7 18l-2 3"/><path d="M16 18l1 3"/><path d="M18 14V7l-3-2"/><circle cx="11" cy="6" r="1.5"/><path d="M8 12l2-3 3 1 2-2"/>',
   bike: '<circle cx="6.5" cy="16.5" r="3.5"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M10 16.5h3.5l2-6.5h-4l-2 4.5"/><path d="M14 6h3"/>',
   barbell: '<path d="M6 7v10"/><path d="M18 7v10"/><path d="M3 9v6"/><path d="M21 9v6"/><path d="M2 12h20"/>',

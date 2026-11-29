@@ -57,6 +57,11 @@ test('Vouchers module renders promo list, supports creating Percent/Fixed vouche
       vouchers = [...vouchers, { id: 'v2', ...body, usedCount: 0, phase: 'ACTIVE' }];
       return jsonResponse({ data: vouchers[vouchers.length - 1] }, 201);
     }
+    if (u.pathname === '/api/v1/admin/vouchers/v1' && opts.method === 'PATCH') {
+      const body = JSON.parse(opts.body);
+      vouchers = vouchers.map((v) => (v.id === 'v1' ? { ...v, ...body } : v));
+      return jsonResponse({ data: vouchers[0] });
+    }
     throw new Error(`Unexpected ${opts.method || 'GET'} ${u.pathname}`);
   };
 
@@ -69,6 +74,20 @@ test('Vouchers module renders promo list, supports creating Percent/Fixed vouche
   assert.ok(env.root.querySelector('a.meta-nav-item[href="#/admin/vouchers"]'));
   assert.equal(env.root.innerHTML.includes('METAGYM150K'), true);
   assert.equal(env.root.innerHTML.includes('Hội viên mua lần đầu'), true);
+
+  const actionGroup = env.root.querySelector('.cell-actions.voucher-cell-actions');
+  assert.ok(actionGroup, 'Voucher row actions must use .cell-actions');
+  const editBtn = actionGroup.querySelector('.edit-voucher-btn');
+  const toggleBtn = actionGroup.querySelector('.toggle-voucher-btn');
+  const deleteBtn = actionGroup.querySelector('.delete-voucher-btn');
+  assert.ok(editBtn?.classList.contains('btn-icon'), 'Edit button uses uniform 44px btn-icon');
+  assert.ok(toggleBtn?.classList.contains('btn-icon'), 'Toggle button uses uniform 44px btn-icon');
+  assert.ok(deleteBtn?.classList.contains('btn-icon'), 'Delete button uses uniform 44px btn-icon');
+  assert.equal(toggleBtn.getAttribute('aria-label'), 'Tạm ngưng voucher');
+
+  toggleBtn.click();
+  await flush();
+  assert.equal(env.root.querySelector('.toggle-voucher-btn').getAttribute('aria-label'), 'Kích hoạt voucher');
 
   env.root.querySelector('#add-voucher-btn').click();
   const form = env.modalDialog.querySelector('#voucher-form');

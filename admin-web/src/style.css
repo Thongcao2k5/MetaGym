@@ -7205,3 +7205,27 @@ body.meta-scroll-locked {
 .pos-toggle-btn.is-collapsed svg {
   transform: rotate(0deg);
 }
+
+.voucher-cell-actions {
+  flex-wrap: nowrap;
+}
+
+.toggle-voucher-btn.is-pause {
+  color: var(--meta-warning);
+}
+
+.toggle-voucher-btn.is-pause:hover {
+  border-color: rgba(243, 156, 18, 0.45);
+  background-color: rgba(243, 156, 18, 0.12);
+  color: var(--meta-warning);
+}
+
+.toggle-voucher-btn.is-activate {
+  color: var(--meta-success);
+}
+
+.toggle-voucher-btn.is-activate:hover {
+  border-color: rgba(46, 204, 113, 0.45);
+  background-color: rgba(46, 204, 113, 0.12);
+  color: var(--meta-success);
+}

@@ -1,6 +1,7 @@
 import { api, buildQuery, resolveApiAssetUrl, uploadRaw } from '../services/api.js';
 import { debounce, esc, formatDateTimeVN, vnd } from '../components/format.js';
 import { icon } from '../components/icons.js';
+import { renderActionButton } from '../components/action-button.js';
 import { renderDataTable } from '../components/data-table.js';
 import { openConfirmModal, openModal } from '../components/modal.js';
 import { openImageCropper } from '../components/image-cropper.js';
@@ -519,10 +520,28 @@ export async function renderVouchersPage({ root, params, shell }) {
               label: 'Thao tác',
               align: 'right',
               render: (row) => canManage
-                ? `<div class="row-actions">
-                    <button type="button" class="btn btn-graphite btn-sm edit-voucher-btn" data-id="${esc(row.id)}">${icon('edit', 14)} Sửa</button>
-                    <button type="button" class="btn ${row.status === 'ACTIVE' ? 'btn-warning' : 'btn-success'} btn-sm toggle-voucher-btn" data-id="${esc(row.id)}">${row.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}</button>
-                    <button type="button" class="btn btn-danger btn-sm delete-voucher-btn" data-id="${esc(row.id)}" title="Xóa voucher">${icon('trash', 14)}</button>
+                ? `<div class="cell-actions voucher-cell-actions">
+                    ${renderActionButton({
+                      iconName: 'edit',
+                      label: 'Sửa voucher',
+                      variant: 'ghost',
+                      className: 'edit-voucher-btn',
+                      attrs: `data-id="${esc(row.id)}"`,
+                    })}
+                    ${renderActionButton({
+                      iconName: row.status === 'ACTIVE' ? 'pause' : 'play',
+                      label: row.status === 'ACTIVE' ? 'Tạm ngưng voucher' : 'Kích hoạt voucher',
+                      variant: 'ghost',
+                      className: `toggle-voucher-btn ${row.status === 'ACTIVE' ? 'is-pause' : 'is-activate'}`,
+                      attrs: `data-id="${esc(row.id)}"`,
+                    })}
+                    ${renderActionButton({
+                      iconName: 'trash',
+                      label: 'Xóa voucher',
+                      variant: 'danger',
+                      className: 'delete-voucher-btn',
+                      attrs: `data-id="${esc(row.id)}"`,
+                    })}
                   </div>`
                 : '<span class="person-sub">Chỉ xem</span>',
             },
