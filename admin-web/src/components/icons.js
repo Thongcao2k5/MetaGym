@@ -68,6 +68,8 @@ const ICONS = {
   play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
   treadmill: '<path d="M4 18h14l3-4"/><path d="M7 18l-2 3"/><path d="M16 18l1 3"/><path d="M18 14V7l-3-2"/><circle cx="11" cy="6" r="1.5"/><path d="M8 12l2-3 3 1 2-2"/>',
+  newspaper: '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   bike: '<circle cx="6.5" cy="16.5" r="3.5"/><circle cx="17.5" cy="16.5" r="3.5"/><path d="M10 16.5h3.5l2-6.5h-4l-2 4.5"/><path d="M14 6h3"/>',
   barbell: '<path d="M6 7v10"/><path d="M18 7v10"/><path d="M3 9v6"/><path d="M21 9v6"/><path d="M2 12h20"/>',
   kettlebell: '<path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M7 9h10l1.5 7.5a3.5 3.5 0 0 1-3.45 4.5H8.95A3.5 3.5 0 0 1 5.5 16.5L7 9z"/>',

@@ -22,6 +22,9 @@ const SECTION_ALIASES = {
   promo: 'vouchers',
   schedule: 'coach-schedule',
   calendar: 'coach-schedule',
+  articles: 'news',
+  'news-articles': 'news',
+  tintuc: 'news',
 };
 
 export function normalizeSection(rawSection) {

@@ -49,6 +49,7 @@ import {
   createCallsRouter,
   createSessionsRouter,
   createAiConversationsRouter,
+  createNewsRouter,
 } from './modules/communication/index.js';
 import {
   createHealthRouter,
@@ -164,6 +165,7 @@ export function createApp({
   app.use('/api/v1', createMediaRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createSystemInfoRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createVouchersRouter({ database, jwtSecret, imageStorage }));
+  app.use('/api/v1', createNewsRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createImagesRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createImageCollectionsRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createImageAdminRouter({ database, jwtSecret, imageStorage }));

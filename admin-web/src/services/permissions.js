@@ -10,7 +10,7 @@ export const FRONTEND_POSITION_PERMISSIONS = Object.freeze({
     'gym:read', 'gym:manage', 'members:read', 'members:manage', 'coaches:read', 'coaches:manage',
     'relationships:read', 'relationships:manage', 'transfers:read', 'transfers:manage',
     'plans:read', 'plans:manage', 'coach-packages:read', 'coach-packages:manage',
-    'staff:read', 'staff:manage', 'equipment:manage', 'foods:manage',
+    'staff:read', 'staff:manage', 'equipment:manage', 'foods:manage', 'news:read', 'news:manage',
     'media:read', 'media:manage', 'system:read', 'audit:read',
   ],
   RECEPTIONIST: [
@@ -20,7 +20,8 @@ export const FRONTEND_POSITION_PERMISSIONS = Object.freeze({
   ],
   COACH: ['mobile:coach'],
   TECHNICIAN: [
-    'gym:read', 'equipment:manage', 'foods:manage', 'media:read', 'media:manage', 'system:read',
+    'gym:read', 'equipment:manage', 'foods:manage', 'news:read', 'news:manage',
+    'media:read', 'media:manage', 'system:read',
   ],
 });
 

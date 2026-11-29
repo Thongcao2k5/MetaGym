@@ -49,6 +49,7 @@ import { renderSystemInfoPage } from './pages/system-info.js';
 import { renderStaffPage } from './pages/staff.js';
 import { renderVouchersPage } from './pages/vouchers.js';
 import { renderCoachSchedulePage } from './pages/coach-schedule.js';
+import { renderNewsPage } from './pages/news.js';
 
 export function createApp({
   root = document.querySelector('#app'),
@@ -176,6 +177,7 @@ export function createApp({
         staff: () => renderStaffPage(ctx),
         vouchers: () => renderVouchersPage(ctx),
         'coach-schedule': () => renderCoachSchedulePage(ctx),
+        news: () => renderNewsPage(ctx),
       };
 
       const handler = pages[parsed.section];
