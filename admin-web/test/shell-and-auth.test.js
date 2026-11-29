@@ -402,8 +402,8 @@ test('Header Command Grid button opens full admin functions grid modal with inst
   assert.equal(env.modalOverlay.hidden, false);
   const cards = env.modalDialog.querySelectorAll('.cmd-grid-card');
   assert.ok(cards.length >= 20, 'Command Grid must render all functional cards');
-  assert.equal(env.modalDialog.innerHTML.includes('Voucher khuyến mãi'), true);
-  assert.equal(env.modalDialog.innerHTML.includes('Nhân sự &amp; Vị trí nhân viên'), true);
+  assert.equal(env.modalDialog.innerHTML.includes('Voucher'), true);
+  assert.equal(env.modalDialog.innerHTML.includes('Nhân sự'), true);
 
   const search = env.modalDialog.querySelector('#cmd-grid-search');
   search.value = 'voucher';

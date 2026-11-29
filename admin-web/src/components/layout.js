@@ -7,65 +7,65 @@ import { getUserPositionLabel, hasPermission } from '../services/permissions.js'
 
 export const NAV_GROUPS = [
   {
-    label: 'Ưu tiên xử lý',
+    label: 'Vận hành',
     items: [
       { id: 'dashboard', href: '#/admin/dashboard', label: 'Tổng quan', icon: 'dashboard', permission: 'dashboard:read', desc: 'KPI doanh thu, hội viên, cảnh báo vận hành và so sánh kỳ.' },
       { id: 'coach-incidents', href: '#/admin/incidents', label: 'Sự cố Coach', icon: 'alert', badgeKey: 'incidents', permission: 'incidents:read', desc: 'Xử lý ca đóng băng COACH_LOCKED, chuyển Coach hoặc hoàn tiền.' },
-      { id: 'terminations', href: '#/admin/relationships?tab=terminations', label: 'Tranh chấp & Kết thúc sớm', icon: 'shield', badgeKey: 'disputes', permission: 'disputes:read', desc: 'Phân xử yêu cầu kết thúc sớm quá hạn 72 giờ (D5).' },
-      { id: 'simulated-refunds', href: '#/admin/incidents?tab=refunds', label: 'Hoàn tiền mô phỏng', icon: 'refund', permission: 'refunds:read', desc: 'Tra cứu và đối soát bút toán hoàn tiền gói Coach (D3).' },
+      { id: 'terminations', href: '#/admin/relationships?tab=terminations', label: 'Tranh chấp 72h', icon: 'shield', badgeKey: 'disputes', permission: 'disputes:read', desc: 'Phân xử yêu cầu kết thúc sớm quá hạn 72 giờ (D5).' },
+      { id: 'simulated-refunds', href: '#/admin/incidents?tab=refunds', label: 'Hoàn tiền Coach', icon: 'refund', permission: 'refunds:read', desc: 'Tra cứu và đối soát bút toán hoàn tiền mô phỏng gói Coach (D3).' },
     ],
   },
   {
-    label: 'Quầy lễ tân & Hội viên',
+    label: 'Quầy & Hội viên',
     items: [
-      { id: 'payments', href: '#/admin/payments', label: 'Giao dịch & Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
-      { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR điểm danh', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR quầy.' },
+      { id: 'payments', href: '#/admin/payments', label: 'Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
+      { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR điểm danh.' },
       { id: 'members', href: '#/admin/members', label: 'Hội viên', icon: 'users', permission: 'members:read', desc: 'Quản lý hồ sơ hội viên, ảnh đại diện WebP và khóa/mở D4.' },
-      { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Quyền sử dụng gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Theo dõi các gói Gym đang hiệu lực, đã xếp lịch hoặc hết hạn.' },
+      { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hạn gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Theo dõi gói Gym hiệu lực, sắp hết hạn, xếp lịch hoặc hết hạn.' },
     ],
   },
   {
-    label: 'Nhân sự & Vị trí nhân viên',
+    label: 'Nhân sự & Coach',
     items: [
-      { id: 'staff', href: '#/admin/staff', label: 'Nhân sự & Vị trí nhân viên', icon: 'user', permission: 'staff:read', desc: 'Phân cấp 5 vị trí nhân viên, tài khoản vận hành và phân quyền.' },
-      { id: 'coaches', href: '#/admin/coaches', label: 'Huấn luyện viên (Coach)', icon: 'award', permission: 'coaches:read', desc: 'Quản lý hồ sơ Coach, ảnh WebP, trần cứng 8 suất và khóa D1.' },
-      { id: 'coach-schedule', href: '#/admin/coach-schedule', label: 'Lịch trực & Ca Coach', icon: 'calendar', permission: 'coaches:read', desc: 'Xem tổng hợp số Coach trong ca, đang rảnh hoặc bận theo Ngày/Tuần/Tháng.' },
-      { id: 'relationships', href: '#/admin/relationships', label: 'Quan hệ Member–Coach', icon: 'link', permission: 'relationships:read', desc: 'Theo dõi trạng thái ACTIVE/PAUSED/ENDED và điều chuyển Coach.' },
-      { id: 'coach-transfers', href: '#/admin/relationships?tab=transfers', label: 'Lịch sử chuyển Coach', icon: 'swap', permission: 'transfers:read', desc: 'Truy vết lịch sử chuyển đổi Coach và ngày cộng bù đóng băng.' },
-      { id: 'coach-entitlements', href: '#/admin/coach-packages?tab=entitlements', label: 'Quyền lợi gói Coach', icon: 'calendar', permission: 'coach-packages:read', desc: 'Giám sát gói buổi Coach ACTIVE, QUEUED và đóng băng.' },
+      { id: 'staff', href: '#/admin/staff', label: 'Nhân sự', icon: 'user', permission: 'staff:read', desc: 'Phân cấp 5 vị trí nhân viên, tài khoản vận hành và phân quyền.' },
+      { id: 'coaches', href: '#/admin/coaches', label: 'Huấn luyện viên', icon: 'award', permission: 'coaches:read', desc: 'Quản lý hồ sơ Coach, ảnh WebP, trần cứng 8 suất và khóa D1.' },
+      { id: 'coach-schedule', href: '#/admin/coach-schedule', label: 'Lịch trực Coach', icon: 'calendar', permission: 'coaches:read', desc: 'Xem tổng hợp số Coach trong ca, đang rảnh hoặc bận theo Ngày/Tuần/Tháng.' },
+      { id: 'relationships', href: '#/admin/relationships', label: 'Hội viên – Coach', icon: 'link', permission: 'relationships:read', desc: 'Theo dõi quan hệ Member–Coach ACTIVE/PAUSED/ENDED và điều chuyển.' },
+      { id: 'coach-transfers', href: '#/admin/relationships?tab=transfers', label: 'Chuyển Coach', icon: 'swap', permission: 'transfers:read', desc: 'Truy vết lịch sử chuyển đổi Coach và ngày cộng bù đóng băng.' },
+      { id: 'coach-entitlements', href: '#/admin/coach-packages?tab=entitlements', label: 'Hạn gói Coach', icon: 'clock', permission: 'coach-packages:read', desc: 'Giám sát quyền lợi gói buổi Coach ACTIVE, QUEUED và đóng băng.' },
     ],
   },
   {
-    label: 'Gói dịch vụ & Bảng giá',
+    label: 'Gói & Ưu đãi',
     items: [
-      { id: 'plans', href: '#/admin/plans', label: 'Danh mục gói Gym', icon: 'card', permission: 'plans:manage', desc: 'Thiết lập giá, thời hạn, đợt mở bán và ảnh thẻ 2 mặt.' },
-      { id: 'coach-packages', href: '#/admin/coach-packages', label: 'Danh mục gói Coach', icon: 'dumbbell', permission: 'coach-packages:manage', desc: 'Tạo/sửa các gói huấn luyện kèm số buổi và giá niêm yết.' },
-      { id: 'vouchers', href: '#/admin/vouchers', label: 'Voucher khuyến mãi', icon: 'tag', permission: 'plans:read', desc: 'Phát hành mã giảm VND/%, thời hạn, điều kiện và banner WebP.' },
+      { id: 'plans', href: '#/admin/plans', label: 'Gói Gym', icon: 'card', permission: 'plans:manage', desc: 'Thiết lập giá, thời hạn, đợt mở bán và ảnh thẻ 2 mặt.' },
+      { id: 'coach-packages', href: '#/admin/coach-packages', label: 'Gói Coach', icon: 'dumbbell', permission: 'coach-packages:manage', desc: 'Tạo/sửa danh mục gói huấn luyện kèm số buổi và giá niêm yết.' },
+      { id: 'vouchers', href: '#/admin/vouchers', label: 'Voucher', icon: 'tag', permission: 'plans:read', desc: 'Phát hành mã giảm giá khuyến mãi VND/%, thời hạn và banner WebP.' },
     ],
   },
   {
-    label: 'Thiết bị & Chuyên môn',
+    label: 'Cơ sở & Nội dung',
     items: [
-      { id: 'equipment', href: '#/admin/equipment', label: 'Thiết bị phòng tập', icon: 'dumbbell', permission: 'equipment:manage', desc: 'Quản lý danh mục máy tập, hình ảnh và trạng thái sử dụng.' },
-      { id: 'exercises', href: '#/admin/equipment?tab=exercises', label: 'Thư viện bài tập', icon: 'layers', permission: 'equipment:manage', desc: 'Quản lý bài tập, nhóm cơ mục tiêu và thiết bị liên kết.' },
-      { id: 'nutrition-foods', href: '#/admin/foods', label: 'Thực phẩm dinh dưỡng', icon: 'food', permission: 'foods:manage', desc: 'Quản lý dữ liệu thực phẩm kcal/100g cho thực đơn Coach.' },
+      { id: 'equipment', href: '#/admin/equipment', label: 'Thiết bị', icon: 'dumbbell', permission: 'equipment:manage', desc: 'Quản lý danh mục thiết bị phòng tập, hình ảnh và trạng thái.' },
+      { id: 'exercises', href: '#/admin/equipment?tab=exercises', label: 'Bài tập', icon: 'layers', permission: 'equipment:manage', desc: 'Quản lý thư viện bài tập, nhóm cơ mục tiêu và thiết bị liên kết.' },
+      { id: 'nutrition-foods', href: '#/admin/foods', label: 'Thực phẩm & kcal', icon: 'food', permission: 'foods:manage', desc: 'Quản lý dữ liệu thực phẩm dinh dưỡng kcal/100g cho thực đơn Coach.' },
     ],
   },
   {
-    label: 'Kho Media & Image Server',
+    label: 'Kho Media',
     items: [
       { id: 'media-library', href: '#/admin/media-library', label: 'Thư viện ảnh', icon: 'image', permission: 'media:read', desc: 'Đồng bộ Supabase Storage, upload/cắt ảnh theo từng thư mục.' },
       { id: 'media-sharing', href: '#/admin/media-sharing', label: 'Chia sẻ & API Key', icon: 'share', permission: 'media:manage', desc: 'Tạo link chia sẻ ảnh bảo mật và cấp API Key tích hợp.' },
-      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Phân tích & Lưu trữ', icon: 'hardDrive', permission: 'media:manage', desc: 'Theo dõi băng thông, dung lượng bucket và dọn file dư.' },
-      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Image Server', icon: 'settings', permission: 'system:manage', desc: 'Thiết lập tối ưu WebP, giới hạn dung lượng và rate limit.' },
+      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Thống kê lưu trữ', icon: 'hardDrive', permission: 'media:manage', desc: 'Theo dõi băng thông, dung lượng bucket và dọn file dư.' },
+      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Media', icon: 'settings', permission: 'system:manage', desc: 'Thiết lập tối ưu WebP, giới hạn dung lượng Image Server và rate limit.' },
     ],
   },
   {
-    label: 'Hệ thống & Kiểm soát',
+    label: 'Hệ thống',
     items: [
-      { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin hệ thống', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, icon 3D, thanh toán & thiết bị.' },
-      { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký hệ thống', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị (Audit Log) bảo vệ quyền riêng tư.' },
-      { id: 'design-system', href: '#/admin/design', label: 'Thư viện thiết kế', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu token màu sắc, nút bấm, thẻ và mẫu giao diện.' },
+      { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, icon 3D, thanh toán & thiết bị.' },
+      { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký Audit', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị (Audit Log) bảo vệ quyền riêng tư.' },
+      { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu token màu sắc, nút bấm, thẻ và thư viện thiết kế.' },
     ],
   },
 ];
@@ -315,23 +315,26 @@ export function renderShell({
     items: group.items.filter((item) => hasPermission(item.permission, user)),
   })).filter((group) => group.items.length > 0);
 
-  const navHtml = visibleGroups.map((group) => `
-    <div>
-      <div class="nav-group-label">${esc(group.label)}</div>
+  const navHtml = visibleGroups.map((group) => {
+    const hasActive = group.items.some((item) => item.id === activeKey);
+    return `<section class="nav-group${hasActive ? ' has-active' : ''}" aria-label="${esc(group.label)}">
+      <div class="nav-group-label">
+        <span>${esc(group.label)}</span>
+      </div>
       <div class="nav-list">
         ${group.items.map((item) => {
           const isCurrent = item.id === activeKey;
           const badgeVal = item.badgeKey ? Number(badges[item.badgeKey] || 0) : 0;
           const badgeCls = item.badgeKey === 'disputes' ? 'danger' : 'warn';
           return `<a class="meta-nav-item ${isCurrent ? 'active' : ''}" href="${item.href}" title="${esc(item.label)}" ${isCurrent ? 'aria-current="page"' : ''}>
-            ${icon(item.icon, 17)}
+            <span class="nav-item-icon">${icon(item.icon, 17)}</span>
             <span class="nav-item-label">${esc(item.label)}</span>
             ${badgeVal > 0 ? `<span class="nav-count ${badgeCls}">${badgeVal}</span>` : ''}
           </a>`;
         }).join('')}
       </div>
-    </div>
-  `).join('');
+    </section>`;
+  }).join('');
 
   const positionLabel = getUserPositionLabel(user);
   const footHtml = `<a class="sidebar-position-pill" href="#/admin/staff?tab=positions" title="${esc(`${user?.fullName || 'Meta Admin'} · ${positionLabel}`)}">
