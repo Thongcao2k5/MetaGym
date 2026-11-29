@@ -243,6 +243,7 @@ class ConversationsPage extends StatefulWidget {
     this.isActive = true,
     this.coachMode,
     this.onAvatarTap,
+    this.initialConversationId,
     super.key,
   });
 
@@ -253,6 +254,7 @@ class ConversationsPage extends StatefulWidget {
   final bool isActive;
   final bool? coachMode;
   final VoidCallback? onAvatarTap;
+  final String? initialConversationId;
 
   static void clearSessionCache() => _MessagingSessionCache.clearAll();
 
@@ -268,6 +270,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
   bool _loading = true;
   bool _refreshing = false;
   bool _loadingMore = false;
+  bool _handledInitialConversation = false;
   String? _error;
   int _page = 1;
   bool _hasMore = false;
@@ -618,6 +621,21 @@ class _ConversationsPageState extends State<ConversationsPage> {
         _page = 1;
         _hasMore = items.length == 20;
       });
+      final initialConvId = widget.initialConversationId?.trim();
+      if (initialConvId != null &&
+          initialConvId.isNotEmpty &&
+          !_handledInitialConversation) {
+        final match = _items
+            .where((entry) => entry.id == initialConvId)
+            .firstOrNull;
+        if (match != null) {
+          _handledInitialConversation = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(_openRealConversation(match));
+          });
+        }
+      }
     } on ApiException catch (error) {
       if (!_isActiveSession(requestEpoch, requestUserId)) return;
       setState(() => _error = error.message);

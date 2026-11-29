@@ -7,6 +7,7 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notification_router.dart';
@@ -42,6 +43,7 @@ class _InAppNotificationListenerState extends State<InAppNotificationListener>
   StreamSubscription<AppNotification>? _tapSub;
   Timer? _dismissTimer;
   AppNotification? _current;
+  String? _lastUserId;
 
   @override
   void initState() {
@@ -62,23 +64,76 @@ class _InAppNotificationListenerState extends State<InAppNotificationListener>
       end: Offset.zero,
     ).animate(curved);
 
+    _lastUserId = widget.session.status == SessionStatus.authenticated
+        ? widget.session.user?.id
+        : null;
+    widget.session.addListener(_handleSessionChanged);
     _bannerSub = widget.controller.bannerEvents.listen(_showBanner);
     _tapSub = widget.controller.tapEvents.listen(_handleTap);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _drainPendingTapIfReady();
+    });
   }
 
   @override
   void didUpdateWidget(covariant InAppNotificationListener oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.removeListener(_handleSessionChanged);
+      widget.session.addListener(_handleSessionChanged);
+      _lastUserId = widget.session.status == SessionStatus.authenticated
+          ? widget.session.user?.id
+          : null;
+    }
     if (oldWidget.controller != widget.controller) {
       unawaited(_bannerSub?.cancel());
       unawaited(_tapSub?.cancel());
       _bannerSub = widget.controller.bannerEvents.listen(_showBanner);
       _tapSub = widget.controller.tapEvents.listen(_handleTap);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _drainPendingTapIfReady();
+    });
+  }
+
+  void _handleSessionChanged() {
+    final currentUserId = widget.session.status == SessionStatus.authenticated
+        ? widget.session.user?.id
+        : null;
+    if (currentUserId != _lastUserId) {
+      _lastUserId = currentUserId;
+      _dismissBannerImmediate();
+    }
+    if (currentUserId != null && widget.controller.pendingTap != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _drainPendingTapIfReady();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+  }
+
+  void _drainPendingTapIfReady() {
+    if (!mounted ||
+        widget.session.status != SessionStatus.authenticated ||
+        widget.session.user == null) {
+      return;
+    }
+    final pending = widget.controller.consumePendingTap();
+    if (pending != null) {
+      unawaited(_handleTap(pending));
+    }
+  }
+
+  void _dismissBannerImmediate() {
+    _dismissTimer?.cancel();
+    _dismissTimer = null;
+    if (!mounted || _current == null) return;
+    _animController.value = 0;
+    setState(() => _current = null);
   }
 
   void _showBanner(AppNotification item) {
-    if (!mounted) return;
+    if (!mounted || widget.session.status != SessionStatus.authenticated) return;
     _dismissTimer?.cancel();
     setState(() => _current = item);
     if (MediaQuery.disableAnimationsOf(context)) {
@@ -104,8 +159,20 @@ class _InAppNotificationListenerState extends State<InAppNotificationListener>
   }
 
   Future<void> _handleTap(AppNotification item) async {
+    if (widget.session.status != SessionStatus.authenticated ||
+        widget.session.user == null) {
+      widget.controller.deferPendingTap(item);
+      await _dismissBanner();
+      return;
+    }
+    if (widget.controller.pendingTap?.id == item.id) {
+      widget.controller.consumePendingTap();
+    }
     await _dismissBanner();
-    if (item.isUnread && item.id.isNotEmpty) {
+    if (item.isUnread &&
+        item.id.isNotEmpty &&
+        !item.id.startsWith('local-') &&
+        !item.id.startsWith('fcm-tap-')) {
       unawaited(widget.controller.markRead(item.id));
     }
     final navContext = widget.navigatorKey.currentContext;
@@ -132,6 +199,7 @@ class _InAppNotificationListenerState extends State<InAppNotificationListener>
 
   @override
   void dispose() {
+    widget.session.removeListener(_handleSessionChanged);
     _dismissTimer?.cancel();
     unawaited(_bannerSub?.cancel());
     unawaited(_tapSub?.cancel());

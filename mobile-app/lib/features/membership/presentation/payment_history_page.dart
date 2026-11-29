@@ -23,11 +23,13 @@ class PaymentHistoryPage extends StatefulWidget {
   const PaymentHistoryPage({
     this.service,
     this.coachEntitlementsLoader,
+    this.initialPaymentId,
     super.key,
   });
 
   final PaymentHistoryService? service;
   final Future<List<CoachRecord>> Function()? coachEntitlementsLoader;
+  final String? initialPaymentId;
 
   @override
   State<PaymentHistoryPage> createState() => _PaymentHistoryPageState();
@@ -39,6 +41,7 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
   List<Membership> _memberships = const [];
   List<CoachRecord> _coachEntitlements = const [];
   bool _loading = true;
+  bool _handledInitialPayment = false;
   String? _error;
   _PaymentFilterTab _filter = _PaymentFilterTab.all;
 
@@ -83,6 +86,24 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
         _memberships = memberships;
         _coachEntitlements = entitlements;
       });
+      final initialId = widget.initialPaymentId?.trim();
+      if (initialId != null &&
+          initialId.isNotEmpty &&
+          !_handledInitialPayment) {
+        _handledInitialPayment = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _service == null) return;
+          MetaGymNavigation.pushOnce(
+            context,
+            MetaGymPageRoute<void>(
+              builder: (_) => PaymentDetailPage(
+                paymentId: initialId,
+                service: _service!,
+              ),
+            ),
+          );
+        });
+      }
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {

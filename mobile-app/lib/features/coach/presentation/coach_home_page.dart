@@ -185,6 +185,17 @@ class _CoachHomePageState extends State<CoachHomePage> {
       final api = CoachV2Api(apiClient!);
       try {
         v2Bookings = await api.list('/coach-bookings');
+        if (mounted) {
+          final notificationsController =
+              _tryReadProvider<NotificationsController>(context);
+          if (notificationsController != null) {
+            unawaited(
+              notificationsController
+                  .syncUpcomingBookings(v2Bookings)
+                  .catchError((_) {}),
+            );
+          }
+        }
       } catch (error) {
         firstError ??= error;
       }

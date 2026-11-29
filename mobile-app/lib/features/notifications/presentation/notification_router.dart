@@ -10,28 +10,146 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 
+const _memberAllowedRoutes = <String>{
+  '/profile',
+  '/member/features/membership',
+  '/member/features/payments',
+  '/member/features/gym',
+  '/member/features/coaching',
+  '/member/features/my-coach',
+  '/member/features/training',
+  '/member/features/nutrition',
+  '/member/features/sessions',
+  '/member/features/progress',
+  '/member/features/workouts',
+  '/member/features/measurements',
+  '/member/features/photos',
+  '/member/features/messages',
+  '/member/features/calls',
+  '/member/features/ai',
+};
+
+const _coachAllowedRoutes = <String>{
+  '/profile',
+  '/coach/features/gym',
+  '/coach/features/members',
+  '/coach/features/training',
+  '/coach/features/nutrition',
+  '/coach/features/sessions',
+  '/coach/features/messages',
+  '/coach/features/calls',
+  '/coach/features/ai',
+};
+
+bool _isAllowedRouteForRole(String route, bool isCoach) {
+  final path = Uri.tryParse(route)?.path;
+  if (path == null || path.isEmpty) return false;
+  return isCoach
+      ? _coachAllowedRoutes.contains(path)
+      : _memberAllowedRoutes.contains(path);
+}
+
+String? _extractEntityParam(AppNotification item, List<String> keys) {
+  final meta = item.metadata;
+  if (meta != null) {
+    for (final key in keys) {
+      final raw = meta[key]?.toString().trim();
+      if (raw != null && raw.isNotEmpty) return raw;
+    }
+  }
+  final subject = item.subjectId?.trim();
+  if (subject != null && subject.isNotEmpty) return subject;
+  return null;
+}
+
+String _withQueryParam(String baseRoute, String paramName, String? value) {
+  if (value == null || value.isEmpty) return baseRoute;
+  final uri = Uri.tryParse(baseRoute);
+  if (uri == null || uri.queryParameters.containsKey(paramName)) {
+    return baseRoute;
+  }
+  return uri
+      .replace(queryParameters: {...uri.queryParameters, paramName: value})
+      .toString();
+}
+
+String _enrichRouteParams(String route, AppNotification item) {
+  final uri = Uri.tryParse(route);
+  if (uri == null) return route;
+  final kind = item.kind.toUpperCase();
+  if (uri.path == '/member/features/payments') {
+    return _withQueryParam(
+      route,
+      'paymentId',
+      _extractEntityParam(item, const ['paymentId', 'payment_id', 'id']),
+    );
+  }
+  if (uri.path == '/member/features/sessions' ||
+      uri.path == '/coach/features/sessions') {
+    if (kind == 'BOOKED' ||
+        kind == 'COMPLETED' ||
+        kind == 'CANCELLED' ||
+        kind == 'NO_SHOW' ||
+        kind == 'RESCHEDULED' ||
+        kind == 'PT_SESSION_REMINDER') {
+      return _withQueryParam(
+        route,
+        'bookingId',
+        _extractEntityParam(item, const ['bookingId', 'booking_id']),
+      );
+    }
+  }
+  if (uri.path == '/member/features/messages' ||
+      uri.path == '/coach/features/messages') {
+    return _withQueryParam(
+      route,
+      'conversationId',
+      _extractEntityParam(item, const ['conversationId', 'conversation_id']),
+    );
+  }
+  return route;
+}
+
 String? resolveNotificationRoute(AppNotification item, UserRole? role) {
   final isCoach = role == UserRole.coach;
   final rawRoute = item.actionRoute?.trim();
   if (rawRoute != null && rawRoute.isNotEmpty) {
-    if (isCoach && rawRoute.startsWith('/coach/')) return rawRoute;
-    if (!isCoach && rawRoute.startsWith('/member/')) return rawRoute;
-    if (rawRoute == '/profile') return rawRoute;
+    if (_isAllowedRouteForRole(rawRoute, isCoach)) {
+      return _enrichRouteParams(rawRoute, item);
+    }
     if (isCoach && rawRoute.startsWith('/member/features/')) {
-      return rawRoute.replaceFirst('/member/features/', '/coach/features/');
+      final rewritten =
+          rawRoute.replaceFirst('/member/features/', '/coach/features/');
+      if (_isAllowedRouteForRole(rewritten, true)) {
+        return _enrichRouteParams(rewritten, item);
+      }
     }
     if (!isCoach && rawRoute.startsWith('/coach/features/')) {
-      return rawRoute.replaceFirst('/coach/features/', '/member/features/');
+      final rewritten =
+          rawRoute.replaceFirst('/coach/features/', '/member/features/');
+      if (_isAllowedRouteForRole(rewritten, false)) {
+        return _enrichRouteParams(rewritten, item);
+      }
     }
   }
 
   final kind = item.kind.toUpperCase();
+  if (kind.startsWith('PAYMENT_') && !isCoach) {
+    return _enrichRouteParams('/member/features/payments', item);
+  }
+  if (kind.startsWith('MEMBERSHIP_') && !isCoach) {
+    return '/member/features/membership';
+  }
   if (kind == 'BOOKED' ||
       kind == 'COMPLETED' ||
       kind == 'CANCELLED' ||
       kind == 'NO_SHOW' ||
-      kind == 'RESCHEDULED') {
-    return isCoach ? '/coach/features/sessions' : '/member/features/sessions';
+      kind == 'RESCHEDULED' ||
+      kind == 'PT_SESSION_REMINDER') {
+    return _enrichRouteParams(
+      isCoach ? '/coach/features/sessions' : '/member/features/sessions',
+      item,
+    );
   }
   if (kind == 'TRAINING_PLAN_UPDATED') {
     return isCoach ? '/coach/features/training' : '/member/features/training';
@@ -40,16 +158,23 @@ String? resolveNotificationRoute(AppNotification item, UserRole? role) {
     return isCoach ? '/coach/features/nutrition' : '/member/features/nutrition';
   }
   if (kind == 'NEW_MESSAGE') {
-    return isCoach ? '/coach/features/messages' : '/member/features/messages';
+    return _enrichRouteParams(
+      isCoach ? '/coach/features/messages' : '/member/features/messages',
+      item,
+    );
   }
   if (kind == 'MISSED_CALL' || kind == 'INCOMING_CALL') {
     return isCoach ? '/coach/features/calls' : '/member/features/calls';
   }
+  if (kind == 'ACCOUNT_LOCKED' || kind == 'ACCOUNT_UNLOCKED') {
+    return '/profile';
+  }
   if (kind.startsWith('PACKAGE_') ||
       kind.startsWith('TERMINATION_') ||
+      kind == 'COACH_TRANSFERRED' ||
+      kind == 'SIMULATED_REFUND_COMPLETED' ||
       kind.startsWith('COACH_') ||
-      kind.startsWith('MEMBER_') ||
-      kind == 'SIMULATED_REFUND_COMPLETED') {
+      kind.startsWith('MEMBER_')) {
     return isCoach ? '/coach/features/members' : '/member/features/my-coach';
   }
   return null;
