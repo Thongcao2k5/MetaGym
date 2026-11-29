@@ -8,6 +8,11 @@ import sharp from 'sharp';
 import { createApp } from '../src/app.js';
 import { processPackageImages } from '../src/modules/media/image-processor.js';
 import { evaluatePlanSaleWindow } from '../src/modules/memberships/membership-plans.routes.js';
+import {
+  clearPublicMediaCache,
+  evictPublicMediaCache,
+  getPublicMediaCacheStats,
+} from '../src/modules/media/public-media-cache.js';
 import { isSecondaryVariantKey } from '../src/modules/media/supabase-sync.js';
 import {
   buildPackageStorageKeys,
@@ -413,6 +418,165 @@ test('Membership plan sale window blocks invalid date ranges, upcoming plans, an
     });
     assert.equal(deskEnded.status, 409);
     assert.equal((await deskEnded.json()).error.code, 'PLAN_OUTSIDE_SALE_WINDOW');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Public media endpoint uses bounded LRU cache, sets immutable Cache-Control when ?v= matches, and respects eviction', async () => {
+  clearPublicMediaCache();
+  const mediaId = randomUUID();
+  const payload = Buffer.from('webp-public-card-bytes');
+  let dbCalls = 0;
+  let storageCalls = 0;
+  let exists = true;
+
+  const app = createApp({
+    database: {
+      query: async (sql) => {
+        const text = String(sql);
+        if (text.includes('FROM media_assets')) {
+          dbCalls += 1;
+          return exists
+            ? { rows: [{ storage_key: `packages/${mediaId}.webp`, mime_type: 'image/webp' }] }
+            : { rows: [] };
+        }
+        return { rows: [] };
+      },
+    },
+    imageStorage: {
+      get: async () => {
+        storageCalls += 1;
+        return payload;
+      },
+      put: async () => {},
+      remove: async () => {},
+    },
+    jwtSecret: SECRET,
+  });
+
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const first = await fetch(`${base}/api/v1/media/public/${mediaId}?v=${mediaId}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(Buffer.from(await first.arrayBuffer()).toString(), payload.toString());
+    assert.equal(dbCalls, 1);
+    assert.equal(storageCalls, 1);
+    assert.equal(getPublicMediaCacheStats().count, 1);
+
+    const second = await fetch(`${base}/api/v1/media/public/${mediaId}?v=${mediaId}`);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(dbCalls, 1);
+    assert.equal(storageCalls, 1);
+
+    const notModified = await fetch(`${base}/api/v1/media/public/${mediaId}?v=${mediaId}`, {
+      headers: { 'if-none-match': `"${mediaId}"` },
+    });
+    assert.equal(notModified.status, 304);
+    assert.equal(dbCalls, 1);
+    assert.equal(storageCalls, 1);
+
+    const unversioned = await fetch(`${base}/api/v1/media/public/${mediaId}`);
+    assert.equal(unversioned.status, 200);
+    assert.equal(unversioned.headers.get('cache-control'), 'public, max-age=3600');
+
+    exists = false;
+    evictPublicMediaCache(mediaId);
+    const afterEvict = await fetch(`${base}/api/v1/media/public/${mediaId}?v=${mediaId}`);
+    assert.equal(afterEvict.status, 404);
+  } finally {
+    clearPublicMediaCache();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('PATCH /admin/membership-plans/:planId broadcasts membership_plans_updated to active members', async () => {
+  const adminId = randomUUID();
+  const planId = randomUUID();
+  const member1 = randomUUID();
+  const member2 = randomUUID();
+  const broadcasts = [];
+
+  let planRow = {
+    id: planId,
+    name: 'Kim Cương VIP',
+    description: 'Gói cao cấp',
+    price: 8490000,
+    duration_days: 365,
+    status: 'ACTIVE',
+    sales_start_at: null,
+    sales_end_at: null,
+    card_tier: 'DIAMOND',
+    front_media_id: null,
+    back_media_id: null,
+    card_highlights: [],
+  };
+
+  const runQuery = async (sql, params = []) => {
+    const text = String(sql).replace(/\s+/g, ' ').trim();
+    if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return { rows: [], rowCount: 0 };
+    if (text.includes('FROM users u') && text.includes('WHERE u.id = $1')) {
+      return {
+        rows: [{
+          id: adminId,
+          email: 'admin@metagym.vn',
+          full_name: 'Meta Admin',
+          phone: null,
+          role: 'ADMIN',
+          status: 'ACTIVE',
+          avatar_media_id: null,
+          session_version: 0,
+        }],
+      };
+    }
+    if (text.includes("SELECT id FROM users WHERE id = $1 AND role = 'ADMIN'")) {
+      return { rows: [{ id: adminId }] };
+    }
+    if (text.includes("SELECT id FROM users WHERE role = 'MEMBER' AND status = 'ACTIVE'")) {
+      return { rows: [{ id: member1 }, { id: member2 }] };
+    }
+    if (text.includes('FROM membership_plans') && text.includes('WHERE id = $1')) {
+      return { rows: [{ ...planRow }] };
+    }
+    if (text.startsWith('UPDATE membership_plans SET')) {
+      planRow = { ...planRow, status: params[0] };
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [] };
+  };
+
+  const app = createApp({
+    database: { query: runQuery, connect: async () => ({ query: runQuery, release() {} }) },
+    jwtSecret: SECRET,
+    realtime: {
+      async publishMany(ids, event, payload) {
+        broadcasts.push({ ids, event, payload });
+      },
+    },
+  });
+
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const res = await fetch(`${base}/api/v1/admin/membership-plans/${planId}`, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bearer ${adminToken(adminId)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ status: 'INACTIVE' }),
+    });
+    assert.equal(res.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(broadcasts.length, 1);
+    assert.deepEqual(broadcasts[0], {
+      ids: [member1, member2],
+      event: 'membership_plans_updated',
+      payload: { planId, status: 'INACTIVE', action: 'UPDATED' },
+    });
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

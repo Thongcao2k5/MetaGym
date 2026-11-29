@@ -11,6 +11,7 @@ import {
   processPackageImages,
 } from './image-processor.js';
 import { resetSupabaseSyncCache } from './supabase-sync.js';
+import { getCachedPublicMedia, setCachedPublicMedia } from './public-media-cache.js';
 import { hasBackofficePermission } from '../users/staff-positions.js';
 import { createAuthentication } from '../users/users.routes.js';
 import {
@@ -394,6 +395,22 @@ export function createMediaRouter({ database, jwtSecret, imageStorage }) {
       || request.query.size === '120'
       || request.query.thumb === '1'
       || request.query.thumb === 'true';
+    const etag = isThumb ? `"${mediaId}-120"` : `"${mediaId}"`;
+    const cacheControl = request.query.v === mediaId
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=3600';
+
+    const cached = getCachedPublicMedia(mediaId, isThumb);
+    if (cached) {
+      response.set('ETag', cached.etag);
+      response.set('Cache-Control', cacheControl);
+      if (request.headers['if-none-match'] === cached.etag) {
+        return response.status(304).end();
+      }
+      response.type(cached.mimeType);
+      return response.send(cached.bytes);
+    }
+
     try {
       const found = await database.query(
         `SELECT storage_key, mime_type
@@ -407,8 +424,8 @@ export function createMediaRouter({ database, jwtSecret, imageStorage }) {
       if (!found.rows.length) {
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy ảnh');
       }
-      const etag = isThumb ? `"${mediaId}-120"` : `"${mediaId}"`;
       response.set('ETag', etag);
+      response.set('Cache-Control', cacheControl);
       if (request.headers['if-none-match'] === etag) {
         return response.status(304).end();
       }
@@ -446,7 +463,7 @@ export function createMediaRouter({ database, jwtSecret, imageStorage }) {
       }
 
       if (!Buffer.isBuffer(bytes)) throw new Error('INVALID_STORAGE_RESPONSE');
-      response.set('Cache-Control', 'public, max-age=3600');
+      setCachedPublicMedia(mediaId, isThumb, { bytes, mimeType, etag });
       response.type(mimeType);
       return response.send(bytes);
     } catch { return fail(response, 502, 'STORAGE_ERROR', 'Không tải được ảnh'); }
