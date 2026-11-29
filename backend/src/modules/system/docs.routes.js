@@ -49,6 +49,10 @@ export function createDocsRouter() {
       customSiteTitle: 'Meta Gym API — Swagger UI',
       swaggerOptions: {
         persistAuthorization: true,
+        docExpansion: 'none',
+        filter: true,
+        displayRequestDuration: true,
+        defaultModelsExpandDepth: 1,
       },
     }),
   );
