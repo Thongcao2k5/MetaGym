@@ -187,7 +187,7 @@ class SessionController extends ChangeNotifier {
 
   Future<void> expire() {
     if (_expiryOperation != null) return _expiryOperation!;
-    if (_status == SessionStatus.unauthenticated && _accessToken == null) {
+    if (_status != SessionStatus.authenticated) {
       return Future.value();
     }
 

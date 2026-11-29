@@ -276,6 +276,7 @@ class ApiClient {
     required ApiDecoder<T> decode,
     Map<String, dynamic>? queryParameters,
     Map<String, dynamic>? headers,
+    bool handleSessionExpiry = true,
   }) {
     return _request(
       'GET',
@@ -283,6 +284,7 @@ class ApiClient {
       decode: decode,
       queryParameters: queryParameters,
       headers: headers,
+      handleSessionExpiry: handleSessionExpiry,
     );
   }
 
@@ -378,10 +380,18 @@ class ApiClient {
 
   Future<ApiException> _mapAndReportDioError(
     String method,
-    DioException error,
-  ) async {
+    DioException error, {
+    bool handleSessionExpiry = true,
+  }) async {
     final apiException = ApiException.fromDio(error);
-    if (apiException.kind == ApiExceptionKind.sessionExpired) {
+    final sentAuthorization = error.requestOptions.headers.entries.any(
+      (entry) =>
+          entry.key.toLowerCase() == 'authorization' &&
+          (entry.value?.toString().trim().isNotEmpty ?? false),
+    );
+    if (handleSessionExpiry &&
+        sentAuthorization &&
+        apiException.kind == ApiExceptionKind.sessionExpired) {
       try {
         await _onSessionExpired?.call();
       } catch (_) {
@@ -403,6 +413,7 @@ class ApiClient {
     Map<String, dynamic>? queryParameters,
     Map<String, dynamic>? headers,
     Duration? receiveTimeout,
+    bool handleSessionExpiry = true,
   }) async {
     _logger?.call('API $method started');
     try {
@@ -426,7 +437,11 @@ class ApiClient {
       );
       return result;
     } on DioException catch (error) {
-      throw await _mapAndReportDioError(method, error);
+      throw await _mapAndReportDioError(
+        method,
+        error,
+        handleSessionExpiry: handleSessionExpiry,
+      );
     } on ApiException catch (error) {
       _logger?.call('API $method failed (${error.kind.name})');
       rethrow;

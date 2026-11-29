@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/storage/api_cache_store.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/member/presentation/member_explore_articles.dart';
@@ -61,6 +62,48 @@ void main() {
       final detail = await api.getArticleDetail(results[0].items.first.id);
       expect(detail.content, contains('Chi tiết từ API'));
       expect(detail.viewCount, 43);
+    },
+  );
+
+  test(
+    'NewsApi 401 responses never trigger onSessionExpired even when a bearer token exists',
+    () async {
+      var sessionExpiredCalls = 0;
+      final adapter = _UnauthorizedNewsHttpAdapter();
+      final client = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(
+          environment: 'production',
+          baseUrlOverride: 'https://metagym-api.onrender.com/api/v1',
+        ),
+        adapter: adapter,
+        accessTokenProvider: () => 'valid-jwt-token',
+        onSessionExpired: () async {
+          sessionExpiredCalls += 1;
+        },
+      );
+      final api = NewsApi(client);
+
+      await expectLater(
+        api.getCategories(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.kind,
+            'kind',
+            ApiExceptionKind.sessionExpired,
+          ),
+        ),
+      );
+      await expectLater(
+        api.getArticles(page: 1, pageSize: 12),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.kind,
+            'kind',
+            ApiExceptionKind.sessionExpired,
+          ),
+        ),
+      );
+      expect(sessionExpiredCalls, 0);
     },
   );
 
@@ -286,6 +329,32 @@ class _FakeNewsHttpAdapter implements HttpClientAdapter {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
   );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _UnauthorizedNewsHttpAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    return ResponseBody.fromString(
+      jsonEncode({
+        'error': {
+          'code': 'UNAUTHORIZED',
+          'message': 'Chưa xác thực',
+          'details': <String, dynamic>{},
+        },
+      }),
+      401,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}

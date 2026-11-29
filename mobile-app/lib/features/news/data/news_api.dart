@@ -68,6 +68,7 @@ class NewsApi implements NewsService {
         .get<List<NewsCategory>>(
           '/news/categories',
           decode: (value) => (value as List).map(NewsCategory.fromJson).toList(),
+          handleSessionExpiry: false,
         )
         .then((result) {
           final list = List<NewsCategory>.unmodifiable(result.data);
@@ -141,6 +142,7 @@ class NewsApi implements NewsService {
                 (item) => NewsArticle.fromJson(item, resolveUrl: _resolveUrl),
               )
               .toList(),
+          handleSessionExpiry: false,
         )
         .then((result) {
           final items = List<NewsArticle>.unmodifiable(result.data);
@@ -174,6 +176,7 @@ class NewsApi implements NewsService {
     final result = await _client.get<NewsArticle>(
       '/news/${Uri.encodeComponent(key)}',
       decode: (value) => NewsArticle.fromJson(value, resolveUrl: _resolveUrl),
+      handleSessionExpiry: false,
     );
     final article = result.data;
     _detailCache[article.id] = article;

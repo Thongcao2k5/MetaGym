@@ -200,6 +200,71 @@ void main() {
       expect(logs.join('\n'), isNot(contains('secure-token')));
     });
 
+    test(
+      'does not report session expiry on 401 without auth header or when handleSessionExpiry is false',
+      () async {
+        var expiryNotifications = 0;
+        var currentToken = '';
+        client = ApiClient.withAdapter(
+          config: ApiConfig.fromValues(environment: 'local'),
+          adapter: adapter,
+          logger: logs.add,
+          accessTokenProvider: () =>
+              currentToken.isEmpty ? null : currentToken,
+          onSessionExpired: () async => expiryNotifications += 1,
+        );
+        adapter.respond(
+          statusCode: 401,
+          body: {
+            'error': {
+              'code': 'UNAUTHORIZED',
+              'message': 'Chưa đăng nhập',
+              'details': <String, dynamic>{},
+            },
+          },
+        );
+
+        await expectLater(
+          client.get<Object?>('/news', decode: (data) => data),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.kind,
+              'kind',
+              ApiExceptionKind.sessionExpired,
+            ),
+          ),
+        );
+        expect(expiryNotifications, 0);
+
+        currentToken = 'secure-token';
+        adapter.respond(
+          statusCode: 401,
+          body: {
+            'error': {
+              'code': 'UNAUTHORIZED',
+              'message': 'Chưa đăng nhập',
+              'details': <String, dynamic>{},
+            },
+          },
+        );
+        await expectLater(
+          client.get<Object?>(
+            '/news',
+            decode: (data) => data,
+            handleSessionExpiry: false,
+          ),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.kind,
+              'kind',
+              ApiExceptionKind.sessionExpired,
+            ),
+          ),
+        );
+        expect(expiryNotifications, 0);
+      },
+    );
+
     test('supports PATCH and DELETE with the same response contract', () async {
       adapter.respond(
         statusCode: 200,
