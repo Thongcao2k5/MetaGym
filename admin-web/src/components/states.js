@@ -82,13 +82,54 @@ export function renderDashboardSkeleton({ withFilterBar = true } = {}) {
       ${Array.from({ length: 3 }).map(kpiSkeleton).join('')}
     </div>
 
-    <section class="meta-card">
-      <div class="skel" style="height:20px;width:260px;margin-bottom:8px"></div>
-      <div class="skel" style="height:14px;width:360px;max-width:100%;margin-bottom:18px"></div>
-      <div class="skel-chart">
-        ${barHeights.map((h) => `<span class="skel skel-chart-bar" style="height:${h}%"></span>`).join('')}
-      </div>
-    </section>
+    <div class="dash-grid-t2">
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:260px;margin-bottom:8px"></div>
+        <div class="skel" style="height:14px;width:360px;max-width:100%;margin-bottom:18px"></div>
+        <div class="skel-chart">
+          ${barHeights.map((h) => `<span class="skel skel-chart-bar" style="height:${h}%"></span>`).join('')}
+        </div>
+      </section>
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:190px;margin-bottom:14px"></div>
+        <div class="skel" style="height:164px;width:164px;border-radius:999px;margin:8px auto 16px"></div>
+        <div class="stack-8">
+          <div class="skel" style="height:16px;width:100%"></div>
+          <div class="skel" style="height:16px;width:88%"></div>
+          <div class="skel" style="height:16px;width:76%"></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="dash-grid-t3">
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:220px;margin-bottom:16px"></div>
+        <div class="skel-chart" style="height:210px">
+          ${barHeights.slice(0, 8).map((h) => `<span class="skel skel-chart-bar" style="height:${h}%"></span>`).join('')}
+        </div>
+      </section>
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:220px;margin-bottom:16px"></div>
+        <div class="stack-10">
+          ${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:44px;width:100%"></div>').join('')}
+        </div>
+      </section>
+    </div>
+
+    <div class="dash-grid-t4">
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:200px;margin-bottom:16px"></div>
+        <div class="stack-10">
+          ${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:42px;width:100%"></div>').join('')}
+        </div>
+      </section>
+      <section class="meta-card">
+        <div class="skel" style="height:20px;width:210px;margin-bottom:16px"></div>
+        <div class="stack-10">
+          ${Array.from({ length: 4 }).map(() => '<div class="skel" style="height:42px;width:100%"></div>').join('')}
+        </div>
+      </section>
+    </div>
   </div>`;
   return body;
 }

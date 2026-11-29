@@ -208,9 +208,12 @@ export function methodLabel(method) {
   return ({
     FRONT_DESK: 'Tại quầy (Gym)',
     MOCK_QR: 'App (Mô phỏng QR)',
+    APP_PT: 'App (Gói PT)',
     VNPAY: 'VNPay Sandbox',
     MOMO: 'MoMo Sandbox',
     ZALOPAY: 'ZaloPay Sandbox',
+    SIMULATED_REFUND: 'Hoàn mô phỏng',
+    VOID_REVERSAL: 'Đảo giao dịch',
   })[method] || method || '—';
 }
 
