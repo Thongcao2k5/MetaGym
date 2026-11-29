@@ -88,6 +88,48 @@ function renderEquipmentIconCellHtml(row) {
   </div>`;
 }
 
+/**
+ * Renders the uniform 44x44px action button group for Equipment and Exercises rows.
+ */
+function renderCatalogRowActions({
+  id,
+  status,
+  entityLabel,
+  previewClass,
+  previewLabel,
+  editClass,
+  editLabel,
+  toggleClass,
+}) {
+  const isActive = status === 'ACTIVE';
+  const toggleLabel = isActive ? `Ẩn ${entityLabel}` : `Hiển thị ${entityLabel}`;
+  return `<div class="cell-actions catalog-cell-actions">
+    ${renderActionButton({
+    iconName: 'eye',
+    label: previewLabel,
+    className: previewClass,
+    variant: 'ghost',
+    attrs: `data-id="${esc(id)}"`,
+  })}
+    ${renderActionButton({
+    iconName: 'edit',
+    label: editLabel,
+    className: editClass,
+    variant: 'ghost',
+    permission: 'equipment:manage',
+    attrs: `data-id="${esc(id)}"`,
+  })}
+    ${renderActionButton({
+    iconName: isActive ? 'pause' : 'play',
+    label: toggleLabel,
+    className: `${toggleClass} ${isActive ? 'is-pause' : 'is-activate'}`,
+    variant: 'ghost',
+    permission: 'equipment:manage',
+    attrs: `data-id="${esc(id)}"`,
+  })}
+  </div>`;
+}
+
 async function uploadPublicEquipmentIcon(file) {
   if (!file) throw new Error('Vui lòng chọn tệp icon để tải lên.');
   const mimeType = String(file.type || '').toLowerCase();
@@ -520,22 +562,16 @@ export async function renderEquipmentPage({ root, params, shell }) {
           {
             label: 'Thao tác',
             align: 'right',
-            render: (row) => `<div class="cell-actions">
-              ${renderActionButton({
-              iconName: 'eye',
-              label: 'Xem trước công khai',
-              className: 'preview-eq',
-              permission: 'catalog:read',
-              attrs: `data-id="${esc(row.id)}"`,
-            })}
-              ${renderActionButton({
-              iconName: 'edit',
-              label: 'Sửa thiết bị',
-              className: 'edit-eq',
-              permission: 'catalog:update',
-              attrs: `data-id="${esc(row.id)}"`,
-            })}
-            </div>`,
+            render: (row) => renderCatalogRowActions({
+              id: row.id,
+              status: row.status,
+              entityLabel: 'thiết bị',
+              previewClass: 'preview-eq',
+              previewLabel: 'Xem trước công khai',
+              editClass: 'edit-eq',
+              editLabel: 'Sửa thiết bị',
+              toggleClass: 'toggle-eq-status',
+            }),
           },
         ],
         rows,
@@ -584,22 +620,16 @@ export async function renderEquipmentPage({ root, params, shell }) {
           {
             label: 'Thao tác',
             align: 'right',
-            render: (row) => `<div class="cell-actions">
-              ${renderActionButton({
-              iconName: 'eye',
-              label: 'Xem trước bài tập & Video',
-              className: 'preview-ex',
-              permission: 'catalog:read',
-              attrs: `data-id="${esc(row.id)}"`,
-            })}
-              ${renderActionButton({
-              iconName: 'edit',
-              label: 'Sửa bài tập',
-              className: 'edit-ex',
-              permission: 'catalog:update',
-              attrs: `data-id="${esc(row.id)}"`,
-            })}
-            </div>`,
+            render: (row) => renderCatalogRowActions({
+              id: row.id,
+              status: row.status,
+              entityLabel: 'bài tập',
+              previewClass: 'preview-ex',
+              previewLabel: 'Xem trước bài tập & Video',
+              editClass: 'edit-ex',
+              editLabel: 'Sửa bài tập',
+              toggleClass: 'toggle-ex-status',
+            }),
           },
         ],
         rows,
@@ -1577,6 +1607,33 @@ export async function renderEquipmentPage({ root, params, shell }) {
         if (item) openExerciseModal(item);
       };
     });
+
+    const bindCatalogStatusToggle = (selector, resourcePath, entityLabel) => {
+      root.querySelectorAll(selector).forEach((btn) => {
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          const item = rows.find((r) => r.id === btn.dataset.id);
+          if (!item) return;
+          const nextStatus = item.status === 'ACTIVE' ? 'HIDDEN' : 'ACTIVE';
+          btn.disabled = true;
+          try {
+            await api(`/admin/${resourcePath}/${encodeURIComponent(item.id)}`, 'PATCH', { status: nextStatus });
+            toast(
+              nextStatus === 'ACTIVE'
+                ? `Đã hiển thị ${entityLabel} ${item.name}.`
+                : `Đã ẩn ${entityLabel} ${item.name}.`,
+              'success',
+            );
+            await reloadWith({ page });
+          } catch (error) {
+            btn.disabled = false;
+            toast(error.message, 'danger');
+          }
+        };
+      });
+    };
+    bindCatalogStatusToggle('.toggle-eq-status', 'equipment', 'thiết bị');
+    bindCatalogStatusToggle('.toggle-ex-status', 'exercises', 'bài tập');
     root.querySelectorAll('.preview-ex').forEach((btn) => {
       btn.onclick = () => {
         const item = rows.find((r) => r.id === btn.dataset.id);

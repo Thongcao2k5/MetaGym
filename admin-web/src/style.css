@@ -7206,25 +7206,39 @@ body.meta-scroll-locked {
   transform: rotate(0deg);
 }
 
-.voucher-cell-actions {
+.voucher-cell-actions,
+.catalog-cell-actions {
   flex-wrap: nowrap;
 }
 
-.toggle-voucher-btn.is-pause {
+.voucher-cell-actions .btn-ghost:hover:not(:disabled),
+.catalog-cell-actions .btn-ghost:hover:not(:disabled) {
+  background-color: var(--meta-surface-hover);
+}
+
+.toggle-voucher-btn.is-pause,
+.toggle-eq-status.is-pause,
+.toggle-ex-status.is-pause {
   color: var(--meta-warning);
 }
 
-.toggle-voucher-btn.is-pause:hover {
+.toggle-voucher-btn.is-pause:hover:not(:disabled),
+.toggle-eq-status.is-pause:hover:not(:disabled),
+.toggle-ex-status.is-pause:hover:not(:disabled) {
   border-color: rgba(243, 156, 18, 0.45);
   background-color: rgba(243, 156, 18, 0.12);
   color: var(--meta-warning);
 }
 
-.toggle-voucher-btn.is-activate {
+.toggle-voucher-btn.is-activate,
+.toggle-eq-status.is-activate,
+.toggle-ex-status.is-activate {
   color: var(--meta-success);
 }
 
-.toggle-voucher-btn.is-activate:hover {
+.toggle-voucher-btn.is-activate:hover:not(:disabled),
+.toggle-eq-status.is-activate:hover:not(:disabled),
+.toggle-ex-status.is-activate:hover:not(:disabled) {
   border-color: rgba(46, 204, 113, 0.45);
   background-color: rgba(46, 204, 113, 0.12);
   color: var(--meta-success);

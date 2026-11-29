@@ -159,3 +159,77 @@ test('Equipment tab renders Icon column, supports preset icon selection, SYSTEM_
   assert.ok(postReq);
   assert.equal(postReq.body.iconMediaId, iconId);
 });
+
+test('Equipment and Exercises Thao tác clusters use uniform btn-icon, equipment:manage permissions, and quick status toggle', async () => {
+  const env = createDomEnvironment({ hash: '#/admin/equipment', token: 'tok-eq-actions' });
+  setToken('tok-eq-actions');
+  // Scoped MANAGER staff role only has 'equipment:manage' (not legacy 'catalog:*')
+  setCurrentUser({ id: 'mgr-1', role: 'STAFF', staffPosition: 'MANAGER', fullName: 'Manager' });
+
+  const equipmentRows = [
+    { id: 'eq-a', name: 'Ghế đẩy ngực', category: 'Strength', targetMuscles: ['Ngực'], usageSteps: ['Điều chỉnh ghế'], status: 'ACTIVE' },
+    { id: 'eq-b', name: 'Xe đạp AirBike', category: 'Cardio', targetMuscles: ['Chân'], usageSteps: ['Đạp đều'], status: 'HIDDEN' },
+  ];
+  const exerciseRows = [
+    { id: 'ex-a', name: 'Đẩy ngực ngang', equipmentId: 'eq-a', equipmentName: 'Ghế đẩy ngực', difficulty: 'INTERMEDIATE', targetMuscles: ['Ngực'], instructions: 'Hạ tạ chậm', status: 'ACTIVE' },
+  ];
+  const patches = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    const parsed = new URL(url, 'http://localhost');
+    const method = options.method || 'GET';
+    const body = options.body ? JSON.parse(options.body) : undefined;
+
+    if (parsed.pathname === '/api/v1/admin/equipment' && method === 'GET') {
+      return jsonResponse({ data: equipmentRows, pagination: { page: 1, pageSize: 10, totalItems: equipmentRows.length, totalPages: 1 } });
+    }
+    if (parsed.pathname === '/api/v1/admin/equipment/eq-a' && method === 'PATCH') {
+      patches.push({ path: parsed.pathname, body });
+      equipmentRows[0] = { ...equipmentRows[0], ...body };
+      return jsonResponse({ data: equipmentRows[0] });
+    }
+    if (parsed.pathname === '/api/v1/admin/exercises' && method === 'GET') {
+      return jsonResponse({ data: exerciseRows, pagination: { page: 1, pageSize: 10, totalItems: exerciseRows.length, totalPages: 1 } });
+    }
+    if (parsed.pathname === '/api/v1/admin/exercises/ex-a' && method === 'PATCH') {
+      patches.push({ path: parsed.pathname, body });
+      exerciseRows[0] = { ...exerciseRows[0], ...body };
+      return jsonResponse({ data: exerciseRows[0] });
+    }
+    throw new Error(`Unexpected ${method} ${parsed.pathname}`);
+  };
+
+  await renderEquipmentPage({ root: env.root, params: new URLSearchParams(), shell: makeShell(env.root) });
+
+  const eqCluster = env.root.querySelector('.cell-actions.catalog-cell-actions');
+  assert.ok(eqCluster, 'Equipment row uses .cell-actions.catalog-cell-actions');
+  const eqButtons = eqCluster.querySelectorAll('button.btn-icon');
+  assert.equal(eqButtons.length, 3, 'Equipment row renders 3 uniform btn-icon buttons (preview, edit, toggle)');
+  eqButtons.forEach((btn) => {
+    assert.equal(btn.disabled, false, 'MANAGER with equipment:manage must not get disabled buttons');
+    assert.equal(btn.getAttribute('data-perm-disabled'), null);
+  });
+
+  const hideEqBtn = env.root.querySelector('.toggle-eq-status[data-id="eq-a"]');
+  const showEqBtn = env.root.querySelector('.toggle-eq-status[data-id="eq-b"]');
+  assert.equal(hideEqBtn.classList.contains('is-pause'), true);
+  assert.equal(showEqBtn.classList.contains('is-activate'), true);
+
+  hideEqBtn.click();
+  await flush();
+  assert.deepEqual(patches[0], { path: '/api/v1/admin/equipment/eq-a', body: { status: 'HIDDEN' } });
+
+  // Switch to Exercises tab
+  await renderEquipmentPage({ root: env.root, params: new URLSearchParams('tab=exercises'), shell: makeShell(env.root) });
+  const exCluster = env.root.querySelector('.cell-actions.catalog-cell-actions');
+  assert.ok(exCluster, 'Exercises row uses .cell-actions.catalog-cell-actions');
+  const exButtons = exCluster.querySelectorAll('button.btn-icon');
+  assert.equal(exButtons.length, 3, 'Exercises row renders 3 uniform btn-icon buttons');
+  exButtons.forEach((btn) => {
+    assert.equal(btn.disabled, false, 'MANAGER with equipment:manage must not get disabled buttons on Exercises tab');
+  });
+
+  env.root.querySelector('.toggle-ex-status[data-id="ex-a"]').click();
+  await flush();
+  assert.deepEqual(patches[1], { path: '/api/v1/admin/exercises/ex-a', body: { status: 'HIDDEN' } });
+});
