@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 75 THEN
-    RAISE EXCEPTION 'Expected 75 public tables, found %', table_count;
+  IF table_count <> 76 THEN
+    RAISE EXCEPTION 'Expected 76 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -41,7 +41,7 @@ DECLARE
     'api_keys', 'api_logs', 'image_views', 'system_settings',
     'staff_profiles', 'vouchers', 'voucher_redemptions',
     'user_device_tokens', 'user_notification_preferences',
-    'admin_notification_broadcasts'
+    'admin_notification_broadcasts', 'notification_delivery_logs'
   ];
   missing_tables text[];
 BEGIN
@@ -193,7 +193,10 @@ DECLARE
     'ix_nutrition_foods_name_lower',
     'ix_member_self_training_days_member_date_time',
     'ix_exercises_video_media_id',
-    'ix_equipment_icon_media_id'
+    'ix_equipment_icon_media_id',
+    'uq_coach_notifications_dedupe_key',
+    'ix_notification_delivery_logs_retry',
+    'ix_notification_delivery_logs_notification'
   ];
   missing_indexes text[];
 BEGIN
@@ -226,6 +229,13 @@ BEGIN
      WHERE table_schema = 'public' AND table_name = 'equipment' AND column_name = 'icon_media_id'
   ) THEN
     RAISE EXCEPTION 'Missing 0044 columns equipment.icon_key / equipment.icon_media_id';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'coach_notifications' AND column_name = 'dedupe_key'
+  ) THEN
+    RAISE EXCEPTION 'Missing 0045 column coach_notifications.dedupe_key';
   END IF;
 END
 $$;
