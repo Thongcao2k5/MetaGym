@@ -7278,13 +7278,15 @@ body.meta-scroll-locked {
 
 .toggle-voucher-btn.is-pause,
 .toggle-eq-status.is-pause,
-.toggle-ex-status.is-pause {
+.toggle-ex-status.is-pause,
+.toggle-news-status-btn.is-pause {
   color: var(--meta-warning);
 }
 
 .toggle-voucher-btn.is-pause:hover:not(:disabled),
 .toggle-eq-status.is-pause:hover:not(:disabled),
-.toggle-ex-status.is-pause:hover:not(:disabled) {
+.toggle-ex-status.is-pause:hover:not(:disabled),
+.toggle-news-status-btn.is-pause:hover:not(:disabled) {
   border-color: rgba(243, 156, 18, 0.45);
   background-color: rgba(243, 156, 18, 0.12);
   color: var(--meta-warning);
@@ -7292,14 +7294,26 @@ body.meta-scroll-locked {
 
 .toggle-voucher-btn.is-activate,
 .toggle-eq-status.is-activate,
-.toggle-ex-status.is-activate {
+.toggle-ex-status.is-activate,
+.toggle-news-status-btn.is-activate {
   color: var(--meta-success);
 }
 
 .toggle-voucher-btn.is-activate:hover:not(:disabled),
 .toggle-eq-status.is-activate:hover:not(:disabled),
-.toggle-ex-status.is-activate:hover:not(:disabled) {
+.toggle-ex-status.is-activate:hover:not(:disabled),
+.toggle-news-status-btn.is-activate:hover:not(:disabled) {
   border-color: rgba(46, 204, 113, 0.45);
   background-color: rgba(46, 204, 113, 0.12);
   color: var(--meta-success);
+}
+
+.toggle-featured-news-btn.is-featured-active {
+  color: var(--meta-warning);
+  border-color: rgba(243, 156, 18, 0.45);
+  background-color: rgba(243, 156, 18, 0.12);
+}
+
+.toggle-featured-news-btn.is-featured-active svg {
+  fill: currentColor;
 }

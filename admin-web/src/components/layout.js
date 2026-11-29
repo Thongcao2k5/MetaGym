@@ -48,6 +48,7 @@ export const NAV_GROUPS = [
       { id: 'equipment', href: '#/admin/equipment', label: 'Thiết bị', icon: 'dumbbell', permission: 'equipment:manage', desc: 'Quản lý danh mục thiết bị phòng tập, hình ảnh và trạng thái.' },
       { id: 'exercises', href: '#/admin/equipment?tab=exercises', label: 'Bài tập', icon: 'layers', permission: 'equipment:manage', desc: 'Quản lý thư viện bài tập, nhóm cơ mục tiêu và thiết bị liên kết.' },
       { id: 'nutrition-foods', href: '#/admin/foods', label: 'Thực phẩm & kcal', icon: 'food', permission: 'foods:manage', desc: 'Quản lý dữ liệu thực phẩm dinh dưỡng kcal/100g cho thực đơn Coach.' },
+      { id: 'news', href: '#/admin/news', label: 'Tin tức & Bài viết', icon: 'newspaper', permission: 'news:read', desc: 'Quản lý danh mục, bài viết, tác giả Coach, tin nổi bật và lượt xem.' },
     ],
   },
   {
@@ -142,6 +143,10 @@ export const PAGE_META = {
   'nutrition-foods': {
     title: 'Danh mục Thực phẩm & kcal',
     subtitle: 'Quản lý chỉ số kcal/100g phục vụ thực đơn 7 ngày của Coach.',
+  },
+  news: {
+    title: 'Tin tức & Bài viết',
+    subtitle: 'Quản lý danh mục bài viết, tác giả Coach hoặc nhân sự, ngày đăng, tin nổi bật, lượt xem và ảnh đại diện.',
   },
   gym: {
     title: 'Hồ sơ Phòng gym & QR điểm danh',

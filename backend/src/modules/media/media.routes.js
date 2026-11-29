@@ -16,6 +16,7 @@ import { createAuthentication } from '../users/users.routes.js';
 import {
   buildExerciseVideoStorageKey,
   buildMediaStorageKey,
+  buildNewsStorageKeys,
   buildPackageStorageKeys,
   buildSystemIconStorageKeys,
   buildVoucherStorageKeys,
@@ -25,8 +26,8 @@ import {
 const uuid = z.uuid();
 const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
-const PUBLIC_PURPOSES = ['AVATAR', 'GYM', 'EQUIPMENT', 'PACKAGE', 'SYSTEM_ICON', 'VOUCHER'];
-const WEBP_THUMB_PURPOSES = new Set(['PACKAGE', 'SYSTEM_ICON', 'VOUCHER']);
+const PUBLIC_PURPOSES = ['AVATAR', 'GYM', 'EQUIPMENT', 'PACKAGE', 'SYSTEM_ICON', 'VOUCHER', 'NEWS'];
+const WEBP_THUMB_PURPOSES = new Set(['PACKAGE', 'SYSTEM_ICON', 'VOUCHER', 'NEWS']);
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 
 /**
@@ -111,25 +112,28 @@ export function createMediaRouter({ database, jwtSecret, imageStorage }) {
     raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: MAX_BYTES }),
     async (request, response) => {
       const role = request.authUser.role;
-      if (!['MEMBER', 'COACH', 'ADMIN'].includes(role)) {
+      const purpose = request.get('x-image-purpose');
+      const canStaffUploadNews = role === 'STAFF'
+        && purpose === 'NEWS'
+        && hasBackofficePermission(request.authUser, 'news:manage');
+      if (!['MEMBER', 'COACH', 'ADMIN'].includes(role) && !canStaffUploadNews) {
         return fail(response, 403, 'FORBIDDEN', 'Không có quyền tải ảnh');
       }
       if (!imageStorage || typeof imageStorage.put !== 'function' ||
         typeof imageStorage.get !== 'function') {
         return fail(response, 503, 'SERVICE_UNAVAILABLE', 'Lưu ảnh chưa được cấu hình');
       }
-      const purpose = request.get('x-image-purpose');
       const mimeType = request.get('content-type')?.split(';')[0]?.toLowerCase();
       const fileName = request.get('x-file-name') ?? 'image';
       const bytes = request.body;
       let accessScope = 'PRIVATE';
-      if (role === 'ADMIN') {
+      if (role === 'ADMIN' || canStaffUploadNews) {
         if (!PUBLIC_PURPOSES.includes(purpose)) {
           return fail(
             response,
             403,
             'FORBIDDEN',
-            'Admin chỉ được tải ảnh công khai cho phòng gym, thiết bị, gói tập hoặc icon hệ thống',
+            'Admin chỉ được tải ảnh công khai cho phòng gym, thiết bị, gói tập, tin tức hoặc icon hệ thống',
           );
         }
         accessScope = 'PUBLIC';
@@ -183,7 +187,9 @@ export function createMediaRouter({ database, jwtSecret, imageStorage }) {
           ? buildSystemIconStorageKeys(id)
           : purpose === 'VOUCHER'
             ? buildVoucherStorageKeys(id)
-            : null;
+            : purpose === 'NEWS'
+              ? buildNewsStorageKeys(id)
+              : null;
       const key = nestedKeys
         ? nestedKeys.storageKey
         : buildMediaStorageKey(purpose, id, mimeType === 'image/png' ? 'png' : 'jpg');

@@ -36,7 +36,7 @@ export const STAFF_POSITION_DEFINITIONS = Object.freeze([
       'gym:read', 'gym:manage', 'members:read', 'members:manage', 'coaches:read', 'coaches:manage',
       'relationships:read', 'relationships:manage', 'transfers:read', 'transfers:manage',
       'plans:read', 'plans:manage', 'coach-packages:read', 'coach-packages:manage',
-      'staff:read', 'staff:manage', 'equipment:manage', 'foods:manage',
+      'staff:read', 'staff:manage', 'equipment:manage', 'foods:manage', 'news:read', 'news:manage',
       'media:read', 'media:manage', 'system:read', 'audit:read',
     ],
     sidebarHighlights: [
@@ -99,7 +99,8 @@ export const STAFF_POSITION_DEFINITIONS = Object.freeze([
     maxCount: null,
     description: 'Bảo trì máy tập, cập nhật danh mục thiết bị và hướng dẫn an toàn, quản lý thư viện bài tập, dữ liệu thực phẩm kcal và kho ảnh WebP.',
     permissions: [
-      'gym:read', 'equipment:manage', 'foods:manage', 'media:read', 'media:manage', 'system:read',
+      'gym:read', 'equipment:manage', 'foods:manage', 'news:read', 'news:manage',
+      'media:read', 'media:manage', 'system:read',
     ],
     sidebarHighlights: [
       'Thiết bị phòng tập & Hướng dẫn sử dụng thiết bị',

@@ -13,6 +13,7 @@ export const MEDIA_PURPOSE_FOLDERS = Object.freeze({
   PACKAGE: 'packages',
   SYSTEM_ICON: 'system/icons',
   VOUCHER: 'marketing/vouchers',
+  NEWS: 'marketing/news',
   BANNER: 'marketing/banners',
   SLIDE: 'marketing/slides',
   PROGRESS_PHOTO: 'tracking/progress',
@@ -133,6 +134,28 @@ export function resolveVoucherThumbKeys(storageKey) {
 }
 
 /**
+ * Builds domain-scoped storage keys for news article cover full (WebP) and thumbnail (240px) images.
+ */
+export function buildNewsStorageKeys(id) {
+  return {
+    storageKey: `marketing/news/${id}.webp`,
+    thumbKey: `marketing/news/thumbs/${id}.webp`,
+  };
+}
+
+/**
+ * Resolves thumbnail key candidates from a news cover `storage_key`.
+ */
+export function resolveNewsThumbKeys(storageKey) {
+  if (!storageKey) return [];
+  const clean = String(storageKey);
+  if (!clean.startsWith('marketing/news/')) return [];
+  const fileName = clean.slice('marketing/news/'.length).replace(/^thumbs\//, '');
+  const base = fileName.replace(/\.[a-z0-9]+$/i, '');
+  return [`marketing/news/thumbs/${base}.webp`];
+}
+
+/**
  * Resolves any known secondary thumbnail key candidates for an image `storage_key`.
  */
 export function resolveThumbKeys(storageKey) {
@@ -146,6 +169,9 @@ export function resolveThumbKeys(storageKey) {
   }
   if (clean.startsWith('marketing/vouchers/')) {
     return resolveVoucherThumbKeys(clean);
+  }
+  if (clean.startsWith('marketing/news/')) {
+    return resolveNewsThumbKeys(clean);
   }
   return resolveAvatarThumbKeys(clean);
 }
