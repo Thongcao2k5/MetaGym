@@ -10,6 +10,7 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
 import 'package:meta_gym_app/features/member/presentation/member_dashboard_view.dart';
 import 'package:meta_gym_app/features/member/presentation/member_explore_articles.dart';
@@ -732,6 +733,60 @@ void main() {
       await tester.tap(find.byKey(const Key('article-detail-cta')));
       await tester.pumpAndSettle();
       expect(find.text('Workouts Target'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'tapping member home bell opens full CoachNotificationsPage directly without mini sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-1',
+          email: 'member@metagym.test',
+          fullName: 'Nguyễn Minh Quân',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      final membershipService = _FakeDashboardMembershipService(
+        plans: const [],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
+            Provider<MembershipService>.value(value: membershipService),
+            Provider<MemberJournalService?>.value(value: null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Scaffold(
+              body: MemberDashboardView(
+                useSolidGlassFallback: true,
+                onNavigateTab: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('member-home-bell-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CoachNotificationsPage), findsOneWidget);
+      expect(find.text('Xem tất cả thông báo'), findsNothing);
+      expect(find.text('Thông báo mới'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }
