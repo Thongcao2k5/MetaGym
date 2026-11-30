@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 78 THEN
-    RAISE EXCEPTION 'Expected 78 public tables, found %', table_count;
+  IF table_count <> 82 THEN
+    RAISE EXCEPTION 'Expected 82 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -42,7 +42,9 @@ DECLARE
     'staff_profiles', 'vouchers', 'voucher_redemptions',
     'user_device_tokens', 'user_notification_preferences',
     'admin_notification_broadcasts', 'notification_delivery_logs',
-    'news_categories', 'news_articles'
+    'news_categories', 'news_articles',
+    'loyalty_accounts', 'loyalty_rewards',
+    'loyalty_redemptions', 'loyalty_point_transactions'
   ];
   missing_tables text[];
 BEGIN

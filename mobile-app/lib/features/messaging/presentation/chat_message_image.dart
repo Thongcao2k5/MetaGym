@@ -1,3 +1,4 @@
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -107,7 +108,13 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MetaGymSvgIcon(MetaGymIcons.stateBrokenImage, size: 26, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.broken_image_outlined),
+          MetaGymSvgIcon(
+            MetaGymIcons.stateBrokenImage,
+            size: 26,
+            color: Colors.white,
+            adaptForLightMode: false,
+            fallbackIcon: Icons.broken_image_outlined,
+          ),
           const SizedBox(height: 6),
           Text(
             message,
@@ -208,7 +215,13 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
                           color: Colors.white.withValues(alpha: 0.2),
                         ),
                       ),
-                      child: const MetaGymSvgIcon(MetaGymIcons.commonExpandCollapse, size: 15, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.zoom_out_map_rounded),
+                      child: const MetaGymSvgIcon(
+                        MetaGymIcons.commonExpandCollapse,
+                        size: 15,
+                        color: Colors.white,
+                        adaptForLightMode: false,
+                        fallbackIcon: Icons.zoom_out_map_rounded,
+                      ),
                     ),
                   ),
                 ),
@@ -318,7 +331,13 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const MetaGymSvgIcon(MetaGymIcons.stateBrokenImage, size: 40, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.broken_image_outlined),
+                                  const MetaGymSvgIcon(
+                                    MetaGymIcons.stateBrokenImage,
+                                    size: 40,
+                                    color: Colors.white,
+                                    adaptForLightMode: false,
+                                    fallbackIcon: Icons.broken_image_outlined,
+                                  ),
                                   const SizedBox(height: 10),
                                   const Text(
                                     'Không thể tải ảnh phóng to.',
@@ -400,7 +419,12 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                                 tooltip: 'Đóng',
                                 onPressed: () =>
                                     Navigator.of(context).maybePop(),
-                                icon: const MetaGymSvgIcon(MetaGymIcons.commonClose, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.close_rounded),
+                                icon: const MetaGymSvgIcon(
+                                  MetaGymIcons.commonClose,
+                                  color: Colors.white,
+                                  adaptForLightMode: false,
+                                  fallbackIcon: Icons.close_rounded,
+                                ),
                               ),
                             ),
                           ),

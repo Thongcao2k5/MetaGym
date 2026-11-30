@@ -1,3 +1,4 @@
+
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
@@ -294,7 +295,11 @@ class ProfileAccordionCard extends StatelessWidget {
                       turns: expanded ? 0.25 : 0.0,
                       duration: duration,
                       curve: Curves.easeOutCubic,
-                      child: MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 20, fallbackIcon: Icons.chevron_right_rounded),
+                      child: MetaGymSvgIcon(
+                        MetaGymIcons.commonChevronRight,
+                        size: 20,
+                        fallbackIcon: Icons.chevron_right_rounded,
+                      ),
                     ),
                   ],
                 ),
@@ -406,7 +411,11 @@ class ProfileAccordionRow extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 6),
-              MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 18, fallbackIcon: Icons.chevron_right_rounded),
+              MetaGymSvgIcon(
+                MetaGymIcons.commonChevronRight,
+                size: 18,
+                fallbackIcon: Icons.chevron_right_rounded,
+              ),
             ],
           ),
         ),
@@ -876,7 +885,11 @@ class _AvatarActionOption extends StatelessWidget {
                 ],
               ),
             ),
-            MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 18, fallbackIcon: Icons.chevron_right_rounded),
+            MetaGymSvgIcon(
+              MetaGymIcons.commonChevronRight,
+              size: 18,
+              fallbackIcon: Icons.chevron_right_rounded,
+            ),
           ],
         ),
       ),
@@ -884,12 +897,13 @@ class _AvatarActionOption extends StatelessWidget {
   }
 }
 
-/// Modal xác nhận đăng xuất (Level 3 Overlay Glass khớp preview `5.1` trong `tab5-profile.js`).
+/// Modal xác nhận đăng xuất (Level 3 Overlay Glass khớp preview `5.1` / `6.1`).
 Future<bool?> showProfileSignOutDialog(
   BuildContext context, {
   required String fullName,
   required String email,
   required String roleLabel,
+  bool isCoach = false,
 }) {
   return showDialog<bool>(
     context: context,
@@ -936,7 +950,9 @@ Future<bool?> showProfileSignOutDialog(
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Đăng xuất tài khoản?',
+                  isCoach
+                      ? 'Đăng xuất tài khoản Coach?'
+                      : 'Đăng xuất tài khoản?',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textPrimary,
@@ -956,7 +972,9 @@ Future<bool?> showProfileSignOutDialog(
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Bạn sẽ cần đăng nhập lại để quẹt thẻ NFC, xem lịch Coach và đồng bộ nhật ký tập luyện.',
+                  isCoach
+                      ? 'Bạn sẽ cần đăng nhập lại để điểm danh ca dạy, cập nhật giáo án và nhận thông báo từ học viên.'
+                      : 'Bạn sẽ cần đăng nhập lại để quẹt thẻ NFC, xem lịch Coach và đồng bộ nhật ký tập luyện.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textSecondary,

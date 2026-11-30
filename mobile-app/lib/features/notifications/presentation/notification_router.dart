@@ -51,11 +51,9 @@ bool _isAllowedRouteForRole(String route, bool isCoach) {
 
 String? _extractEntityParam(AppNotification item, List<String> keys) {
   final meta = item.metadata;
-  if (meta != null) {
-    for (final key in keys) {
-      final raw = meta[key]?.toString().trim();
-      if (raw != null && raw.isNotEmpty) return raw;
-    }
+  for (final key in keys) {
+    final raw = meta[key]?.toString().trim();
+    if (raw != null && raw.isNotEmpty) return raw;
   }
   final subject = item.subjectId?.trim();
   if (subject != null && subject.isNotEmpty) return subject;

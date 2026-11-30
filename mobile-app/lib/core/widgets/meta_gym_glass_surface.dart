@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icon_mapper.dart';
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 
@@ -24,6 +25,8 @@ class MetaGymBackground extends StatelessWidget {
   /// Alias giữ tương thích ngược với các chỗ gọi cũ.
   static const AssetImage darkAsset = darkBackgroundAsset;
   static const AssetImage lightAsset = lightBackgroundAsset;
+  static const AssetImage darkAppBackgroundAsset = darkBackgroundAsset;
+  static const AssetImage lightAppBackgroundAsset = lightBackgroundAsset;
   static const AssetImage bannerAsset = darkBackgroundAsset;
 
   static AssetImage assetFor(BuildContext context) =>
@@ -39,7 +42,7 @@ class MetaGymBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLight = MetaGymTheme.isLightPalette(context);
     final palette = MetaGymTheme.paletteOf(context);
-    if (useSolidFallback) {
+    if (useSolidFallback || MetaGymSurfacePreferences.reduceBlurOf(context)) {
       return IgnorePointer(child: ColoredBox(color: palette.canvas));
     }
 
@@ -546,11 +549,7 @@ class _MetaGymCircleIconButtonState extends State<MetaGymCircleIconButton> {
         widget.svgAsset ??
         (widget.icon != null ? resolveMetaGymSvgAsset(widget.icon!) : null);
     final Widget iconWidget = resolvedSvg != null
-        ? MetaGymSvgIcon(
-            resolvedSvg,
-            size: 20,
-            fallbackIcon: widget.icon,
-          )
+        ? MetaGymSvgIcon(resolvedSvg, size: 20, fallbackIcon: widget.icon)
         : Icon(
             widget.icon ?? Icons.circle_outlined,
             size: 20,

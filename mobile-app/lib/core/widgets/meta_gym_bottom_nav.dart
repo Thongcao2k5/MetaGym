@@ -401,9 +401,7 @@ class _AiCenterButton extends StatelessWidget {
     final palette = MetaGymTheme.paletteOf(context);
     final isPrimarySurface = selected || warmGlass;
     final aiIconWidget = MetaGymSvgIcon(
-      isPrimarySurface
-          ? MetaGymIcons.navAiOnPrimary
-          : MetaGymIcons.navAiEmblem,
+      isPrimarySurface ? MetaGymIcons.navAiOnPrimary : MetaGymIcons.navAiEmblem,
       size: 26.0,
       adaptForLightMode: isPrimarySurface ? false : null,
       fallbackIcon: Icons.auto_awesome_rounded,

@@ -287,6 +287,7 @@ class MuscleAnatomyTile extends StatelessWidget {
     final targets = _resolvedTargets;
     final hasFocus = targets.isNotEmpty;
     final radius = width <= 48 ? 11.0 : 14.0;
+    final colors = MetaGymColors.of(context);
     return Opacity(
       opacity: isUpcoming ? 1.0 : 0.72,
       child: Container(
@@ -298,7 +299,7 @@ class MuscleAnatomyTile extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: isLight
-                ? const [Color(0xFFF3F6FB), Color(0xFFE5ECF5)]
+                ? [colors.surfaceRaised, colors.surface]
                 : const [Color(0xFF1B2230), Color(0xFF12161F)],
           ),
           borderRadius: BorderRadius.circular(radius),

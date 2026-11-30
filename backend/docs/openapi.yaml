@@ -1197,6 +1197,20 @@ paths:
       responses:
         "201":
           description: Tạo hold thành công
+  /coach-payment-holds/quote:
+    get:
+      tags:
+        - 07. Coaching, Packages & Bookings
+      summary: Tính giá ưu đãi gói Coach theo hạng Meta Points hiện tại của Hội viên
+      parameters:
+        - name: planCode
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Báo giá gói Coach kèm phần trăm giảm và giá thực trả
   /coach-payment-holds/{id}:
     get:
       tags:

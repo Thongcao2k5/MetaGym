@@ -236,7 +236,7 @@ class _CoachNutritionEditorPageState extends State<CoachNutritionEditorPage> {
                     alignment: Alignment.centerLeft,
                     child: MetaGymCircleIconButton(
                       icon: Icons.arrow_back_ios_new_rounded,
-                      tooltip: 'Back',
+                      tooltip: 'Quay lại',
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
                   ),

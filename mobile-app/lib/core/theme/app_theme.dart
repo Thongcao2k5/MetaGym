@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:flutter/services.dart';
 
 /// Warm smoked-glass token set aligned with `design-system/meta-gym/pages/member-home.md`
@@ -260,6 +261,7 @@ abstract final class MetaGymTheme {
   static const Color brandOrange = primary;
   static const Color brandOrangeHover = Color(0xFFE84E27);
   static const Color brandOrangePressed = Color(0xFFCF3A1E);
+
   /// Accessible orange fill (`#CF3A1E`, >= 4.91:1 with `#FFFFFF`) for small white text on orange pills/buttons.
   static const Color brandOrangeAccessible = brandOrangePressed;
   static const Color onBrandOrange = onPrimary;
@@ -439,6 +441,7 @@ abstract final class MetaGymTheme {
   static bool isBlurReducedOf(BuildContext context) {
     final settings = Theme.of(context).extension<MetaGymVisualSettings>();
     return (settings?.reduceBlur ?? false) ||
+        MetaGymSurfacePreferences.reduceBlurOf(context) ||
         MediaQuery.disableAnimationsOf(context);
   }
 

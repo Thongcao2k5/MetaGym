@@ -1,3 +1,5 @@
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -186,6 +188,7 @@ class WarmSmokeGlass extends StatelessWidget {
             child: ClipRRect(
               borderRadius: radius,
               child: BackdropFilter(
+                enabled: !MetaGymSurfacePreferences.reduceBlurOf(context),
                 filter: ImageFilter.blur(
                   sigmaX: MetaGymTheme.performanceGlassBlur,
                   sigmaY: MetaGymTheme.performanceGlassBlur,
@@ -202,6 +205,7 @@ class WarmSmokeGlass extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
+          enabled: !MetaGymSurfacePreferences.reduceBlurOf(context),
           filter: ImageFilter.blur(
             sigmaX: MetaGymTheme.performanceGlassBlur,
             sigmaY: MetaGymTheme.performanceGlassBlur,

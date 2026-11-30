@@ -59,6 +59,7 @@ import {
   createSystemInfoRouter,
   retireLegacyWrites,
 } from './modules/system/index.js';
+import { createLoyaltyRouter } from './routes/loyalty.routes.js';
 import { createRealtimeRouter } from './config/realtime.js';
 import { createNotificationsRouter } from './routes/notifications.routes.js';
 import { createDatabaseLoginRateLimiter } from './security/login-rate-limiter.js';
@@ -175,6 +176,7 @@ export function createApp({
   app.use('/api/v1/admin', createAdminUsersRouter({ database, jwtSecret, imageStorage, realtime, fcm }));
   app.use('/api/v1', createAdminAuditRouter({ database, jwtSecret }));
   app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage, realtime }));
+  app.use('/api/v1', createLoyaltyRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPackagesRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachScheduleRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, fcm }));

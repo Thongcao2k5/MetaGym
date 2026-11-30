@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
+import 'package:meta_gym_app/features/membership/domain/loyalty_models.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
 import 'package:meta_gym_app/features/membership/presentation/widgets/membership_tier_widgets.dart';
@@ -18,10 +21,15 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class _CheckoutVoucher {
-  const _CheckoutVoucher({required this.code, required this.discount});
+  const _CheckoutVoucher({
+    required this.code,
+    required this.discount,
+    required this.payableAmount,
+  });
 
   final String code;
   final num discount;
+  final num payableAmount;
 }
 
 class MembershipCheckoutPage extends StatefulWidget {
@@ -40,18 +48,50 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
   late final Timer _statusPoll;
   final TextEditingController _voucherController = TextEditingController();
   _CheckoutVoucher? _appliedVoucher;
+  MembershipQuote? _quotedWithVoucher;
+  bool _quotingVoucher = false;
+  int _voucherQuoteSeq = 0;
   String? _voucherMessage;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _applyPreselectedLoyaltyVoucher();
+    });
     _statusPoll = Timer.periodic(
       const Duration(seconds: 4),
       (timer) => _refreshOnlinePaymentIfPending(
         allowZalopayQuery: timer.tick % 15 == 0,
       ),
     );
+  }
+
+  void _applyPreselectedLoyaltyVoucher() {
+    if (!_reviewing || _appliedVoucher != null) return;
+    final loyalty = _readLoyalty(context);
+    final selected = loyalty?.selectedCheckoutVoucher;
+    if (selected == null || !selected.canApplyAtCheckout) return;
+    unawaited(
+      _applyVoucherCode(
+        selected.voucherCode,
+        voucherTitle: selected.title,
+        isAutoApply: true,
+      ),
+    );
+  }
+
+  Future<void> _confirmMockPayment(MembershipController controller) async {
+    await controller.confirmPayment();
+    if (!mounted) return;
+    if (controller.purchaseResult != null ||
+        controller.checkoutPayment?.status == 'SUCCESS') {
+      final loyalty = _readLoyalty(context);
+      loyalty?.clearSelectedCheckoutVoucher();
+      unawaited(loyalty?.refreshSummaryAndRewards());
+    }
   }
 
   @override
@@ -62,29 +102,157 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     super.dispose();
   }
 
-  void _applyVoucherInput() {
-    final code = _voucherController.text.trim().toUpperCase();
+  LoyaltyController? _readLoyalty(BuildContext context) {
+    try {
+      return context.read<LoyaltyController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  LoyaltyController? _watchLoyalty(BuildContext context) {
+    try {
+      return context.watch<LoyaltyController>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  void _clearVoucher({bool clearInput = true}) {
+    _voucherQuoteSeq++;
+    setState(() {
+      _appliedVoucher = null;
+      _quotedWithVoucher = null;
+      _quotingVoucher = false;
+      _voucherMessage = null;
+      if (clearInput) {
+        _voucherController.clear();
+      }
+    });
+  }
+
+  Future<void> _applyVoucherCode(
+    String rawCode, {
+    String? voucherTitle,
+    bool isAutoApply = false,
+  }) async {
+    final code = rawCode.trim().toUpperCase();
     if (code.isEmpty) {
+      _clearVoucher();
+      return;
+    }
+    final plan = widget.plan;
+    final baseQuote = widget.quote;
+    if (plan == null || baseQuote == null) return;
+
+    final vouchers = _readLoyalty(context)?.usableCheckoutVouchers ?? const [];
+    final matched = vouchers
+        .where((v) => v.voucherCode.toUpperCase() == code)
+        .firstOrNull;
+    final resolvedTitle = voucherTitle ?? matched?.title;
+    final labelPrefix = isAutoApply ? 'Đã tự động áp dụng' : 'Đã áp dụng';
+    final displayTarget = resolvedTitle != null
+        ? '"$resolvedTitle"'
+        : 'mã "$code"';
+
+    final controller = context.read<MembershipController>();
+    if (controller.supportsVoucherQuote) {
+      final seq = ++_voucherQuoteSeq;
       setState(() {
-        _appliedVoucher = null;
+        _quotingVoucher = true;
         _voucherMessage = null;
+      });
+      try {
+        final quoted = await controller.quoteWithVoucher(
+          plan,
+          voucherCode: code,
+        );
+        if (!mounted || seq != _voucherQuoteSeq) return;
+        if (quoted != null && quoted.discountAmount > 0) {
+          setState(() {
+            _quotingVoucher = false;
+            _quotedWithVoucher = quoted;
+            _appliedVoucher = _CheckoutVoucher(
+              code: code,
+              discount: quoted.discountAmount,
+              payableAmount: quoted.price,
+            );
+            _voucherController.text = code;
+            _voucherMessage =
+                '$labelPrefix $displayTarget (-${formatMembershipMoney(quoted.discountAmount)}).';
+          });
+          return;
+        }
+        setState(() {
+          _quotingVoucher = false;
+          _appliedVoucher = null;
+          _quotedWithVoucher = null;
+          _voucherMessage =
+              'Hiện chưa có mã ưu đãi "$code" khả dụng từ máy chủ cho gói này.';
+        });
+        return;
+      } on ApiException catch (error) {
+        if (!mounted || seq != _voucherQuoteSeq) return;
+        setState(() {
+          _quotingVoucher = false;
+          _appliedVoucher = null;
+          _quotedWithVoucher = null;
+          _voucherMessage = error.message;
+        });
+        return;
+      } catch (_) {
+        if (!mounted || seq != _voucherQuoteSeq) return;
+        setState(() {
+          _quotingVoucher = false;
+          _appliedVoucher = null;
+          _quotedWithVoucher = null;
+          _voucherMessage =
+              'Không kiểm tra được mã ưu đãi từ máy chủ. Vui lòng thử lại.';
+        });
+        return;
+      }
+    }
+
+    if (matched != null) {
+      final maxDiscount = baseQuote.price > 1000 ? baseQuote.price - 1000 : 0;
+      final appliedDiscount = matched.discountAmount > maxDiscount
+          ? maxDiscount
+          : matched.discountAmount;
+      final payable = baseQuote.price - appliedDiscount;
+      setState(() {
+        _quotedWithVoucher = null;
+        _appliedVoucher = _CheckoutVoucher(
+          code: matched.voucherCode,
+          discount: appliedDiscount,
+          payableAmount: payable,
+        );
+        _voucherController.text = matched.voucherCode;
+        _voucherMessage =
+            '$labelPrefix "${matched.title}" (-${formatMembershipMoney(appliedDiscount)}).';
       });
       return;
     }
-    FocusScope.of(context).unfocus();
+
     setState(() {
       _appliedVoucher = null;
+      _quotedWithVoucher = null;
       _voucherMessage =
           'Hiện chưa có mã ưu đãi "$code" khả dụng từ máy chủ cho gói này.';
     });
   }
 
-  void _selectVoucher(_CheckoutVoucher? voucher) {
-    setState(() {
-      _appliedVoucher = voucher;
-      _voucherController.text = voucher?.code ?? '';
-      _voucherMessage = null;
-    });
+  Future<void> _applyVoucherInput() async {
+    FocusScope.of(context).unfocus();
+    await _applyVoucherCode(_voucherController.text);
+  }
+
+  void _selectVoucher(LoyaltyRedemption? voucher) {
+    if (voucher == null) {
+      _clearVoucher();
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    unawaited(_applyVoucherCode(voucher.voucherCode, voucherTitle: voucher.title));
   }
 
   @override
@@ -293,15 +461,16 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
         : pending
         ? 2
         : 3;
-    final rawAmount = reviewing ? quote.price : payment?.amount;
-    final discount = reviewing && _appliedVoucher != null && rawAmount != null
-        ? (_appliedVoucher!.discount > rawAmount
-              ? rawAmount
-              : _appliedVoucher!.discount)
+    final effectiveQuote = _quotedWithVoucher ?? quote;
+    final originalAmount = reviewing
+        ? (effectiveQuote?.originalPrice ?? quote.price)
+        : payment?.amount;
+    final discount = reviewing && _appliedVoucher != null
+        ? _appliedVoucher!.discount
         : 0;
-    final payableAmount = rawAmount == null
-        ? null
-        : (rawAmount - discount).clamp(0, rawAmount);
+    final payableAmount = reviewing
+        ? (_appliedVoucher?.payableAmount ?? originalAmount)
+        : payment?.amount;
     final tierInfo = plan != null
         ? resolveMembershipTierInfo(
             cardTier: plan.cardTier,
@@ -395,7 +564,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                               icon: Icons.verified_rounded,
                               onPressed: busy
                                   ? null
-                                  : controller.confirmPayment,
+                                  : () => _confirmMockPayment(controller),
                             ),
                           ],
                           if (controller.checkoutService != null) ...[
@@ -567,6 +736,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                           controller: _voucherController,
                           appliedVoucher: _appliedVoucher,
                           message: _voucherMessage,
+                          availableVouchers:
+                              _watchLoyalty(context)?.usableCheckoutVouchers ??
+                              const [],
                           onApplyInput: _applyVoucherInput,
                           onSelectVoucher: _selectVoucher,
                         ),
@@ -711,7 +883,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                               const SizedBox(height: 8),
                               _SummaryPriceRow(
                                 label: 'Tổng tiền gói tập',
-                                value: formatMembershipMoney(quote.price),
+                                value: formatMembershipMoney(
+                                  originalAmount ?? quote.price,
+                                ),
                               ),
                               if (!quote.isRenewal)
                                 _SummaryPriceRow(
@@ -723,6 +897,12 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                     ? 'Hạn mới dự kiến'
                                     : 'Hết hạn dự kiến',
                                 value: formatMembershipDate(quote.endDate),
+                              ),
+                              _SummaryPriceRow(
+                                label: 'Meta Points thưởng',
+                                value:
+                                    '+${formatLoyaltyPoints(bonusPointsForPlanDuration(plan.durationDays))} điểm',
+                                valueColor: MetaGymTheme.progressGreen,
                               ),
                               if (_appliedVoucher != null && discount > 0)
                                 _SummaryPriceRow(
@@ -957,10 +1137,14 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        onPressed: busy
+                        onPressed: (busy || _quotingVoucher)
                             ? null
                             : () async {
-                                if (await controller.buy(plan) && mounted) {
+                                if (await controller.buy(
+                                      plan,
+                                      voucherCode: _appliedVoucher?.code,
+                                    ) &&
+                                    mounted) {
                                   setState(() => _reviewing = false);
                                   final order = controller.pendingPayment;
                                   if (order?.paymentUrl != null &&
@@ -1051,13 +1235,15 @@ class _LuxuryPromoCodeCard extends StatelessWidget {
     required this.message,
     required this.onApplyInput,
     required this.onSelectVoucher,
+    this.availableVouchers = const [],
   });
 
   final TextEditingController controller;
   final _CheckoutVoucher? appliedVoucher;
   final String? message;
   final VoidCallback onApplyInput;
-  final ValueChanged<_CheckoutVoucher?> onSelectVoucher;
+  final ValueChanged<LoyaltyRedemption?> onSelectVoucher;
+  final List<LoyaltyRedemption> availableVouchers;
 
   @override
   Widget build(BuildContext context) {
@@ -1219,6 +1405,50 @@ class _LuxuryPromoCodeCard extends StatelessWidget {
                 ],
               ),
             ),
+
+            if (availableVouchers.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final v in availableVouchers) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          avatar: const Icon(
+                            Icons.confirmation_number_outlined,
+                            size: 14,
+                            color: MetaGymTheme.brandOrange,
+                          ),
+                          label: Text(
+                            '${v.voucherCode} (-${formatMembershipMoney(v.discountAmount)})',
+                            style: const TextStyle(
+                              color: MetaGymTheme.textPrimary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: MetaGymTheme.tabularFigures,
+                            ),
+                          ),
+                          backgroundColor:
+                              appliedVoucher?.code == v.voucherCode
+                              ? MetaGymTheme.brandOrange.withValues(alpha: 0.25)
+                              : const Color(0x24FFFFFF),
+                          side: BorderSide(
+                            color: appliedVoucher?.code == v.voucherCode
+                                ? MetaGymTheme.brandOrange
+                                : const Color(0x45FFF6EA),
+                          ),
+                          onPressed: () => onSelectVoucher(
+                            appliedVoucher?.code == v.voucherCode ? null : v,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
 
             if (message != null) ...[
               const SizedBox(height: 8),
