@@ -66,6 +66,13 @@ ALTER TABLE payments
   ADD COLUMN loyalty_redemption_id uuid REFERENCES loyalty_redemptions(id),
   ADD COLUMN loyalty_discount_amount bigint NOT NULL DEFAULT 0 CHECK (loyalty_discount_amount >= 0);
 
+-- Snapshot Member loyalty tier discount & original price on Coach payment holds
+ALTER TABLE coach_payment_holds
+  ADD COLUMN original_amount bigint CHECK (original_amount IS NULL OR original_amount >= 0),
+  ADD COLUMN loyalty_tier_snapshot varchar(20),
+  ADD COLUMN loyalty_discount_percent integer NOT NULL DEFAULT 0 CHECK (loyalty_discount_percent BETWEEN 0 AND 100),
+  ADD COLUMN loyalty_discount_amount bigint NOT NULL DEFAULT 0 CHECK (loyalty_discount_amount >= 0);
+
 CREATE INDEX ix_loyalty_rewards_active_sort
   ON loyalty_rewards (status, sort_order, created_at);
 

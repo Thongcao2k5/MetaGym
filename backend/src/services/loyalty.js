@@ -90,6 +90,26 @@ export function resolveTierFromPoints(rawTierPoints) {
   };
 }
 
+export function computeCoachTierPricing(rawListPrice, rawTierPoints) {
+  const tierInfo = resolveTierFromPoints(rawTierPoints);
+  const originalAmount = Math.max(0, Math.round(Number(rawListPrice) || 0));
+  const discountPercent = tierInfo.current.coachDiscountPercent;
+  const amount = discountPercent > 0
+    ? Math.round((originalAmount * (100 - discountPercent)) / 100)
+    : originalAmount;
+  const discountAmount = Math.max(0, originalAmount - amount);
+  return {
+    tier: tierInfo.current.code,
+    tierName: tierInfo.current.name,
+    tierLabel: tierInfo.current.tierLabel,
+    pointsMultiplier: tierInfo.current.pointsMultiplier,
+    discountPercent,
+    originalAmount,
+    discountAmount,
+    amount,
+  };
+}
+
 export function bonusPointsForDurationDays(durationDays) {
   const days = Math.max(1, Number(durationDays) || 30);
   if (days >= 1000) return 5000;
@@ -304,12 +324,19 @@ export async function awardGymCheckinPoints(client, { memberId, visitId }) {
 
 export async function consumeVoucherOnPaymentConfirmation(client, payment) {
   if (!payment.loyalty_redemption_id) return;
-  await client.query(
+  const result = await client.query(
     `UPDATE loyalty_redemptions
      SET status = 'USED', used_at = COALESCE(used_at, now())
-     WHERE id = $1 AND member_id = $2 AND status = 'UNUSED'`,
+     WHERE id = $1 AND member_id = $2 AND status = 'UNUSED'
+     RETURNING id`,
     [payment.loyalty_redemption_id, payment.member_id],
   );
+  if (!result.rows.length) {
+    const err = new Error('Mã ưu đãi gắn với giao dịch không còn hợp lệ để sử dụng.');
+    err.status = 409;
+    err.code = 'VOUCHER_ALREADY_USED';
+    throw err;
+  }
 }
 
 export async function redeemLoyaltyReward(client, { memberId, rewardId, idempotencyKey }) {

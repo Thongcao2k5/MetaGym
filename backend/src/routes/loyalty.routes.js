@@ -161,9 +161,19 @@ export function createLoyaltyRouter({ database, jwtSecret }) {
     }
     try {
       await client.query('BEGIN');
+      const peek = (await client.query(
+        `SELECT id, member_id FROM loyalty_redemptions WHERE id = $1`,
+        [id.data],
+      )).rows[0];
+      if (!peek || (request.authUser.role === 'MEMBER' && peek.member_id !== request.authUser.id)) {
+        await client.query('ROLLBACK');
+        return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy ưu đãi đã đổi');
+      }
+      // Lock member user BEFORE redemption row to match payment checkout/confirm lock order.
+      await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [peek.member_id]);
       const { rows: [row] } = await client.query(
         `SELECT * FROM loyalty_redemptions WHERE id = $1 FOR UPDATE`,
-        [id.data],
+        [peek.id],
       );
       if (!row || (request.authUser.role === 'MEMBER' && row.member_id !== request.authUser.id)) {
         await client.query('ROLLBACK');
@@ -190,13 +200,32 @@ export function createLoyaltyRouter({ database, jwtSecret }) {
           'Ưu đãi dịch vụ cần nhân viên lễ tân hoặc Huấn luyện viên xác nhận tại quầy',
         );
       }
+      const pendingPayment = await client.query(
+        `SELECT id FROM payments
+         WHERE loyalty_redemption_id = $1 AND status = 'PENDING'
+         LIMIT 1`,
+        [row.id],
+      );
+      if (pendingPayment.rows.length) {
+        await client.query('ROLLBACK');
+        return fail(
+          response,
+          409,
+          'VOUCHER_IN_USE',
+          'Mã ưu đãi đang được giữ cho một giao dịch chờ thanh toán. Hãy hoàn tất hoặc hủy giao dịch đó trước.',
+        );
+      }
       const { rows: [updated] } = await client.query(
         `UPDATE loyalty_redemptions
          SET status = 'USED', used_at = now()
-         WHERE id = $1
+         WHERE id = $1 AND status = 'UNUSED'
          RETURNING *`,
         [row.id],
       );
+      if (!updated) {
+        await client.query('ROLLBACK');
+        return fail(response, 409, 'VOUCHER_ALREADY_USED', 'Ưu đãi đã được sử dụng');
+      }
       await client.query('COMMIT');
       return response.json({ data: formatLoyaltyRedemption(updated) });
     } catch {

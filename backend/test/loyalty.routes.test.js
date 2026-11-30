@@ -143,6 +143,13 @@ function createMemoryLoyaltyDb() {
         const found = redemptions.find((r) => r.id === args[0]);
         return { rows: found ? [found] : [] };
       }
+      if (normalized === 'SELECT id, member_id FROM loyalty_redemptions WHERE id = $1') {
+        const found = redemptions.find((r) => r.id === args[0]);
+        return { rows: found ? [{ id: found.id, member_id: found.member_id }] : [] };
+      }
+      if (normalized.includes("FROM payments WHERE loyalty_redemption_id = $1 AND status = 'PENDING'")) {
+        return { rows: [] };
+      }
       if (normalized.startsWith('UPDATE loyalty_accounts SET available_points = available_points - $2')) {
         const acc = accounts.get(args[0]);
         acc.available_points -= args[1];
@@ -204,7 +211,8 @@ function createMemoryLoyaltyDb() {
         };
       }
       if (normalized.startsWith("UPDATE loyalty_redemptions SET status = 'USED'")) {
-        const found = redemptions.find((r) => r.id === args[0]);
+        const found = redemptions.find((r) => r.id === args[0] && r.status === 'UNUSED');
+        if (!found) return { rows: [] };
         found.status = 'USED';
         found.used_at = new Date().toISOString();
         return { rows: [found] };

@@ -1,5 +1,11 @@
 BEGIN;
 
+ALTER TABLE coach_payment_holds
+  DROP COLUMN IF EXISTS loyalty_discount_amount,
+  DROP COLUMN IF EXISTS loyalty_discount_percent,
+  DROP COLUMN IF EXISTS loyalty_tier_snapshot,
+  DROP COLUMN IF EXISTS original_amount;
+
 ALTER TABLE payments
   DROP COLUMN IF EXISTS loyalty_discount_amount,
   DROP COLUMN IF EXISTS loyalty_redemption_id;

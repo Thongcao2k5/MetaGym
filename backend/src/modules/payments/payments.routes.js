@@ -1134,8 +1134,11 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       return response.json({ data: {
         payment: publicPayment(updated.rows[0]), membership,
       } });
-    } catch {
+    } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
+      if (error?.status && error?.code) {
+        return fail(response, error.status, error.code, error.message);
+      }
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không xác nhận được thanh toán');
     } finally { client.release(); }
   });
@@ -1408,8 +1411,11 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       return response.status(201).json({ data: {
         payment: publicPayment(inserted.rows[0]), membership,
       } });
-    } catch {
+    } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
+      if (error?.status && error?.code) {
+        return fail(response, error.status, error.code, error.message);
+      }
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không ghi nhận được thanh toán');
     } finally { client.release(); }
   });

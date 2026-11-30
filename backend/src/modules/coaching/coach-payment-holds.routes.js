@@ -4,12 +4,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { settleCoachHold } from './coach-entitlements.js';
+import { computeCoachTierPricing, resolveTierFromPoints } from '../../services/loyalty.js';
 import { createAuthentication } from '../users/users.routes.js';
 
 const uuid = z.uuid();
+const planCodeSchema = z.string().trim().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/);
 const holdSchema = z.strictObject({
   coachId: uuid,
-  planCode: z.string().trim().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/),
+  planCode: planCodeSchema,
 });
 
 function fail(response, status, code, message) {
@@ -17,6 +19,12 @@ function fail(response, status, code, message) {
 }
 
 function view(row) {
+  const amount = Number(row.amount);
+  const originalAmount = row.original_amount == null ? amount : Number(row.original_amount);
+  const discountPercent = Number(row.loyalty_discount_percent ?? 0);
+  const discountAmount = row.loyalty_discount_amount == null
+    ? Math.max(0, originalAmount - amount)
+    : Number(row.loyalty_discount_amount);
   return {
     id: row.id,
     coachId: row.coach_id,
@@ -24,7 +32,11 @@ function view(row) {
     planName: row.plan_name,
     sessionCount: row.session_count,
     durationDays: row.duration_days,
-    amount: Number(row.amount),
+    originalAmount,
+    discountPercent,
+    discountAmount,
+    loyaltyTier: row.loyalty_tier_snapshot ?? null,
+    amount,
     status: row.effective_status ?? row.status,
     expiresAt: row.expires_at,
   };
@@ -127,6 +139,12 @@ export function createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, f
       )).rows[0];
       if (!plan) return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy gói Coach đang bán');
 
+      const loyaltyRow = (await client.query(
+        `SELECT tier_points FROM loyalty_accounts WHERE member_id = $1 FOR SHARE`,
+        [memberId],
+      )).rows[0];
+      const pricing = computeCoachTierPricing(plan.price, loyaltyRow?.tier_points ?? 0);
+
       await client.query(
         `UPDATE coach_payment_holds SET status = 'EXPIRED'
          WHERE member_id = $1 AND status = 'HELD' AND expires_at <= statement_timestamp()`,
@@ -135,12 +153,14 @@ export function createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, f
       const saved = await client.query(
         `INSERT INTO coach_payment_holds (
            id, member_id, coach_id, plan_code, plan_name, session_count, duration_days,
-           amount, request_key, created_at, expires_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+           amount, original_amount, loyalty_tier_snapshot, loyalty_discount_percent, loyalty_discount_amount,
+           request_key, created_at, expires_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
            statement_timestamp(), statement_timestamp() + interval '15 minutes')
          RETURNING *`,
         [randomUUID(), memberId, coachId, planCode, plan.name, plan.session_count,
-          plan.duration_days, plan.price, requestKey.data],
+          plan.duration_days, pricing.amount, pricing.originalAmount, pricing.tier,
+          pricing.discountPercent, pricing.discountAmount, requestKey.data],
       );
       await client.query('COMMIT');
       transactionOpen = false;
@@ -163,6 +183,93 @@ export function createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, f
       return response.json({ data: rows.map(view) });
     } catch {
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được suất đang giữ');
+    }
+  });
+
+  router.get('/coach-payment-holds/quote', async (request, response) => {
+    const rawPlanCode = request.query.planCode;
+    let planCode = null;
+    if (rawPlanCode !== undefined) {
+      const parsedCode = planCodeSchema.safeParse(rawPlanCode);
+      if (!parsedCode.success) {
+        return fail(response, 422, 'VALIDATION_ERROR', 'Mã gói Coach không hợp lệ');
+      }
+      planCode = parsedCode.data;
+    }
+    const memberId = request.authUser.id;
+    try {
+      const [{ rows: gymRows }, { rows: loyaltyRows }, plansRes] = await Promise.all([
+        database.query(
+          `SELECT 1 FROM member_memberships
+           WHERE member_id = $1 AND status = 'ACTIVE'
+             AND (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                 BETWEEN start_date AND end_date
+           LIMIT 1`,
+          [memberId],
+        ),
+        database.query(
+          `SELECT tier_points FROM loyalty_accounts WHERE member_id = $1`,
+          [memberId],
+        ),
+        database.query(
+          planCode
+            ? `SELECT code, name, session_count, duration_days, price
+               FROM coach_package_plans WHERE code = $1 AND status = 'ACTIVE'`
+            : `SELECT code, name, session_count, duration_days, price
+               FROM coach_package_plans WHERE status = 'ACTIVE'
+               ORDER BY session_count ASC, price ASC, code ASC`,
+          planCode ? [planCode] : [],
+        ),
+      ]);
+      if (planCode && !plansRes.rows.length) {
+        return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy gói Coach đang bán');
+      }
+      const eligible = gymRows.length > 0;
+      const tierPoints = loyaltyRows[0]?.tier_points ?? 0;
+      const tierInfo = resolveTierFromPoints(tierPoints);
+      const quotes = plansRes.rows.map((plan) => {
+        const pricing = eligible
+          ? computeCoachTierPricing(plan.price, tierPoints)
+          : {
+              tier: tierInfo.current.code,
+              tierName: tierInfo.current.name,
+              tierLabel: tierInfo.current.tierLabel,
+              pointsMultiplier: tierInfo.current.pointsMultiplier,
+              discountPercent: 0,
+              originalAmount: Math.max(0, Math.round(Number(plan.price) || 0)),
+              discountAmount: 0,
+              amount: Math.max(0, Math.round(Number(plan.price) || 0)),
+            };
+        return {
+          planCode: plan.code,
+          planName: plan.name,
+          sessionCount: plan.session_count,
+          durationDays: plan.duration_days,
+          eligible,
+          tier: pricing.tier,
+          tierLabel: pricing.tierLabel,
+          pointsMultiplier: pricing.pointsMultiplier,
+          discountPercent: pricing.discountPercent,
+          originalAmount: pricing.originalAmount,
+          discountAmount: pricing.discountAmount,
+          amount: pricing.amount,
+        };
+      });
+      if (planCode) {
+        return response.json({ data: quotes[0] });
+      }
+      return response.json({
+        data: {
+          eligible,
+          tier: tierInfo.current.code,
+          tierLabel: tierInfo.current.tierLabel,
+          pointsMultiplier: tierInfo.current.pointsMultiplier,
+          discountPercent: eligible ? tierInfo.current.coachDiscountPercent : 0,
+          quotes,
+        },
+      });
+    } catch {
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tính được giá ưu đãi gói Coach');
     }
   });
 

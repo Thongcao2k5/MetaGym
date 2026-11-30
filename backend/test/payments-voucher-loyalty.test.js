@@ -252,7 +252,7 @@ function createCheckoutMemoryDb() {
         r.status = 'USED';
         r.used_at = new Date().toISOString();
       }
-      return { rows: [], rowCount: r ? 1 : 0 };
+      return { rows: r ? [{ id: r.id }] : [], rowCount: r ? 1 : 0 };
     }
     if (q.startsWith('SELECT id FROM loyalty_point_transactions') && q.includes("reference_type = 'MEMBERSHIP_PAYMENT'")) {
       const [memberId, refId] = args;
@@ -477,4 +477,29 @@ test('payments apply loyalty voucher, block duplicate PENDING use with 409 VOUCH
   // Already-used loyalty voucher cannot be reused
   const reusedQuote = await fetch(`${baseUrl}/membership-plans/${PLAN_ID}/quote?voucherCode=MG-LOY100`, { headers });
   assert.equal(reusedQuote.status, 422);
+});
+
+test('payments confirmation rejects with 409 VOUCHER_ALREADY_USED if reserved voucher was mutated outside UNUSED', async (t) => {
+  const { db, baseUrl, close } = await startPaymentsServer();
+  t.after(close);
+  const headers = {
+    Authorization: `Bearer ${tokenFor(MEMBER_ID, 'MEMBER')}`,
+    'Content-Type': 'application/json',
+  };
+
+  const createRes = await fetch(`${baseUrl}/payments`, {
+    method: 'POST',
+    headers: { ...headers, 'idempotency-key': 'idem-loyalty-race-1' },
+    body: JSON.stringify({ planId: PLAN_ID, method: 'MOCK_QR', voucherCode: 'MG-LOY100' }),
+  });
+  assert.equal(createRes.status, 201);
+  const payment = (await createRes.json()).data;
+
+  db.loyaltyRedemptions[0].status = 'USED';
+  const confirm = await fetch(`${baseUrl}/payments/${payment.id}/mock-confirmations`, {
+    method: 'POST',
+    headers,
+  });
+  assert.equal(confirm.status, 409);
+  assert.equal((await confirm.json()).error.code, 'VOUCHER_ALREADY_USED');
 });
