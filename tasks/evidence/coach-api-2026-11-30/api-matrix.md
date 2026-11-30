@@ -118,10 +118,10 @@ Trong `backend/src/app.js:160`:
 | Màn hình / Nút bấm | Method & Path | Flutter Service / UI | Backend Handler | Quyền & Ràng buộc | Trạng thái |
 |---|---|---|---|---|---|
 | Danh sách yêu cầu chấm dứt sớm | `GET /early-termination-requests/me` | `CoachMembersApi.getTerminationRequests()` | `coaching.routes.js` | `COACH` / `MEMBER` liên quan | `runtime_verified (Emulator on Member Detail)` |
-| Tạo yêu cầu chấm dứt sớm | `POST /relationships/:relationshipId/early-termination-requests` | `CoachMembersApi.requestTermination()` | `coaching.routes.js` | `COACH` / `MEMBER` trong quan hệ | `code_present` |
-| Phản hồi yêu cầu (`ACCEPT` / `REJECT` / `WITHDRAW`) | `PATCH /early-termination-requests/:requestId/respond` | `CoachMembersApi.respondTermination()` | `coaching.routes.js` | Đúng đối tác / người tạo; 72h SLA / Admin escalation | `code_present` |
-| Coach xem / tải ảnh / gửi thành quả Member | `GET/POST /coach/members/:memberId/outcomes`, `DELETE /coach/outcomes/:outcomeId`, `POST /media/images` (`COACH_OUTCOME`) | `CoachOutcomeApi` | `coach-outcomes.routes.js:181,203,284`, `media.routes.js` | `GET` lọc `o.coach_id = $1 AND o.member_id = $2` (Coach B trả `200 []`, `0` rò rỉ dữ liệu Coach A; Member nhận `403`); `POST/DELETE` thuộc CAPI-08 | `runtime_verified (GET PG17 + Emulator)` / `code_present (POST/DELETE)` |
-| Member xem & duyệt/từ chối công khai thành quả | `GET /member/coach-outcomes`, `PATCH /member/coach-outcomes/:outcomeId` | `CoachOutcomeApi`, `member_outcome_consent_page.dart` | `coach-outcomes.routes.js:311,332` | `MEMBER` chính chủ; sau `APPROVED` mới xuất hiện ở `GET /coaches/:coachId/outcomes` | `code_present` |
+| Tạo yêu cầu chấm dứt sớm | `POST /relationships/:relationshipId/early-termination-requests` | `CoachMembersApi.requestTermination()` | `coaching.routes.js` | `COACH` / `MEMBER` trong quan hệ | `runtime_verified (CAPI-08a: PG17 + Coach/Member emulator)` |
+| Phản hồi yêu cầu (`ACCEPT` / `REJECT` / `WITHDRAW`) | `PATCH /early-termination-requests/:requestId/respond` | `CoachMembersApi.respondTermination()` | `coaching.routes.js` | Đúng đối tác / người tạo; 72h SLA / Admin escalation | `runtime_verified (CAPI-08a: PG17 + Member acceptance UI)` |
+| Coach xem / tải ảnh / gửi thành quả Member | `GET/POST /coach/members/:memberId/outcomes`, `DELETE /coach/outcomes/:outcomeId`, `POST /media/images` (`COACH_OUTCOME`) | `CoachOutcomeApi` | `coach-outcomes.routes.js:181,203,284`, `media.routes.js` | `GET` lọc `o.coach_id = $1 AND o.member_id = $2` (Coach B trả `200 []`, `0` rò rỉ dữ liệu Coach A; Member nhận `403`); `POST/DELETE` thuộc CAPI-08 | `runtime_verified (CAPI-08b: PG17 + LOCAL upload/ACL; Member emulator)` |
+| Member xem & duyệt/từ chối công khai thành quả | `GET /member/coach-outcomes`, `PATCH /member/coach-outcomes/:outcomeId` | `CoachOutcomeApi`, `member_outcome_consent_page.dart` | `coach-outcomes.routes.js:311,332` | `MEMBER` chính chủ; sau `APPROVED` mới xuất hiện ở `GET /coaches/:coachId/outcomes` | `runtime_verified (CAPI-08b: PG17 + anonymous/name/withdraw emulator)` |
 
 ### 7. Nhắn tin, Gọi thoại/video, Thông báo in-app & Realtime (`CAPI-09`, `CAPI-10`, `CAPI-11`)
 
@@ -133,3 +133,10 @@ Trong `backend/src/app.js:160`:
 | Tạo cuộc gọi, lấy incoming, trạng thái & token LiveKit | `GET /calls`, `GET /calls/incoming`, `GET/PATCH /calls/:callId`, `POST /calls`, `POST /calls/:callId/access-tokens` | `CallsApi` | `calls.routes.js` | Cần cấu hình `LIVEKIT_*` / `CALL_TOKEN_SERVICE_URL` để vào phòng thật (nếu thiếu -> `503`) | `runtime_verified (GET PG17 + Emulator)` / `code_present (POST/PATCH/token)` |
 | Hộp thư thông báo chung, preferences & FCM token | `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`, `GET/PUT /notifications/preferences`, `POST/DELETE /notifications/device-tokens` | `NotificationsApi` | `notifications.routes.js` | Authenticated; push FCM thực cần `FCM_*` | `runtime_verified (GET + device-tokens Emulator)` / `code_present (PATCH/PUT)` |
 | Kênh Realtime SSE | `GET /realtime/subscription` | `realtime` client | `realtime.js:60` | Authenticated | `runtime_verified (Emulator)` |
+
+### CAPI-08 verification update (Codex takeover)
+
+- Early termination V2 create/respond: PostgreSQL lifecycle and Coach–Member acceptance on emulator verified; see `capi-08-termination-outcomes.md`.
+- Outcomes upload/create/delete and participant/outsider photo ACL: PostgreSQL with LOCAL disk storage verified.
+- Member consent: emulator anonymous approval → name opt-in → withdrawal with photo removal; API/DB and old URL checks agree. Proxy private cache 60s; owner-signed URL TTL 300s while READY.
+- 08b error/toggle changes: widget regression verified; final source APK smoke remains CAPI-13.
