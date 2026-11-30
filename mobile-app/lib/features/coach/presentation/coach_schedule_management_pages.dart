@@ -22,8 +22,11 @@ const List<String> _kWorkSlotCatalog = <String>[
   '11:00',
   '12:00',
   '12:30',
+  '13:30',
   '14:00',
+  '15:00',
   '15:30',
+  '16:30',
   '17:00',
   '17:30',
   '18:30',
@@ -55,10 +58,10 @@ const List<({String id, String label, List<String> slots})> _kSchedulePresets =
           '07:30',
           '09:00',
           '10:30',
-          '14:00',
-          '15:30',
-          '17:30',
-          '19:00',
+          '12:00',
+          '13:30',
+          '15:00',
+          '16:30',
         ],
       ),
     ];
@@ -368,12 +371,41 @@ class _CoachWorkWeekPageState extends State<CoachWorkWeekPage> {
         });
         return;
       }
+      final sorted = List<String>.from(entry.value)..sort();
+      final minutes = <int>[];
+      var validFormat = true;
+      for (final slot in sorted) {
+        final parts = slot.split(':');
+        final h = parts.length == 2 ? int.tryParse(parts[0]) : null;
+        final m = parts.length == 2 ? int.tryParse(parts[1]) : null;
+        if (h == null || m == null) {
+          validFormat = false;
+          break;
+        }
+        minutes.add(h * 60 + m);
+      }
+      final isContiguous =
+          validFormat &&
+          minutes.isNotEmpty &&
+          minutes.last + 90 <= 1440 &&
+          [
+            for (var i = 1; i < minutes.length; i++)
+              minutes[i] - minutes[i - 1] == 90,
+          ].every((ok) => ok);
+      if (!isContiguous) {
+        setState(() {
+          _saveError =
+              '${_kFullWeekdayLabels[entry.key]} cần các khung 90 phút liên tiếp nhau.';
+          _expandedWeekday = entry.key;
+        });
+        return;
+      }
     }
 
     final payloadDays = <CoachRecord>[
       for (var wd = 1; wd <= 7; wd++)
         if (_daySlots.containsKey(wd))
-          {'weekday': wd, 'starts': _daySlots[wd]!},
+          {'weekday': wd, 'starts': List<String>.from(_daySlots[wd]!)..sort()},
     ];
 
     if (widget.previewMode || _client == null) {
@@ -878,7 +910,7 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
   void initState() {
     super.initState();
     final gymNow = _toGymLocal(DateTime.now());
-    _selectedDate = DateTime(
+    _selectedDate = DateTime.utc(
       gymNow.year,
       gymNow.month,
       gymNow.day,
@@ -1005,13 +1037,11 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
       final api = CoachV2Api(client);
       final blocks = await api.list('/coach-bookings/blocks');
       List<CoachRecord> days = widget.initialDays ?? const [];
-      if (days.isEmpty && coachId.isNotEmpty) {
-        try {
-          final schedule = await api.get('/coaches/$coachId/work-slots');
-          days = (schedule['days'] as List? ?? const [])
-              .map((row) => Map<String, dynamic>.from(row as Map))
-              .toList();
-        } catch (_) {}
+      if (widget.initialDays == null && coachId.isNotEmpty) {
+        final schedule = await api.get('/coaches/$coachId/work-slots');
+        days = (schedule['days'] as List? ?? const [])
+            .map((row) => Map<String, dynamic>.from(row as Map))
+            .toList();
       }
       if (!mounted) return;
       setState(() {
@@ -1047,12 +1077,19 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
         if (starts.isNotEmpty) return starts;
       }
     }
-    return const ['06:00', '09:00', '14:00', '18:00', '19:30'];
+    if (widget.previewMode ||
+        (widget.initialDays != null && widget.initialDays!.isNotEmpty) ||
+        _client == null) {
+      return const ['06:00', '09:00', '14:00', '18:00', '19:30'];
+    }
+    return const [];
   }
 
   void _ensureSelectedSlotValid() {
     final slots = _slotsForSelectedDate();
-    if (slots.isNotEmpty && !slots.contains(_selectedSlot)) {
+    if (slots.isEmpty) {
+      _selectedSlot = '';
+    } else if (!slots.contains(_selectedSlot)) {
       _selectedSlot = slots.first;
     }
   }
@@ -1081,7 +1118,7 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final gymToday = _toGymLocal(DateTime.now());
-    final first = DateTime(gymToday.year, gymToday.month, gymToday.day);
+    final first = DateTime.utc(gymToday.year, gymToday.month, gymToday.day);
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate.isBefore(first) ? first : _selectedDate,
@@ -1109,13 +1146,19 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
     );
     if (picked == null || !mounted) return;
     setState(() {
-      _selectedDate = picked;
+      _selectedDate = DateTime.utc(picked.year, picked.month, picked.day);
       _formError = null;
       _ensureSelectedSlotValid();
     });
   }
 
   Future<void> _submitBlock() async {
+    if (_selectedSlot.isEmpty) {
+      setState(
+        () => _formError = 'Ngày đã chọn chưa có lịch làm việc tuần cố định.',
+      );
+      return;
+    }
     final reason = _reasonController.text.trim();
     if (reason.isEmpty) {
       setState(() => _formError = 'Vui lòng nhập lý do khóa ca.');
@@ -1362,35 +1405,46 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 6),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        for (final slot in slots)
-                                          Builder(
-                                            builder: (context) {
-                                              final alreadyBlocked =
-                                                  _isSlotBlockedOnDate(
-                                                    _selectedDate,
-                                                    slot,
-                                                  );
-                                              return _SchedulePillButton(
-                                                label: alreadyBlocked
-                                                    ? '${_format90MinRange(slot)} · Đã khóa'
-                                                    : _format90MinRange(slot),
-                                                selected: _selectedSlot == slot,
-                                                disabled: alreadyBlocked,
-                                                onTap: alreadyBlocked
-                                                    ? null
-                                                    : () => setState(
-                                                        () => _selectedSlot =
-                                                            slot,
-                                                      ),
-                                              );
-                                            },
-                                          ),
-                                      ],
-                                    ),
+                                    if (slots.isEmpty)
+                                      Text(
+                                        'Ngày đã chọn chưa mở khung giờ làm việc tuần.',
+                                        style: TextStyle(
+                                          color: colors.textSecondary,
+                                          fontSize: 12.5,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      )
+                                    else
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          for (final slot in slots)
+                                            Builder(
+                                              builder: (context) {
+                                                final alreadyBlocked =
+                                                    _isSlotBlockedOnDate(
+                                                      _selectedDate,
+                                                      slot,
+                                                    );
+                                                return _SchedulePillButton(
+                                                  label: alreadyBlocked
+                                                      ? '${_format90MinRange(slot)} · Đã khóa'
+                                                      : _format90MinRange(slot),
+                                                  selected:
+                                                      _selectedSlot == slot,
+                                                  disabled: alreadyBlocked,
+                                                  onTap: alreadyBlocked
+                                                      ? null
+                                                      : () => setState(
+                                                          () => _selectedSlot =
+                                                              slot,
+                                                        ),
+                                                );
+                                              },
+                                            ),
+                                        ],
+                                      ),
                                     const SizedBox(height: 12),
                                     Text(
                                       'Lý do khóa ca',
@@ -1482,7 +1536,7 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
                                           ? 'Đang xử lý…'
                                           : 'Khóa ca 90 phút này',
                                       icon: Icons.lock_clock_rounded,
-                                      onPressed: _mutating
+                                      onPressed: (_mutating || slots.isEmpty)
                                           ? null
                                           : _submitBlock,
                                     ),
