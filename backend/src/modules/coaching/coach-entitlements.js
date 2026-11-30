@@ -166,31 +166,38 @@ async function settleLockedHold(client, holdId, paid, amount) {
   if (!current && seats > Math.min(8, hold.member_limit)) return release('FAILED', 'COACH_FULL');
 
   let eligible = false;
+  let renewal = false;
   if (current) {
     const { rows: [existing] } = await client.query(
-      `SELECT (original_ends_on + frozen_days_total + 8)::text AS late_from,
-         (original_ends_on + frozen_days_total + 8 + $2::int - 1)::text AS late_through,
-         ($3::date + remaining_sessions)::text AS early_from,
-         ($3::date + remaining_sessions + $2::int - 1)::text AS early_through,
+      `SELECT e.id, (e.original_ends_on + e.frozen_days_total + 8)::text AS late_from,
+         (e.original_ends_on + e.frozen_days_total + 8 + $2::int - 1)::text AS late_through,
+         ($3::date + e.remaining_sessions)::text AS early_from,
+         ($3::date + e.remaining_sessions + $2::int - 1)::text AS early_through,
          EXISTS (SELECT 1 FROM coach_entitlements WHERE relationship_id = $1
            AND status = 'QUEUED') AS queued
-       FROM coach_entitlements WHERE relationship_id = $1 AND status = 'ACTIVE'`,
+       FROM coach_relationships r LEFT JOIN coach_entitlements e
+         ON e.relationship_id = r.id AND e.status = 'ACTIVE'
+       WHERE r.id = $1`,
       [current.id, hold.duration_days, hold.today],
     );
     if (!existing || existing.queued) return release('FAILED', 'QUEUED_UNAVAILABLE');
-    // T2 §2 D2: check both late (expiry+grace) and early (fast completion) QUEUED windows
-    eligible = await hasCoachCapacity(client, hold.coach_id, {
-      from: existing.late_from,
-      through: existing.late_through,
-      remaining: hold.session_count,
-      memberId: hold.member_id,
-    }) && await hasCoachCapacity(client, hold.coach_id, {
-      from: existing.early_from,
-      through: existing.early_through,
-      remaining: hold.session_count,
-      memberId: hold.member_id,
-    });
-  } else {
+    renewal = Boolean(existing.id);
+    if (renewal) {
+      // T2 §2 D2: check both late (expiry+grace) and early (fast completion) QUEUED windows
+      eligible = await hasCoachCapacity(client, hold.coach_id, {
+        from: existing.late_from,
+        through: existing.late_through,
+        remaining: hold.session_count,
+        memberId: hold.member_id,
+      }) && await hasCoachCapacity(client, hold.coach_id, {
+        from: existing.early_from,
+        through: existing.early_through,
+        remaining: hold.session_count,
+        memberId: hold.member_id,
+      });
+    }
+  }
+  if (!renewal) {
     eligible = await hasCoachCapacity(client, hold.coach_id, {
       from: hold.today,
       through: hold.through,
@@ -216,7 +223,7 @@ async function settleLockedHold(client, holdId, paid, amount) {
       [relationshipId, hold.member_id, hold.coach_id],
     );
   }
-  const entitlementStatus = current ? 'QUEUED' : 'ACTIVE';
+  const entitlementStatus = renewal ? 'QUEUED' : 'ACTIVE';
   await client.query(
     `INSERT INTO coach_entitlements (
        id, hold_id, original_hold_id, relationship_id, member_id, coach_id,
@@ -235,8 +242,8 @@ async function settleLockedHold(client, holdId, paid, amount) {
       hold.amount,
       hold.session_count,
       hold.duration_days,
-      current ? null : hold.today,
-      current ? null : hold.through,
+      renewal ? null : hold.today,
+      renewal ? null : hold.through,
       entitlementStatus,
     ],
   );
