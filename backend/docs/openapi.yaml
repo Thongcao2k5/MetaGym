@@ -4,7 +4,7 @@ info:
   version: 1.1.0
   description: >
     Tài liệu OpenAPI 3.0 (Swagger) cho toàn bộ hệ thống **Meta Gym**, đối chiếu trực tiếp với PostgreSQL schema
-    (`database/migrations/0001`–`0046`) và 310 route Express trên `/api/v1`.
+    (`database/migrations/0001`–`0047`) và 316 route Express trên `/api/v1`.
 
 
     ### Quy ước chung cho Dev
@@ -1208,9 +1208,18 @@ paths:
           required: false
           schema:
             type: string
+            pattern: "^[A-Z0-9][A-Z0-9_-]{1,39}$"
       responses:
         "200":
           description: Báo giá gói Coach kèm phần trăm giảm và giá thực trả
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /coach-payment-holds/{id}:
     get:
       tags:
@@ -3277,6 +3286,160 @@ paths:
           description: Đã xóa voucher
         "409":
           description: Voucher đã phát sinh lượt sử dụng
+  /loyalty/me:
+    get:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Tóm tắt ví Meta Points, hạng thành viên và ưu đãi chưa dùng của Hội viên
+      responses:
+        "200":
+          description: Thông tin điểm khả dụng, điểm xét hạng, hạng hiện tại và đặc quyền
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /loyalty/rewards:
+    get:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Danh sách ưu đãi Meta Points đang mở đổi (`loyalty_rewards`)
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ALL
+              - VOUCHER
+              - SERVICE
+            default: ALL
+      responses:
+        "200":
+          description: Danh sách ưu đãi khả dụng
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /loyalty/redemptions/me:
+    get:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Danh sách ưu đãi đã đổi của Hội viên (`loyalty_redemptions`)
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ALL
+              - UNUSED
+              - USED
+              - EXPIRED
+            default: ALL
+      responses:
+        "200":
+          description: Danh sách ưu đãi đã đổi của tôi
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /loyalty/redemptions:
+    post:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Đổi Điểm khả dụng lấy voucher hoặc lượt dịch vụ (`loyalty_rewards` -> `loyalty_redemptions`)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Khóa chống đổi trùng khi client retry
+          schema:
+            type: string
+            maxLength: 100
+      requestBody:
+        required: true
+        description: Mã UUID ưu đãi muốn đổi
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - rewardId
+              properties:
+                rewardId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Trả lại kết quả đổi điểm trước đó (idempotent replay)
+        "201":
+          description: Đổi ưu đãi thành công
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Không đủ điểm (`INSUFFICIENT_POINTS`) hoặc hết lượt đổi (`REWARD_OUT_OF_STOCK`)
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /loyalty/redemptions/{redemptionId}/use:
+    post:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Xác nhận sử dụng ưu đãi đã đổi (`UNUSED` -> `USED`)
+      parameters:
+        - name: redemptionId
+          in: path
+          required: true
+          description: UUID bản ghi ưu đãi đã đổi
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Đã đánh dấu ưu đãi được sử dụng
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Đang giữ bởi thanh toán PENDING (`VOUCHER_IN_USE`), hết hạn (`REDEMPTION_EXPIRED`) hoặc đã dùng (`VOUCHER_ALREADY_USED`)
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /loyalty/transactions/me:
+    get:
+      tags:
+        - 06. Vouchers & Promotions
+      summary: Lịch sử giao dịch Meta Points của Hội viên (`loyalty_point_transactions`)
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ALL
+              - EARN
+              - SPEND
+              - ADJUST
+            default: ALL
+      responses:
+        "200":
+          description: Lịch sử cộng/trừ điểm
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /admin/coach-entitlements:
     get:
       tags:
