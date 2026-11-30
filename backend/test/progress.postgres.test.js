@@ -319,6 +319,8 @@ test('PostgreSQL progress logs stay private, paginate and survive relationship e
       await database.query('DELETE FROM payments WHERE id = $1', [paymentId]);
       await database.query('DELETE FROM payments WHERE id = $1', [secondPaymentId]);
       await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3, $4, $5)',
+        [adminId, memberId, coachId, outsiderId, secondMemberId]);
       await database.query('DELETE FROM users WHERE id IN ($1, $2, $3, $4, $5)',
         [adminId, memberId, coachId, outsiderId, secondMemberId]);
       await new Promise((resolve) => server.close(resolve));

@@ -184,6 +184,8 @@ test('PostgreSQL payment and coaching flow preserves ownership, capacity and his
       await database.query('DELETE FROM membership_plans WHERE id IN ($1, $2, $3)', [planId, dayPlanId, yearPlanId]);
       await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [coachId]);
       await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [adminId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3, $4)',
+        [adminId, memberId, coachId, otherId]);
       await database.query('DELETE FROM users WHERE id IN ($1, $2, $3, $4)',
         [adminId, memberId, otherId, coachId]);
       await new Promise((resolve) => server.close(resolve));

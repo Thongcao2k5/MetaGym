@@ -64,13 +64,18 @@ test(
 
     t.after(async () => {
       await new Promise((resolve) => server.close(resolve));
-      await database.query(`DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId, activeMemberId, pausedMemberId, endedMemberId]]).catch(() => {});
-      await database.query(`DELETE FROM nutrition_guides WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]).catch(() => {});
-      await database.query(`DELETE FROM nutrition_foods WHERE id = ANY($1::uuid[])`, [[foodChickenId, foodOatsId, foodHiddenId]]).catch(() => {});
-      await database.query(`DELETE FROM coach_relationships WHERE id = ANY($1::uuid[])`, [[relActiveId, relPausedId, relEndedId]]).catch(() => {});
-      await database.query(`DELETE FROM coach_profiles WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId]]).catch(() => {});
-      await database.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[coachAId, coachBId, activeMemberId, pausedMemberId, endedMemberId]]).catch(() => {});
       await database.end();
+      const cleanup = new pg.Pool({ connectionString: databaseUrl });
+      try {
+        await cleanup.query(`DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId, activeMemberId, pausedMemberId, endedMemberId]]);
+        await cleanup.query(`DELETE FROM nutrition_guide_revisions WHERE guide_id IN
+          (SELECT id FROM nutrition_guides WHERE coach_id = ANY($1::uuid[]))`, [[coachAId, coachBId]]);
+        await cleanup.query(`DELETE FROM nutrition_guides WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]);
+        await cleanup.query(`DELETE FROM nutrition_foods WHERE id = ANY($1::uuid[])`, [[foodChickenId, foodOatsId, foodHiddenId]]);
+        await cleanup.query(`DELETE FROM coach_relationships WHERE id = ANY($1::uuid[])`, [[relActiveId, relPausedId, relEndedId]]);
+        await cleanup.query(`DELETE FROM coach_profiles WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId]]);
+        await cleanup.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [[coachAId, coachBId, activeMemberId, pausedMemberId, endedMemberId]]);
+      } finally { await cleanup.end(); }
     });
 
     for (const [id, email, role, name] of [

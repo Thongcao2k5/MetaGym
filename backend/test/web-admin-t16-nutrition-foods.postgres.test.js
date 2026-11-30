@@ -325,6 +325,7 @@ test('T16: Admin nutrition-foods search/filter/pagination, trg_freeze_nutrition_
         await database.query('DELETE FROM coach_relationships WHERE id = $1', [relationshipId]);
         await database.query('DELETE FROM member_profiles WHERE user_id = $1', [memberId]);
         await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [coachId]);
+        await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [[adminId, memberId, coachId]]);
         await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[adminId, memberId, coachId]]);
         await database.query('COMMIT');
       } catch (error) {

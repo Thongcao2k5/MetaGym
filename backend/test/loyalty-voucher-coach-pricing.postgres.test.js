@@ -27,6 +27,9 @@ function tokenFor(id, role) {
 }
 
 async function createIsolatedFixtures(database) {
+  const originalPlan = (await database.query(
+    "SELECT status, price, session_count, duration_days FROM coach_package_plans WHERE code = 'BASIC'",
+  )).rows[0];
   const existingAdmin = (await database.query(`SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1`)).rows[0];
   const createdAdmin = !existingAdmin;
   const admin = existingAdmin?.id ?? randomUUID();
@@ -75,10 +78,10 @@ async function createIsolatedFixtures(database) {
      VALUES ($1, 2000, 1000)`,
     [member],
   );
-  return { admin, createdAdmin, coach, member, planId };
+  return { admin, createdAdmin, coach, member, planId, originalPlan };
 }
 
-async function cleanupFixtures(database, { admin, createdAdmin, coach, member, planId }) {
+async function cleanupFixtures(database, { admin, createdAdmin, coach, member, planId, originalPlan }) {
   await database.query('DELETE FROM simulated_refunds WHERE relationship_id IN (SELECT id FROM coach_relationships WHERE coach_id = $1)', [coach]);
   await database.query('DELETE FROM coach_lock_incidents WHERE coach_id = $1 OR member_id = $2', [coach, member]);
   await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [[coach, member]]);
@@ -93,7 +96,9 @@ async function cleanupFixtures(database, { admin, createdAdmin, coach, member, p
   await database.query('DELETE FROM loyalty_redemptions WHERE member_id = $1', [member]);
   await database.query('DELETE FROM loyalty_accounts WHERE member_id = $1', [member]);
   await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
-  await database.query("UPDATE coach_package_plans SET status = 'INACTIVE', price = 0 WHERE code = 'BASIC'");
+  await database.query(`UPDATE coach_package_plans SET status = $1, price = $2,
+    session_count = $3, duration_days = $4 WHERE code = 'BASIC'`,
+  [originalPlan.status, originalPlan.price, originalPlan.session_count, originalPlan.duration_days]);
   await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [coach]);
   await database.query('DELETE FROM member_profiles WHERE user_id = $1', [member]);
   await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [admin]);

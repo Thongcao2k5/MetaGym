@@ -61,6 +61,7 @@ test('MoMo validates payment, renews once and preserves failures in history', { 
       await database.query('DELETE FROM member_memberships WHERE member_id = $1', [member]);
       await database.query('DELETE FROM payments WHERE member_id = $1', [member]);
       await database.query('DELETE FROM membership_plans WHERE id = $1', [plan]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2)', [member, fixtureAdmin]);
       await database.query('DELETE FROM users WHERE id = $1', [member]);
       if (insertedAdmin.rowCount > 0) {
         await database.query('DELETE FROM users WHERE id = $1', [fixtureAdmin]);

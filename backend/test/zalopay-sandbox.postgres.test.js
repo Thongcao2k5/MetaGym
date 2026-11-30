@@ -55,6 +55,7 @@ test('ZaloPay requires a provider query with the expected amount and renews once
       await database.query('DELETE FROM member_memberships WHERE member_id IN ($1, $2)', [member, other]);
       await database.query('DELETE FROM payments WHERE member_id IN ($1, $2)', [member, other]);
       await database.query('DELETE FROM membership_plans WHERE id = $1', [plan]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3)', [admin, member, other]);
       await database.query('DELETE FROM users WHERE id IN ($1, $2)', [member, other]);
       if (insertedAdmin.rowCount > 0) {
         await database.query('DELETE FROM users WHERE id = $1', [admin]);

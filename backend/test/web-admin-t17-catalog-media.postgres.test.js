@@ -403,7 +403,9 @@ test('T17: Admin public media upload (GYM/EQUIPMENT) and strict privacy isolatio
         const body = (await upload.json()).data;
         assert.equal(body.purpose, purpose);
         assert.equal(body.accessScope, 'PUBLIC');
-        assert.equal(body.publicUrl, `/api/v1/media/public/${body.id}`);
+        const publicUrl = new URL(body.publicUrl, base);
+        assert.equal(publicUrl.pathname, `/api/v1/media/public/${body.id}`);
+        assert.equal(publicUrl.searchParams.get('v'), body.id);
 
         const dbRow = await database.query(
           'SELECT purpose, access_scope, status, storage_key FROM media_assets WHERE id = $1',
@@ -414,7 +416,7 @@ test('T17: Admin public media upload (GYM/EQUIPMENT) and strict privacy isolatio
         assert.equal(dbRow.rows[0].status, 'READY');
 
         // Publicly readable via GET /api/v1/media/public/:mediaId
-        const publicRead = await fetch(`${base}/api/v1/media/public/${body.id}`);
+        const publicRead = await fetch(publicUrl);
         assert.equal(publicRead.status, 200);
         assert.equal(publicRead.headers.get('content-type'), 'image/png');
         assert.match(publicRead.headers.get('cache-control') ?? '', /public/);
@@ -424,8 +426,19 @@ test('T17: Admin public media upload (GYM/EQUIPMENT) and strict privacy isolatio
         );
       }
 
+      // Avatars are public profile media; this permission grants no access to private photos.
+      const avatarUpload = await fetch(`${base}/api/v1/media/images`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'image/png', 'x-image-purpose': 'AVATAR' },
+        body: pngBytes,
+      });
+      assert.equal(avatarUpload.status, 201);
+      const avatar = (await avatarUpload.json()).data;
+      assert.equal(avatar.accessScope, 'PUBLIC');
+      assert.equal((await database.query('SELECT owner_id FROM media_assets WHERE id=$1', [avatar.id])).rows[0].owner_id, adminId);
+
       // 2. Admin rejected with 403 FORBIDDEN for all private purposes
-      for (const forbiddenPurpose of ['PROGRESS_PHOTO', 'MEAL_PHOTO', 'MESSAGE', 'COACH_OUTCOME', 'AVATAR']) {
+      for (const forbiddenPurpose of ['PROGRESS_PHOTO', 'MEAL_PHOTO', 'MESSAGE', 'COACH_OUTCOME']) {
         const res = await fetch(`${base}/api/v1/media/images`, {
           method: 'POST',
           headers: {

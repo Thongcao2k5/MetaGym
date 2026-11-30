@@ -25,10 +25,14 @@ async function getMe(base, bearer) {
 }
 
 test('authenticated requests reconcile expired and scheduled memberships',
-  { skip: !databaseUrl }, async () => {
+  { skip: !databaseUrl }, async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const app = createApp({ database, jwtSecret: secret });
     const server = app.listen(0);
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await database.end();
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
     const adminId = randomUUID();
     const coachId = randomUUID();
@@ -136,9 +140,9 @@ test('authenticated requests reconcile expired and scheduled memberships',
       await database.query('DELETE FROM payments WHERE id = ANY($1)', [paymentIds]);
       await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
       await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [coachId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3, $4)',
+        [adminId, coachId, renewedMemberId, expiredMemberId]);
       await database.query('DELETE FROM users WHERE id IN ($1, $2, $3, $4)',
         [adminId, coachId, renewedMemberId, expiredMemberId]);
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
     }
   });
