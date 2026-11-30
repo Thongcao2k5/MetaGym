@@ -47,6 +47,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   String? _actionError;
   bool _loading = true;
   bool _busy = false;
+  bool _terminationLoadFailed = false;
 
   @override
   void initState() {
@@ -57,16 +58,24 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
-      _member = null;
-      _requests = const [];
-      _outcomes = const [];
       _error = null;
       _outcomesError = null;
       _actionError = null;
     });
     try {
       final member = await widget.service.getMember(widget.memberId);
-      final requests = await widget.service.getTerminationRequests();
+      List<CoachTerminationRequest> requests = _requests;
+      var terminationLoadFailed = false;
+      String? actionError;
+      try {
+        requests = await widget.service.getTerminationRequests();
+      } on ApiException catch (error) {
+        terminationLoadFailed = true;
+        actionError = error.message;
+      } catch (_) {
+        terminationLoadFailed = true;
+        actionError = 'Không tải được trạng thái yêu cầu kết thúc sớm.';
+      }
       List<CoachOutcomeCase> outcomes = const [];
       String? outcomesError;
       if (mounted) {
@@ -86,11 +95,23 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       setState(() {
         _member = member;
         _requests = requests;
+        _terminationLoadFailed = terminationLoadFailed;
+        _actionError = actionError;
         _outcomes = outcomes;
         _outcomesError = outcomesError;
       });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() {
+          if (error.statusCode == 403 || error.statusCode == 404) {
+            _member = null;
+            _requests = const [];
+            _outcomes = const [];
+            _terminationLoadFailed = false;
+          }
+          _error = error.message;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Không tải được hồ sơ hội viên.');
     } finally {
@@ -452,11 +473,11 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
               .firstOrNull;
     final canRequestTermination =
         member != null &&
+        !_terminationLoadFailed &&
         openTermination == null &&
         (member.status == 'ACTIVE' ||
             (member.status == 'PAUSED' &&
-                (member.pauseReason == null ||
-                    member.pauseReason == 'MEMBERSHIP_EXPIRED')));
+                member.pauseReason == 'MEMBERSHIP_EXPIRED'));
     final showHealth =
         member != null &&
         member.status == 'ACTIVE' &&
@@ -764,21 +785,21 @@ class _MemberHeroCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          child: Text(
-                            member.memberFullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        Text(
+                          member.memberFullName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         CoachingPill(
                           label: member.statusLabel,
                           tone: isActive
