@@ -8,7 +8,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 ///
 /// Tuân thủ `DESIGN.md`: dùng bề mặt đặc Level 1 (`surfaceSolid`, không blur),
 /// màu ngữ nghĩa cảnh báo (`warning`) / đồng bộ (`info`) / lỗi (`error`), chữ `12px`
-/// Be Vietnam Pro tương phản >= 4.5:1 và nút đóng đạt vùng chạm tối thiểu `44x44`.
+/// Be Vietnam Pro tương phản >= 4.5:1 và nút đóng đạt vùng chạm tối thiểu `48x48`.
 class OfflineCacheBannerOverlay extends StatelessWidget {
   const OfflineCacheBannerOverlay({
     required this.controller,
@@ -58,14 +58,16 @@ class OfflineCacheBannerOverlay extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final visible = controller.shouldShowBanner;
-        return Stack(
+        return Column(
           children: [
-            child,
             if (visible)
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 8,
-                left: 16,
-                right: 16,
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  MediaQuery.paddingOf(context).top + 8,
+                  16,
+                  8,
+                ),
                 child: _OfflineBannerCard(
                   message: formatBannerMessage(controller),
                   isSyncing: controller.isSyncing,
@@ -74,6 +76,13 @@ class OfflineCacheBannerOverlay extends StatelessWidget {
                   onDismiss: controller.dismissBanner,
                 ),
               ),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: visible,
+                child: child,
+              ),
+            ),
           ],
         );
       },
@@ -153,8 +162,8 @@ class _OfflineBannerCard extends StatelessWidget {
                   button: true,
                   label: 'Ẩn thông báo ngoại tuyến',
                   child: SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
                     child: MetaGymTap(
                       key: const Key('offline-cache-banner-dismiss'),
                       onTap: onDismiss,

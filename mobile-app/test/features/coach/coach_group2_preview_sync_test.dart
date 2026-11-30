@@ -470,7 +470,7 @@ class _Group2CoachApiAdapter implements HttpClientAdapter {
     for (var wd = 1; wd <= 6; wd++)
       {
         'weekday': wd,
-        'starts': ['06:00', '09:00', '14:00', '18:00'],
+        'starts': ['06:00', '07:30', '09:00', '10:30'],
       },
   ];
 

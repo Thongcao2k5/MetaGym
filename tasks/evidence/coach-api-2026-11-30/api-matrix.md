@@ -140,3 +140,18 @@ Trong `backend/src/app.js:160`:
 - Outcomes upload/create/delete and participant/outsider photo ACL: PostgreSQL with LOCAL disk storage verified.
 - Member consent: emulator anonymous approval → name opt-in → withdrawal with photo removal; API/DB and old URL checks agree. Proxy private cache 60s; owner-signed URL TTL 300s while READY.
 - 08b error/toggle changes: widget regression verified; final source APK smoke remains CAPI-13.
+
+### CAPI-09–13 verification update (Codex takeover)
+
+These later checks supersede the earlier `code_present` status above for the listed operations. They apply to the local test stack, not Render deployment.
+
+| Contract | Actual verification |
+|---|---|
+| Conversation text, native image upload and read-state | Coach and Member emulator sessions exchanged messages and received images; actual media/message IDs and one-row idempotency/read-state verified. `capi-09-messaging.md` |
+| Calls create/incoming/answer/reject/end/history/token | PostgreSQL/HTTP + verified local SDK JWT grants + Flutter tests. Real LiveKit audio/video **deferred by user**. `capi-10-11-provider-contracts.md` |
+| AI create/rename/messages/retry/delete/ownership | PostgreSQL/HTTP with local responder; absent provider 503 and duplicate request protection verified. Real model output **deferred by user**. |
+| Notifications dispatch/dedupe/preferences/read/read-all/device tokens | PostgreSQL/HTTP plus injected FCM adapter; route payload, ownership, unread counts, token reassignment and unregister verified. Physical FCM delivery **deferred by user**. |
+| Coach professional profile and avatar upload/read/delete | Actual local API, new login and emulator professional form/avatar; UI deletion, profile null and old avatar URL 404. Fixed duplicated API prefix. `capi-12-profile-runtime.md` |
+| Live login / native UI | Demo and simulated biometric controls hidden with demo false. Final APK, 375dp, text 1.3, Light/Dark/reduced blur, API-down/retry, revoked session returning to login verified. |
+| First paid entitlement on existing relationship | Fixed settlement; PostgreSQL regression preserves original relationship and ACTIVE first package, amount mismatch/idempotency/capacity guards. `capi-13-first-package-fix.md` |
+| Overall acceptance | Flutter 490/490; backend 180 passed / 2 failed / 1 external Supabase skip. Two Admin privacy assertions conflict with the existing Admin profile-edit contract; user policy decision pending. **CAPI-13 not yet signed off**. `capi-13-regression-review.md` |
