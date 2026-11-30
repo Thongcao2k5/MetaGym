@@ -27,6 +27,9 @@ const FORBIDDEN_ADMIN_KEYS = new Set([
   'fitnessgoal',
   'dietarypreferences',
   'dateofbirth',
+  'gender',
+  'experiencelevel',
+  'activitylevel',
   'healthdeclarationcompletedat',
   'journal',
   'chestcm',
@@ -199,6 +202,7 @@ async function cleanupUsers(database, userIds) {
   await database.query('DELETE FROM member_memberships WHERE member_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM payments WHERE member_id = ANY($1::uuid[]) OR created_by = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM admin_audit_logs WHERE admin_id = ANY($1::uuid[])', [userIds]);
+  await database.query('UPDATE users SET avatar_media_id=NULL WHERE id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM media_assets WHERE owner_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM exercises WHERE created_by = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM equipment WHERE created_by = ANY($1::uuid[])', [userIds]);
@@ -434,6 +438,9 @@ test('T18 Group 1: Role Privacy Matrix — ADMIN blocks, zero field leakage, COA
 
       // ADMIN blocked from accessing or uploading private media
       for (const { mediaId, purpose } of privateMediaIds) {
+        const link = await api(base, `/admin/users/${memberId}`, adminToken, 'PATCH', { avatarMediaId: mediaId });
+        assert.equal(link.status, 422, `Private ${purpose} cannot become a public avatar`);
+        assert.equal((await database.query('SELECT avatar_media_id FROM users WHERE id=$1', [memberId])).rows[0].avatar_media_id, null);
         const accessUrlRes = await api(base, `/media/images/${mediaId}/access-url`, adminToken);
         assert.equal(accessUrlRes.status, 404, `ADMIN must not get signed URL for ${purpose}`);
         const publicRes = await fetch(`${base}/api/v1/media/public/${mediaId}`);

@@ -132,6 +132,9 @@ test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition 
             password_hash: '$2b$12$secret2',
             healthNotes: 'Sensitive health note',
             injury_notes: 'Knee injury',
+            gender: 'FEMALE',
+            experience_level: 'ADVANCED',
+            activityLevel: 'HIGH',
             messages: ['private dm'],
             journal: { chestCm: 90 },
             nested: {
@@ -170,7 +173,8 @@ test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition 
       const rawDetailJson = JSON.stringify(detail.body);
       for (const forbidden of [
         'temporaryPassword', 'passwordHash', 'password_hash',
-        'healthNotes', 'injury_notes', 'messages', 'journal', 'fitnessGoal', 'storageKey',
+        'healthNotes', 'injury_notes', 'gender', 'experience_level', 'activityLevel',
+        'messages', 'journal', 'fitnessGoal', 'storageKey',
       ]) {
         assert.equal(rawDetailJson.includes(forbidden), false, `Must redact ${forbidden}`);
       }

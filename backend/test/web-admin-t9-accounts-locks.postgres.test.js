@@ -271,6 +271,22 @@ test('T9: Hard cap 8, operational detail privacy allowlist, password reset, D1 C
         assert.equal(memberDetailJson.includes(forbidden), false, `Admin detail must not expose ${forbidden}`);
       }
 
+      // Operational updates must reject private fields atomically, including null clears.
+      const originalProfile = (await database.query('SELECT * FROM member_profiles WHERE user_id=$1', [m1Id])).rows[0];
+      const originalName = (await database.query('SELECT full_name FROM users WHERE id=$1', [m1Id])).rows[0].full_name;
+      for (const fields of [
+        { dateOfBirth: '1996-08-20', gender: 'FEMALE', heightCm: 180,
+          fitnessGoal: 'Private goal', experienceLevel: 'ADVANCED', activityLevel: 'HIGH', dietaryPreferences: 'Private diet' },
+        { dateOfBirth: null, gender: null, heightCm: null, fitnessGoal: null,
+          experienceLevel: null, activityLevel: null, dietaryPreferences: null },
+      ]) {
+        const denied = await call(base, `/admin/users/${m1Id}`, adminToken, 'PATCH', { fullName: 'Must not apply', ...fields });
+        assert.equal(denied.status, 422);
+        for (const key of Object.keys(fields)) assert.ok(denied.body.error.details.fields[key], key);
+        assert.deepEqual((await database.query('SELECT * FROM member_profiles WHERE user_id=$1', [m1Id])).rows[0], originalProfile);
+        assert.equal((await database.query('SELECT full_name FROM users WHERE id=$1', [m1Id])).rows[0].full_name, originalName);
+      }
+
       // 4. GET /admin/users/:userId/lock-preview for Coach 1 & Member 4
       const coachPreview = await call(base, `/admin/users/${coach1Id}/lock-preview`, adminToken);
       assert.equal(coachPreview.status, 200);

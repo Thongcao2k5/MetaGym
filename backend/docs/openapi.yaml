@@ -730,7 +730,11 @@ paths:
     patch:
       tags:
         - 18. Admin Operations, Dashboard & Audit
-      summary: Cập nhật thông tin user hoặc giới hạn học viên của Coach (Admin)
+      summary: Cập nhật tài khoản vận hành và hồ sơ chuyên môn Coach (Admin)
+      description: >
+        Admin chỉ sửa thông tin liên hệ/tài khoản của Member; các trường hồ sơ cá nhân,
+        thể trạng, mục tiêu và dinh dưỡng bị từ chối, kể cả giá trị null.
+        biography, specialties, qualifications, experienceYears và availabilityNote chỉ dành cho Coach.
       parameters:
         - name: userId
           in: path
@@ -744,7 +748,41 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              additionalProperties: false
+              properties:
+                fullName:
+                  type: string
+                  minLength: 2
+                  maxLength: 120
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  nullable: true
+                avatarMediaId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                biography:
+                  type: string
+                  nullable: true
+                specialties:
+                  type: array
+                  nullable: true
+                  items:
+                    type: string
+                qualifications:
+                  type: string
+                  nullable: true
+                experienceYears:
+                  type: integer
+                  minimum: 0
+                  maximum: 80
+                  nullable: true
+                availabilityNote:
+                  type: string
+                  nullable: true
       responses:
         "200":
           description: Cập nhật thành công

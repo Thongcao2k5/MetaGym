@@ -1,6 +1,6 @@
-# CAPI-13 — local regression review (awaiting Admin policy decision)
+# CAPI-13 — local regression review completed
 
-Date: 2026-11-30. Repository `F:/MetaGym`, branch `feature/mobile/coach-experience`. No push/deployment/remote database changes. **CAPI-13 is not signed off yet.** CAPI-14 remains user-owned.
+Date: 2026-11-30. Repository `F:/MetaGym`, branch `feature/mobile/coach-experience`. No push/deployment/remote database changes. **CAPI-13 is signed off for the agreed local scope**, including the explicit external-provider deferrals below. CAPI-14 remains user-owned.
 
 ## Final source checks
 
@@ -8,20 +8,27 @@ Date: 2026-11-30. Repository `F:/MetaGym`, branch `feature/mobile/coach-experien
 |---|---|
 | PostgreSQL 17, fresh schema | 47 migrations applied; schema assertions passed; no migration files changed |
 | Backend `npm run check` | exit 0 |
-| Backend `TEST_DATABASE_URL=.../capi13_core_final npm test -- --test-timeout=30000` | **183 tests: 180 passed, 2 failed, 1 skipped**, no cancelled tests |
+| Backend `TEST_DATABASE_URL=.../capi13_admin_policy_final npm test -- --test-timeout=30000` | **190 tests: 189 passed, 0 failed, 1 skipped**, no cancelled tests |
 | Flutter analyze `--no-fatal-infos` | exit 0; 0 errors, 0 warnings, 12 existing info diagnostics |
-| Full Flutter tests | **490/490 passed** |
+| Full Flutter tests | **490/490 passed**; Flutter source unchanged by the final Admin policy fix |
+| Full Admin web tests / build | **65/65 passed**, build exit 0 |
 | Debug APK | Built and installed; `APP_ENV=emulator`, `API_BASE_URL=http://10.0.2.2:3058/api/v1`, `ENABLE_LOCAL_DEMO=false` |
 | Diff whitespace | `git diff --check` clean |
 
 The one skipped test is the external Supabase Storage test, which requires separate credentials. Actual disk-backed media is covered by the LOCAL storage integration tests and emulator uploads. No PostgreSQL integration tests were skipped for lack of `TEST_DATABASE_URL` in this run.
 
-## Remaining failures: one contradictory Admin policy
+## Admin policy resolved by the user on 2026-11-30
 
-- `web-admin-t18-privacy-invariants.postgres.test.js`: `GET /admin/users` returns `dateOfBirth`, rejected by its privacy assertion.
-- `web-admin-t9-accounts-locks.postgres.test.js`: Admin detail returns `heightCm`, rejected by its privacy assertion.
+The user chose **Admin operations only**. The formerly failing T18 list privacy and T9 detail privacy assertions now pass without weakening their restrictions.
 
-`docs/requirements/web-admin-api-contract.md` expressly forbids these Member profile fields in Admin responses. Conversely, `admin-member-update.test.js` expressly requires Admin editing and receiving date of birth, height, fitness goal and dietary preferences, and the current Admin serializer exposes those fields. This requires a product policy decision, not deleting a privacy assertion to make the suite green. A question with both choices has been sent to the user; dependent API/test policy changes remain pending. A final backend run is required after that decision is implemented.
+- Admin Member serializers omit `profile` and date of birth, gender, height, fitness goal, experience level, activity level and dietary preferences. Operational queries no longer join/select Member private profile columns.
+- PATCH rejects writes and null clears of these fields, including mixed payloads with valid contact changes. Rejection leaves both the account and profile unchanged. Contact/account and public Coach professional fields remain supported.
+- Existing audit metadata is filtered recursively on read, including the additional gender/experience/activity keys. New operational audit snapshots contain no private Member profile.
+- Admin detail and edit screens omit the private fields, including when handed a stale response containing them. Contact editing and avatar actions remain available. Browser interaction on actual source with a synthetic local fixture verified the edit form, successful contact save and operations-only detail panel. The browser screenshot command timed out; no screenshot claim is made. PostgreSQL API checks are separate from this browser fixture.
+- A related privacy bypass was caught and closed: PATCH could attach a READY private image as a public avatar. The media must now be AVATAR/PUBLIC/READY; real PostgreSQL regression verifies private media is rejected and the avatar reference remains unchanged.
+- OpenAPI and the Admin contract document record this policy. No Member self-service profile endpoint, stored private profile data or historical raw audit record was deleted.
+
+The full backend run used a new DB with all 47 migrations and schema assertions. The new unit tests were red before the restriction and green afterward; the final strengthened response/audit checks also pass (12/12). No policy decision remains pending.
 
 ## Fixed issues discovered by the full suite
 

@@ -20,6 +20,7 @@ const FORBIDDEN_PRIVACY_KEYS = new Set([
   'healthnotes',
   'injurynotes',
   'healthdeclarationcompletedat',
+  'dateofbirth', 'gender', 'heightcm', 'fitnessgoal', 'experiencelevel', 'activitylevel', 'dietarypreferences',
 ]);
 
 function createMockDb() {
@@ -183,7 +184,7 @@ function createMockDb() {
     }
     if (text.startsWith('SELECT id FROM media_assets')) {
       const asset = mediaAssets.get(params[0]);
-      if (asset && asset.status === 'READY') return { rows: [{ id: asset.id }] };
+      if (asset && asset.status === 'READY' && asset.purpose === 'AVATAR' && asset.access_scope === 'PUBLIC') return { rows: [{ id: asset.id }] };
       return { rows: [] };
     }
     if (text.startsWith('SELECT id, storage_key, purpose FROM media_assets')) {
@@ -390,60 +391,52 @@ async function patchUser(baseUrl, token, userId, body) {
   return { status: res.status, body: await res.json() };
 }
 
-test('PATCH /admin/users/:userId updates Member fullName, email, phone, and DB profile fields with USER_UPDATED audit log', async () => {
+test('Admin updates operational contact fields without exposing or changing Member profile', async () => {
   const db = createMockDb();
+  const beforeProfile = structuredClone(db.profiles.get(MEMBER_ID));
   await withServer(db, async ({ baseUrl, token }) => {
     const res = await patchUser(baseUrl, token, MEMBER_ID, {
-      fullName: '  Nguyễn Văn An  ',
-      email: '  Member.New@MetaGym.VN ',
-      phone: '+84 901 234 567',
-      dateOfBirth: '1996-08-20',
-      gender: 'FEMALE',
-      heightCm: 168.5,
-      fitnessGoal: 'Tăng cơ và tăng thể lực',
-      experienceLevel: 'INTERMEDIATE',
-      activityLevel: 'HIGH',
-      dietaryPreferences: 'Chế độ ăn giàu đạm',
+      fullName: '  Nguyễn Văn An  ', email: '  Member.New@MetaGym.VN ', phone: '+84 901 234 567',
     });
-
     assert.equal(res.status, 200);
-    const data = res.body.data;
-    assert.equal(data.fullName, 'Nguyễn Văn An');
-    assert.equal(data.email, 'member.new@metagym.vn');
-    assert.equal(data.phone, '+84 901 234 567');
-    assert.equal(data.dateOfBirth, '1996-08-20');
-    assert.equal(data.gender, 'FEMALE');
-    assert.equal(data.heightCm, 168.5);
-    assert.equal(data.fitnessGoal, 'Tăng cơ và tăng thể lực');
-    assert.equal(data.experienceLevel, 'INTERMEDIATE');
-    assert.equal(data.activityLevel, 'HIGH');
-    assert.equal(data.dietaryPreferences, 'Chế độ ăn giàu đạm');
-
-    // Profile object structure
-    assert.ok(data.profile);
-    assert.equal(data.profile.dateOfBirth, '1996-08-20');
-    assert.equal(data.profile.gender, 'FEMALE');
-
-    // T18 Privacy compliance: must NOT expose health/injury notes or passwords
-    for (const key of Object.keys(data)) {
-      assert.equal(FORBIDDEN_PRIVACY_KEYS.has(key.toLowerCase()), false, `Forbidden privacy key ${key}`);
+    assert.equal(res.body.data.fullName, 'Nguyễn Văn An');
+    assert.equal(res.body.data.email, 'member.new@metagym.vn');
+    assert.equal(res.body.data.phone, '+84 901 234 567');
+    assert.equal(res.body.data.profile, undefined);
+    const serialized = JSON.stringify({response: res.body, audit: db.auditLogs}).toLowerCase().replaceAll('_', '');
+    for (const key of FORBIDDEN_PRIVACY_KEYS) assert.equal(serialized.includes(`"${key}":`), false, key);
+    for (const key of ['dateOfBirth', 'gender', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
+      assert.equal(key in res.body.data, false, key);
+      assert.equal(JSON.stringify(db.auditLogs).includes('"' + key + '"'), false, key + ' in audit');
     }
-
-    assert.equal(db.auditLogs.length, 1);
-    assert.equal(db.auditLogs[0].action, 'USER_UPDATED');
-    assert.ok(db.auditLogs[0].metadata.changedFields.includes('fullName'));
-    assert.ok(db.auditLogs[0].metadata.changedFields.includes('email'));
-    assert.ok(db.auditLogs[0].metadata.changedFields.includes('dateOfBirth'));
-    assert.ok(db.auditLogs[0].metadata.changedFields.includes('gender'));
-    assert.equal(db.auditLogs[0].metadata.before.email, 'member@metagym.vn');
-    assert.equal(db.auditLogs[0].metadata.after.email, 'member.new@metagym.vn');
-
-    // Empty string phone clears phone to null
-    const clearPhone = await patchUser(baseUrl, token, MEMBER_ID, { phone: '   ' });
-    assert.equal(clearPhone.status, 200);
-    assert.equal(clearPhone.body.data.phone, null);
+    assert.deepEqual(db.profiles.get(MEMBER_ID), beforeProfile);
+    assert.deepEqual(db.auditLogs[0].metadata.changedFields, ['fullName', 'email', 'phone']);
+    const clear = await patchUser(baseUrl, token, MEMBER_ID, {phone: '   '});
+    assert.equal(clear.status, 200);
+    assert.equal(clear.body.data.phone, null);
   });
 });
+
+for (const [field, value] of Object.entries({
+  dateOfBirth: '1996-08-20', gender: 'FEMALE', heightCm: 168.5,
+  fitnessGoal: 'Private goal', experienceLevel: 'INTERMEDIATE', activityLevel: 'HIGH', dietaryPreferences: 'Private diet',
+})) {
+  test(`Admin cannot write or clear private Member field ${field}, including mixed payloads`, async () => {
+    const db = createMockDb();
+    const profile = structuredClone(db.profiles.get(MEMBER_ID));
+    const user = structuredClone(db.users.get(MEMBER_ID));
+    await withServer(db, async ({baseUrl, token}) => {
+      for (const attempt of [value, null]) {
+        const res = await patchUser(baseUrl, token, MEMBER_ID, {fullName: 'Must not apply', [field]: attempt});
+        assert.equal(res.status, 422);
+        assert.ok(res.body.error.details.fields[field]);
+        assert.deepEqual(db.users.get(MEMBER_ID), user);
+        assert.deepEqual(db.profiles.get(MEMBER_ID), profile);
+        assert.equal(db.auditLogs.length, 0);
+      }
+    });
+  });
+}
 
 test('PATCH /admin/users/:userId returns 409 EMAIL_ALREADY_EXISTS on duplicate email without mutating member', async () => {
   const db = createMockDb();

@@ -154,4 +154,8 @@ These later checks supersede the earlier `code_present` status above for the lis
 | Coach professional profile and avatar upload/read/delete | Actual local API, new login and emulator professional form/avatar; UI deletion, profile null and old avatar URL 404. Fixed duplicated API prefix. `capi-12-profile-runtime.md` |
 | Live login / native UI | Demo and simulated biometric controls hidden with demo false. Final APK, 375dp, text 1.3, Light/Dark/reduced blur, API-down/retry, revoked session returning to login verified. |
 | First paid entitlement on existing relationship | Fixed settlement; PostgreSQL regression preserves original relationship and ACTIVE first package, amount mismatch/idempotency/capacity guards. `capi-13-first-package-fix.md` |
-| Overall acceptance | Flutter 490/490; backend 180 passed / 2 failed / 1 external Supabase skip. Two Admin privacy assertions conflict with the existing Admin profile-edit contract; user policy decision pending. **CAPI-13 not yet signed off**. `capi-13-regression-review.md` |
+| Overall acceptance | Flutter 490/490; backend 189 passed / 0 failed / 1 external Supabase skip; Admin web 65/65 and build passed. User selected Admin operations only; API/UI/audit restrictions and formerly failing privacy tests now agree. **CAPI-13 signed off for agreed local scope**. `capi-13-regression-review.md` |
+
+### Admin privacy decision (2026-11-30)
+
+Admin manages contact/account, memberships, payments and operational status. Member private profile fields are omitted from Admin responses and rejected in PATCH, including null clears. Private media cannot be attached as a public avatar. Member self-service and public Coach professional profiles retain their existing contracts. See `capi-13-regression-review.md`. No deployment performed.

@@ -37,26 +37,10 @@ const phonePatchSchema = z.union([
   return PHONE_PATTERN.test(value) && digits.length >= 8 && digits.length <= 15;
 }, 'Số điện thoại không hợp lệ (8–15 chữ số, ví dụ: 0901234567 hoặc +84901234567)');
 
-const GENDER_ENUM = ['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'];
-const EXPERIENCE_LEVEL_ENUM = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
-const ACTIVITY_LEVEL_ENUM = ['LOW', 'MODERATE', 'HIGH'];
-
 const optionalTextSchema = (maxLen, msg) => z.union([
   z.null(),
   z.string().trim().max(maxLen, msg),
 ]).optional().transform((val) => (val === '' ? null : val));
-
-const dateOfBirthSchema = z.union([
-  z.null(),
-  z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày sinh phải có định dạng YYYY-MM-DD'),
-]).optional().transform((val) => (val === '' ? null : val)).refine((val) => {
-  if (val === undefined || val === null) return true;
-  const d = new Date(val);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  const year = d.getUTCFullYear();
-  return year >= 1900 && d <= now;
-}, 'Ngày sinh không hợp lệ (phải từ năm 1900 đến hiện tại)');
 
 const experienceYearsSchema = z.union([
   z.null(),
@@ -73,16 +57,6 @@ const accountPatch = z.strictObject({
   email: z.string().trim().toLowerCase().email('Email đăng nhập không hợp lệ').max(255, 'Email không được vượt quá 255 ký tự').optional(),
   phone: phonePatchSchema,
   avatarMediaId: z.string().uuid('Mã ảnh đại diện không hợp lệ').nullable().optional(),
-  dateOfBirth: dateOfBirthSchema,
-  gender: z.enum(GENDER_ENUM, { errorMap: () => ({ message: 'Giới tính không hợp lệ' }) }).nullable().optional(),
-  heightCm: z.union([
-    z.null(),
-    z.number().min(30, 'Chiều cao tối thiểu 30cm').max(300, 'Chiều cao tối đa 300cm'),
-  ]).optional(),
-  fitnessGoal: optionalTextSchema(500, 'Mục tiêu tập luyện tối đa 500 ký tự'),
-  experienceLevel: z.enum(EXPERIENCE_LEVEL_ENUM, { errorMap: () => ({ message: 'Trình độ tập luyện không hợp lệ' }) }).nullable().optional(),
-  activityLevel: z.enum(ACTIVITY_LEVEL_ENUM, { errorMap: () => ({ message: 'Mức độ vận động không hợp lệ' }) }).nullable().optional(),
-  dietaryPreferences: optionalTextSchema(500, 'Chế độ dinh dưỡng tối đa 500 ký tự'),
   biography: optionalTextSchema(2000, 'Giới thiệu bản thân tối đa 2000 ký tự'),
   specialties: specialtiesSchema,
   qualifications: optionalTextSchema(500, 'Chứng chỉ / Bằng cấp tối đa 500 ký tự'),
@@ -162,23 +136,6 @@ function publicAccount(row) {
       base.coachRelationshipStatus = row.coach_relationship_status ?? null;
       base.coachPauseReason = row.coach_pause_reason ?? null;
     }
-    const profile = {
-      dateOfBirth: row.date_of_birth ? String(row.date_of_birth).slice(0, 10) : null,
-      gender: row.gender ?? null,
-      heightCm: row.height_cm !== undefined && row.height_cm !== null ? Number(row.height_cm) : null,
-      fitnessGoal: row.fitness_goal ?? null,
-      experienceLevel: row.experience_level ?? null,
-      activityLevel: row.activity_level ?? null,
-      dietaryPreferences: row.dietary_preferences ?? null,
-    };
-    base.profile = profile;
-    base.dateOfBirth = profile.dateOfBirth;
-    base.gender = profile.gender;
-    base.heightCm = profile.heightCm;
-    base.fitnessGoal = profile.fitnessGoal;
-    base.experienceLevel = profile.experienceLevel;
-    base.activityLevel = profile.activityLevel;
-    base.dietaryPreferences = profile.dietaryPreferences;
   }
   return base;
 }
@@ -197,12 +154,9 @@ async function fetchAccount(database, id, lock = false) {
     `SELECT u.id, u.email::text, u.full_name, u.phone, u.avatar_media_id, u.role,
             u.status, u.disabled_at, u.disabled_reason, u.last_login_at,
             u.created_at, c.member_limit,
-            c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note,
-            mp.date_of_birth::text AS date_of_birth, mp.gender, mp.height_cm,
-            mp.fitness_goal, mp.experience_level, mp.activity_level, mp.dietary_preferences
+            c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note
      FROM users u
      LEFT JOIN coach_profiles c ON c.user_id = u.id
-     LEFT JOIN member_profiles mp ON mp.user_id = u.id
      WHERE u.id = $1 AND u.role IN ('MEMBER', 'COACH')
      ${lock ? 'FOR UPDATE OF u' : ''}`,
     [id],
@@ -373,8 +327,6 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
                 u.disabled_at, u.disabled_reason, u.last_login_at, u.created_at,
                 c.member_limit,
                 c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note,
-                mp.date_of_birth::text AS date_of_birth, mp.gender, mp.height_cm,
-                mp.fitness_goal, mp.experience_level, mp.activity_level, mp.dietary_preferences,
                 CASE WHEN u.role = 'COACH' THEN coach_occupied_seats(u.id) ELSE NULL END AS used_slots,
                 CASE WHEN u.role = 'MEMBER' THEN (
                   SELECT m.end_date::text
@@ -390,7 +342,6 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
                 rel.pause_reason AS coach_pause_reason
          FROM users u
          LEFT JOIN coach_profiles c ON c.user_id = u.id
-         LEFT JOIN member_profiles mp ON mp.user_id = u.id
          LEFT JOIN LATERAL (
            SELECT r.status, r.pause_reason
            FROM coach_relationships r
@@ -910,22 +861,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy tài khoản');
       }
 
-      const memberProfileFieldNames = [
-        'dateOfBirth', 'gender', 'heightCm', 'fitnessGoal',
-        'experienceLevel', 'activityLevel', 'dietaryPreferences',
-      ];
       const coachProfileFieldNames = [
         'biography', 'specialties', 'qualifications', 'experienceYears', 'availabilityNote',
       ];
-      if (before.role === 'COACH') {
-        const attempted = memberProfileFieldNames.find((k) => k in parsed.data && parsed.data[k] !== undefined);
-        if (attempted) {
-          await client.query('ROLLBACK');
-          return fail(response, 422, 'VALIDATION_ERROR', 'Không thể cập nhật hồ sơ hội viên cho huấn luyện viên', {
-            fields: { [attempted]: ['Trường này chỉ áp dụng cho Hội viên'] },
-          });
-        }
-      }
       if (before.role === 'MEMBER') {
         const attempted = coachProfileFieldNames.find((k) => k in parsed.data && parsed.data[k] !== undefined);
         if (attempted) {
@@ -938,13 +876,14 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
 
       if (parsed.data.avatarMediaId !== undefined && parsed.data.avatarMediaId !== null) {
         const mediaCheck = await client.query(
-          `SELECT id FROM media_assets WHERE id = $1 AND status = 'READY'`,
+          `SELECT id FROM media_assets WHERE id = $1 AND status = 'READY'
+           AND purpose = 'AVATAR' AND access_scope = 'PUBLIC'`,
           [parsed.data.avatarMediaId],
         );
         if (!mediaCheck.rows.length) {
           await client.query('ROLLBACK');
-          return fail(response, 422, 'VALIDATION_ERROR', 'Ảnh đại diện không tồn tại hoặc chưa sẵn sàng', {
-            fields: { avatarMediaId: ['Ảnh đại diện không tồn tại hoặc chưa sẵn sàng'] },
+          return fail(response, 422, 'VALIDATION_ERROR', 'Cần ảnh đại diện công khai đã sẵn sàng', {
+            fields: { avatarMediaId: ['Cần ảnh AVATAR công khai đã sẵn sàng'] },
           });
         }
       }
@@ -971,38 +910,6 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       }
       if (oldCleanup) {
         await oldCleanup.deleteDbRow();
-      }
-
-      if (before.role === 'MEMBER') {
-        const profileFields = [
-          ['dateOfBirth', 'date_of_birth'],
-          ['gender', 'gender'],
-          ['heightCm', 'height_cm'],
-          ['fitnessGoal', 'fitness_goal'],
-          ['experienceLevel', 'experience_level'],
-          ['activityLevel', 'activity_level'],
-          ['dietaryPreferences', 'dietary_preferences'],
-        ].filter(([key]) => key in parsed.data && parsed.data[key] !== undefined);
-
-        if (profileFields.length) {
-          const existingProfile = await client.query(
-            `SELECT user_id FROM member_profiles WHERE user_id = $1`,
-            [before.id],
-          );
-          if (existingProfile.rows.length) {
-            await client.query(
-              `UPDATE member_profiles SET ${profileFields.map(([, column], index) => `${column} = $${index + 1}`).join(', ')}, updated_at = now() WHERE user_id = $${profileFields.length + 1}`,
-              [...profileFields.map(([key]) => parsed.data[key]), before.id],
-            );
-          } else {
-            const cols = ['user_id', ...profileFields.map(([, col]) => col), 'updated_at'];
-            const placeholders = cols.map((_, i) => `$${i + 1}`);
-            await client.query(
-              `INSERT INTO member_profiles (${cols.join(', ')}) VALUES (${placeholders.join(', ')})`,
-              [before.id, ...profileFields.map(([key]) => parsed.data[key]), new Date()],
-            );
-          }
-        }
       }
 
       if (before.role === 'COACH') {
@@ -1041,13 +948,6 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       if (String(before.email || '').toLowerCase() !== String(after.email || '').toLowerCase()) changedFields.push('email');
       if ((before.phone ?? null) !== (after.phone ?? null)) changedFields.push('phone');
       if ((before.avatar_media_id ?? null) !== (after.avatar_media_id ?? null)) changedFields.push('avatarMediaId');
-      if ((before.date_of_birth ? String(before.date_of_birth).slice(0, 10) : null) !== (after.date_of_birth ? String(after.date_of_birth).slice(0, 10) : null)) changedFields.push('dateOfBirth');
-      if ((before.gender ?? null) !== (after.gender ?? null)) changedFields.push('gender');
-      if ((before.height_cm ? Number(before.height_cm) : null) !== (after.height_cm ? Number(after.height_cm) : null)) changedFields.push('heightCm');
-      if ((before.fitness_goal ?? null) !== (after.fitness_goal ?? null)) changedFields.push('fitnessGoal');
-      if ((before.experience_level ?? null) !== (after.experience_level ?? null)) changedFields.push('experienceLevel');
-      if ((before.activity_level ?? null) !== (after.activity_level ?? null)) changedFields.push('activityLevel');
-      if ((before.dietary_preferences ?? null) !== (after.dietary_preferences ?? null)) changedFields.push('dietaryPreferences');
       if ((before.biography ?? null) !== (after.biography ?? null)) changedFields.push('biography');
       if (JSON.stringify(before.specialties || []) !== JSON.stringify(after.specialties || [])) changedFields.push('specialties');
       if ((before.qualifications ?? null) !== (after.qualifications ?? null)) changedFields.push('qualifications');
