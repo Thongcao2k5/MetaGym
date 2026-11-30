@@ -138,29 +138,58 @@ try {
     )).rows[0];
     if (!current) continue;
     const beforePrice = Number(current.price);
+    const existingSnap = (await client.query(
+      `SELECT code, before_status, before_price, after_status, after_price
+         FROM metagym_ops.capi_fixture_catalog_snapshots
+        WHERE code = $1 FOR UPDATE`,
+      [code],
+    )).rows[0];
+    if (existingSnap) {
+      const expectedAfterPrice = Number(existingSnap.after_price);
+      const matchesRecordedAfter = current.status === existingSnap.after_status && beforePrice === expectedAfterPrice;
+      catalogOverrides.push(matchesRecordedAfter ? {
+        code,
+        changed: false,
+        action: 'SKIPPED_ALREADY_OVERRIDDEN',
+        before: { status: current.status, price: beforePrice },
+        after: { status: current.status, price: beforePrice },
+      } : {
+        code,
+        changed: false,
+        action: 'SKIPPED_OPERATOR_MODIFIED',
+        expectedAfter: { status: existingSnap.after_status, price: expectedAfterPrice },
+        current: { status: current.status, price: beforePrice },
+      });
+      continue;
+    }
     if (current.status === 'INACTIVE') {
       const nextPrice = beforePrice === 0 ? testPrice : beforePrice;
-      await client.query(
+      const insertedSnap = await client.query(
         `INSERT INTO metagym_ops.capi_fixture_catalog_snapshots (
            code, before_status, before_price, after_status, after_price
          ) VALUES ($1, $2, $3, 'ACTIVE', $4)
-         ON CONFLICT (code) DO NOTHING`,
+         ON CONFLICT (code) DO NOTHING
+         RETURNING code`,
         [code, current.status, beforePrice, nextPrice],
       );
-      await client.query(
-        `UPDATE coach_package_plans SET status = 'ACTIVE', price = $2 WHERE code = $1`,
-        [code, nextPrice],
-      );
-      catalogOverrides.push({
-        code,
-        changed: true,
-        before: { status: current.status, price: beforePrice },
-        after: { status: 'ACTIVE', price: nextPrice },
-      });
+      if (insertedSnap.rowCount === 1) {
+        await client.query(
+          `UPDATE coach_package_plans SET status = 'ACTIVE', price = $2 WHERE code = $1`,
+          [code, nextPrice],
+        );
+        catalogOverrides.push({
+          code,
+          changed: true,
+          action: 'OVERRIDDEN',
+          before: { status: current.status, price: beforePrice },
+          after: { status: 'ACTIVE', price: nextPrice },
+        });
+      }
     } else {
       catalogOverrides.push({
         code,
         changed: false,
+        action: 'SKIPPED_ALREADY_ACTIVE',
         before: { status: current.status, price: beforePrice },
         after: { status: current.status, price: beforePrice },
       });

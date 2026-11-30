@@ -341,5 +341,69 @@ test(
     assert.equal(catalogAfterOperatorEdit.BASIC.status, baselineCatalog.find((b) => b.code === 'BASIC').status);
     assert.equal(catalogAfterOperatorEdit.STANDARD.status, 'ACTIVE');
     assert.equal(catalogAfterOperatorEdit.STANDARD.price, 3100000);
+
+    // --- 5. A3 Rerun Guard: operator disables STANDARD (both same-price & modified-price) -> re-seed must NOT re-enable -> cleanup must preserve operator state ---
+    // Case 5a: Operator disables STANDARD keeping seed price (INACTIVE, 2800000)
+    const baselineStandard = baselineCatalog.find((b) => b.code === 'STANDARD');
+    await database.query(`UPDATE coach_package_plans SET status = $2, price = $3 WHERE code = $1`, [
+      'STANDARD',
+      baselineStandard.status,
+      baselineStandard.price,
+    ]);
+    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await database.query(`UPDATE coach_package_plans SET status = 'INACTIVE' WHERE code = 'STANDARD'`);
+
+    const rerunSamePrice = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const rerunSameByCode = Object.fromEntries(rerunSamePrice.catalogOverrides.map((r) => [r.code, r]));
+    assert.equal(rerunSameByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
+    assert.equal(rerunSameByCode.BASIC.action, 'SKIPPED_ALREADY_OVERRIDDEN');
+    assert.equal(rerunSameByCode.ADVANCED.action, 'SKIPPED_ALREADY_OVERRIDDEN');
+
+    const stdAfterRerunSamePrice = (await database.query(
+      `SELECT status, price::int AS price FROM coach_package_plans WHERE code = 'STANDARD'`,
+    )).rows[0];
+    assert.deepEqual(stdAfterRerunSamePrice, { status: 'INACTIVE', price: 2800000 });
+
+    const cleanupSamePrice = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const cleanupSameByCode = Object.fromEntries(cleanupSamePrice.catalogRestorations.map((r) => [r.code, r]));
+    assert.equal(cleanupSameByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
+    assert.equal(cleanupSameByCode.BASIC.action, 'RESTORED');
+    assert.equal(cleanupSameByCode.ADVANCED.action, 'RESTORED');
+    const stdAfterCleanupSamePrice = (await database.query(
+      `SELECT status, price::int AS price FROM coach_package_plans WHERE code = 'STANDARD'`,
+    )).rows[0];
+    assert.deepEqual(stdAfterCleanupSamePrice, { status: 'INACTIVE', price: 2800000 });
+
+    // Case 5b: Operator disables STANDARD AND changes price (INACTIVE, 3100000)
+    await database.query(`UPDATE coach_package_plans SET status = $2, price = $3 WHERE code = $1`, [
+      'STANDARD',
+      baselineStandard.status,
+      baselineStandard.price,
+    ]);
+    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await database.query(`UPDATE coach_package_plans SET status = 'INACTIVE', price = 3100000 WHERE code = 'STANDARD'`);
+
+    const rerunChangedPrice = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const rerunChangedByCode = Object.fromEntries(rerunChangedPrice.catalogOverrides.map((r) => [r.code, r]));
+    assert.equal(rerunChangedByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
+    assert.equal(rerunChangedByCode.BASIC.action, 'SKIPPED_ALREADY_OVERRIDDEN');
+    assert.equal(rerunChangedByCode.ADVANCED.action, 'SKIPPED_ALREADY_OVERRIDDEN');
+
+    const stdAfterRerunChangedPrice = (await database.query(
+      `SELECT status, price::int AS price FROM coach_package_plans WHERE code = 'STANDARD'`,
+    )).rows[0];
+    assert.deepEqual(stdAfterRerunChangedPrice, { status: 'INACTIVE', price: 3100000 });
+
+    const cleanupChangedPrice = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const cleanupChangedByCode = Object.fromEntries(cleanupChangedPrice.catalogRestorations.map((r) => [r.code, r]));
+    assert.equal(cleanupChangedByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
+    assert.equal(cleanupChangedByCode.BASIC.action, 'RESTORED');
+    assert.equal(cleanupChangedByCode.ADVANCED.action, 'RESTORED');
+    const stdAfterCleanupChangedPrice = (await database.query(
+      `SELECT status, price::int AS price FROM coach_package_plans WHERE code = 'STANDARD'`,
+    )).rows[0];
+    assert.deepEqual(stdAfterCleanupChangedPrice, { status: 'INACTIVE', price: 3100000 });
   },
 );

@@ -89,19 +89,20 @@ GET /api/v1/coach-bookings/blocks 200 5.422 ms
    - Kiểm chứng trên PostgreSQL 17 thật sau khi gọi `PUT /coach/members/:memberId/training-plans/current`, `PUT /coach/meal-plans/:memberId` và chèn `training_plan_day_meals` UUID ngẫu nhiên:
      - Dry-run (`node scripts/cleanup_capi_fixtures.js`): exit `0`, không sửa DB (`15` user fixture vẫn còn).
      - Apply (`node scripts/cleanup_capi_fixtures.js --apply`): exit `0`, xóa sạch `0` fixture user & `0` plan/day/meal/exercise/guide/revision thuộc fixture; giữ nguyên 100% dữ liệu đối chứng của `member@metagym.local`.
-3. **A3 (`seed_capi_supplemental.js` + `cleanup_capi_fixtures.js` — Phục hồi catalog nền có bảo vệ chỉnh sửa):**
+3. **A3 (`seed_capi_supplemental.js` + `cleanup_capi_fixtures.js` — Phục hồi catalog nền & bảo vệ thay đổi operator khi seed lại lẫn cleanup):**
    - Trước khi kích hoạt `BASIC`/`STANDARD`/`ADVANCED` từ `INACTIVE` (`0 đ`), ghi snapshot before/after vào `metagym_ops.capi_fixture_catalog_snapshots`.
-   - Khi `cleanup --apply`:
+   - Khi **seed lại (`seed_capi_supplemental.js --apply`)**: luôn kiểm tra snapshot đang có (`WHERE code = $1 FOR UPDATE`) trước mọi cập nhật; nếu đã có snapshot thì **không** cập nhật `coach_package_plans` và **không** ghi đè snapshot — báo `SKIPPED_ALREADY_OVERRIDDEN` (nếu còn đúng giá trị `after`) hoặc `SKIPPED_OPERATOR_MODIFIED` (nếu operator đã tắt `INACTIVE` với giá giữ nguyên `2.800.000 đ` hoặc đổi giá `3.100.000 đ`).
+   - Khi **cleanup (`cleanup_capi_fixtures.js --apply`)**:
      - Nếu `status` & `price` hiện tại khớp `after` đã ghi → phục hồi đúng trạng thái nền ban đầu (`RESTORED`) và xóa bảng snapshot.
-     - Nếu người vận hành đã sửa gói sau lúc seed (mô phỏng sửa `STANDARD` thành `3.100.000 đ`) → bỏ qua không ghi đè (`SKIPPED_OPERATOR_MODIFIED`), trong khi `BASIC` và `ADVANCED` vẫn được phục hồi (`RESTORED`).
+     - Nếu người vận hành đã sửa gói sau lúc seed (sửa giá sang `3.100.000 đ`, hoặc tắt `INACTIVE` ở cả hai ca giữ giá `2.800.000 đ` / đổi giá `3.100.000 đ`) → bỏ qua không ghi đè (`SKIPPED_OPERATOR_MODIFIED`), trong khi `BASIC` và `ADVANCED` vẫn được phục hồi (`RESTORED`).
 
-### Lệnh kiểm chứng chạy lại sau sửa A1–A3
+### Lệnh kiểm chứng chạy lại sau sửa A3 rerun guard
 | Lệnh kiểm thử | Exit code | Pass / Fail / Skip |
 |---|---|---|
-| `node --check scripts/seed_coach_fullflow.js scripts/seed_capi_supplemental.js scripts/cleanup_capi_fixtures.js` | `0` | OK |
+| `node --check scripts/seed_coach_fullflow.js scripts/seed_capi_supplemental.js scripts/cleanup_capi_fixtures.js test/capi-fixtures-lifecycle.postgres.test.js` | `0` | OK |
 | `npm run check` | `0` | OK |
 | `node --test test/docs.routes.test.js` | `0` | `1 / 0 / 0` |
-| `TEST_DATABASE_URL=...metagym_capi_fix_pg node --test --test-concurrency=1 test/capi-fixtures-lifecycle.postgres.test.js` | `0` | `1 / 0 / 0` |
-| `TEST_DATABASE_URL=...metagym_capi_fix_pg node --test --test-concurrency=1 test/loyalty-voucher-coach-pricing.postgres.test.js` | `0` | `3 / 0 / 0` |
-| `psql ... -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql` (sau cleanup) | `0` | `schema assertions passed` |
+| `TEST_DATABASE_URL=...metagym_capi_a3_pg node --test --test-concurrency=1 test/capi-fixtures-lifecycle.postgres.test.js` | `0` | `1 / 0 / 0` |
+| `TEST_DATABASE_URL=...metagym_capi_a3_pg node --test --test-concurrency=1 test/loyalty-voucher-coach-pricing.postgres.test.js` | `0` | `3 / 0 / 0` |
+| `psql ... -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql` (sau test) | `0` | `schema assertions passed` |
 | `npm test` (không đặt `TEST_DATABASE_URL`) | `0` | `120 / 0 / 54` |
