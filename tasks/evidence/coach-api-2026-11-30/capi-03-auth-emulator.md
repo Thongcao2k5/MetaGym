@@ -105,4 +105,3 @@ GET /api/v1/coach-bookings/blocks 200 5.422 ms
 | `TEST_DATABASE_URL=...metagym_capi_fix_pg node --test --test-concurrency=1 test/loyalty-voucher-coach-pricing.postgres.test.js` | `0` | `3 / 0 / 0` |
 | `psql ... -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql` (sau cleanup) | `0` | `schema assertions passed` |
 | `npm test` (không đặt `TEST_DATABASE_URL`) | `0` | `120 / 0 / 54` |
-
