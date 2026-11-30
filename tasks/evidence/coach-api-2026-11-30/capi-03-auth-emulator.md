@@ -78,8 +78,31 @@ GET /api/v1/coach-bookings/blocks 200 5.422 ms
 
 ---
 
-## 4. Kiểm chứng Dọn dữ liệu Fixture (`cleanup_capi_fixtures.js`)
+## 4. Kiểm chứng Dọn dữ liệu Fixture & Bản sửa A1–A3
 
-Sau khi hoàn tất chụp ảnh emulator và kiểm chứng API:
-- Dry-run (`node scripts/cleanup_capi_fixtures.js`): exit `0`, rolled back an toàn.
-- Apply (`node scripts/cleanup_capi_fixtures.js --apply`): exit `0`, xóa đúng toàn bộ dữ liệu fixture (gồm `users: 15`, `coach_bookings: 28`, `coach_notifications: 59`, `training_plans: 11`, `training_plan_exercises: 99`, `training_plan_day_meals: 99`, `nutrition_guide_revisions: 3`, `nutrition_guides: 11`, `loyalty_redemptions: 2`, `loyalty_point_transactions: 3`, `member_memberships: 13`, `payments: 13`, ...) và giữ nguyên `remainingNonFixtureUsers: 3` (`admin@metagym.local`, `coach@metagym.local`, `member@metagym.local`).
+### Khắc phục A1–A3 theo review Checkpoint A
+1. **A1 (`seed_capi_supplemental.js` — Additive Idempotent Loyalty Grant):**
+   - Hợp đồng seed là **cộng dồn idempotent (không reset ngầm)**: chèn giao dịch `EARN` cố định vào `loyalty_point_transactions` (`ON CONFLICT (id) DO NOTHING RETURNING id`) **trước**, và **chỉ cộng `available_points + 1200` / `tier_points + 6200`** khi bản ghi ledger lần đầu được chèn (`grantApplied === true`).
+   - Kiểm chứng chạy lại sau khi tiêu `300` điểm (`redeemLoyaltyReward`): `grantApplied = false`, `available_points = 900`, `tier_points = 6200`, `ledger_balance = 900` (khớp 100%, không bù điểm sai).
+2. **A2 (`cleanup_capi_fixtures.js` — Duyệt cây sở hữu FK từ con lên cha):**
+   - Suy dẫn toàn bộ ID thuộc sở hữu fixture qua FK (`coach_relationships` → `training_plans` → `training_plan_days`, `nutrition_guides` → `nutrition_guide_revisions`, `workout_logs`, `conversations`, `coach_entitlements`, `coach_bookings`, `training_sessions`, `coach_payment_holds`, `coach_termination_requests`, `coach_outcome_cases`) để xóa cả bản ghi con tạo qua API bằng `UUID` ngẫu nhiên (`gen_random_uuid()`).
+   - Kiểm chứng trên PostgreSQL 17 thật sau khi gọi `PUT /coach/members/:memberId/training-plans/current`, `PUT /coach/meal-plans/:memberId` và chèn `training_plan_day_meals` UUID ngẫu nhiên:
+     - Dry-run (`node scripts/cleanup_capi_fixtures.js`): exit `0`, không sửa DB (`15` user fixture vẫn còn).
+     - Apply (`node scripts/cleanup_capi_fixtures.js --apply`): exit `0`, xóa sạch `0` fixture user & `0` plan/day/meal/exercise/guide/revision thuộc fixture; giữ nguyên 100% dữ liệu đối chứng của `member@metagym.local`.
+3. **A3 (`seed_capi_supplemental.js` + `cleanup_capi_fixtures.js` — Phục hồi catalog nền có bảo vệ chỉnh sửa):**
+   - Trước khi kích hoạt `BASIC`/`STANDARD`/`ADVANCED` từ `INACTIVE` (`0 đ`), ghi snapshot before/after vào `metagym_ops.capi_fixture_catalog_snapshots`.
+   - Khi `cleanup --apply`:
+     - Nếu `status` & `price` hiện tại khớp `after` đã ghi → phục hồi đúng trạng thái nền ban đầu (`RESTORED`) và xóa bảng snapshot.
+     - Nếu người vận hành đã sửa gói sau lúc seed (mô phỏng sửa `STANDARD` thành `3.100.000 đ`) → bỏ qua không ghi đè (`SKIPPED_OPERATOR_MODIFIED`), trong khi `BASIC` và `ADVANCED` vẫn được phục hồi (`RESTORED`).
+
+### Lệnh kiểm chứng chạy lại sau sửa A1–A3
+| Lệnh kiểm thử | Exit code | Pass / Fail / Skip |
+|---|---|---|
+| `node --check scripts/seed_coach_fullflow.js scripts/seed_capi_supplemental.js scripts/cleanup_capi_fixtures.js` | `0` | OK |
+| `npm run check` | `0` | OK |
+| `node --test test/docs.routes.test.js` | `0` | `1 / 0 / 0` |
+| `TEST_DATABASE_URL=...metagym_capi_fix_pg node --test --test-concurrency=1 test/capi-fixtures-lifecycle.postgres.test.js` | `0` | `1 / 0 / 0` |
+| `TEST_DATABASE_URL=...metagym_capi_fix_pg node --test --test-concurrency=1 test/loyalty-voucher-coach-pricing.postgres.test.js` | `0` | `3 / 0 / 0` |
+| `psql ... -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql` (sau cleanup) | `0` | `schema assertions passed` |
+| `npm test` (không đặt `TEST_DATABASE_URL`) | `0` | `120 / 0 / 54` |
+

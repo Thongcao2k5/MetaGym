@@ -2,7 +2,7 @@ import dotenv from 'dotenv';
 import { createHash } from 'node:crypto';
 import { createDatabasePool } from '../src/config/database.js';
 
-// Additive supplemental fixtures for Checkpoint A verification (locked user + Diamond loyalty points).
+// Additive, idempotent supplemental fixtures for Checkpoint A (locked user, Diamond grant, and snapshot-tracked catalog activation).
 dotenv.config({ quiet: true });
 const APPLY = process.argv.includes('--apply');
 const targetUrl = new URL(process.env.DATABASE_URL);
@@ -15,17 +15,26 @@ const deterministicId = (label) => {
   return `ca102026-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
 
+const GRANT_AVAILABLE_POINTS = 1200;
+const GRANT_TIER_POINTS = 6200;
+const PACKAGE_TEST_PRICES = [
+  ['BASIC', 1500000],
+  ['STANDARD', 2800000],
+  ['ADVANCED', 4200000],
+];
+
 const pool = createDatabasePool();
 const client = await pool.connect();
 
 try {
   await client.query('BEGIN');
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('metagym-capi-supplemental-v1'))");
 
   const gainMember = (await client.query(
     `SELECT id, password_hash FROM users WHERE email = 'gain@coachtest.metagym.local'`,
   )).rows[0];
   const purchaseMember = (await client.query(
-    `SELECT id, email FROM users WHERE email = 'purchase@coachtest.metagym.local'`,
+    `SELECT id, email FROM users WHERE email = 'purchase@coachtest.metagym.local' FOR UPDATE`,
   )).rows[0];
   if (!gainMember || !purchaseMember) {
     throw new Error('Run seed_coach_fullflow.js --apply before seed_capi_supplemental.js.');
@@ -55,55 +64,122 @@ try {
     [lockedId],
   );
 
+  // A1: Strictly additive, ledger-backed loyalty grant. Re-running never refunds spent points or desyncs account vs ledger.
   await client.query(
     `INSERT INTO loyalty_accounts (member_id, available_points, tier_points)
-     VALUES ($1, 1200, 6200)
-     ON CONFLICT (member_id) DO UPDATE
-       SET available_points = GREATEST(loyalty_accounts.available_points, 1200),
-           tier_points = GREATEST(loyalty_accounts.tier_points, 6200)`,
+     VALUES ($1, 0, 0)
+     ON CONFLICT (member_id) DO NOTHING`,
+    [purchaseMember.id],
+  );
+  await client.query(
+    `SELECT member_id FROM loyalty_accounts WHERE member_id = $1 FOR UPDATE`,
     [purchaseMember.id],
   );
 
   const earnTxId = deterministicId('loyalty:tx:purchase:diamond');
   const earnRefId = deterministicId('loyalty:ref:purchase:diamond');
-  await client.query(
+  const grantInsert = await client.query(
     `INSERT INTO loyalty_point_transactions (
        id, member_id, tx_type, points_delta, tier_points_delta, title, detail,
        reference_type, reference_id, status_label
      ) VALUES (
-       $1, $2, 'EARN', 1200, 6200,
+       $1, $2, 'EARN', $3, $4,
        'TEST · Điểm khởi tạo kiểm thử Hạng Kim Cương',
        '[COACH_TEST] Phục vụ kiểm thử báo giá ưu đãi 10% & đổi ưu đãi Meta Points',
-       'ADMIN_ADJUST', $3, 'Thành công'
-     ) ON CONFLICT (id) DO NOTHING`,
-    [earnTxId, purchaseMember.id, earnRefId],
+       'ADMIN_ADJUST', $5, 'Thành công'
+     ) ON CONFLICT (id) DO NOTHING
+       RETURNING id`,
+    [earnTxId, purchaseMember.id, GRANT_AVAILABLE_POINTS, GRANT_TIER_POINTS, earnRefId],
   );
-
-  const packagePrices = [
-    ['BASIC', 1500000],
-    ['STANDARD', 2800000],
-    ['ADVANCED', 4200000],
-  ];
-  for (const [code, price] of packagePrices) {
+  const grantApplied = grantInsert.rowCount === 1;
+  if (grantApplied) {
     await client.query(
-      `UPDATE coach_package_plans
-          SET status = 'ACTIVE',
-              price = CASE WHEN price = 0 THEN $2 ELSE price END
-        WHERE code = $1 AND status = 'INACTIVE'`,
-      [code, price],
+      `UPDATE loyalty_accounts
+          SET available_points = available_points + $2,
+              tier_points = tier_points + $3
+        WHERE member_id = $1`,
+      [purchaseMember.id, GRANT_AVAILABLE_POINTS, GRANT_TIER_POINTS],
     );
+  }
+
+  const loyaltyState = (await client.query(
+    `SELECT a.available_points::int AS available_points,
+            a.tier_points::int AS tier_points,
+            COALESCE((
+              SELECT sum(t.points_delta)::int
+                FROM loyalty_point_transactions t
+               WHERE t.member_id = a.member_id
+            ), 0) AS ledger_balance
+       FROM loyalty_accounts a
+      WHERE a.member_id = $1`,
+    [purchaseMember.id],
+  )).rows[0];
+
+  // A3: Record exact before/after image for baseline catalog overrides so cleanup restores safely unless edited by an operator.
+  await client.query(`
+    CREATE SCHEMA IF NOT EXISTS metagym_ops;
+    REVOKE ALL ON SCHEMA metagym_ops FROM PUBLIC;
+    CREATE TABLE IF NOT EXISTS metagym_ops.capi_fixture_catalog_snapshots (
+      code varchar(40) PRIMARY KEY,
+      before_status varchar(20) NOT NULL,
+      before_price bigint NOT NULL,
+      after_status varchar(20) NOT NULL,
+      after_price bigint NOT NULL,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    );
+    REVOKE ALL ON TABLE metagym_ops.capi_fixture_catalog_snapshots FROM PUBLIC;
+  `);
+
+  const catalogOverrides = [];
+  for (const [code, testPrice] of PACKAGE_TEST_PRICES) {
+    const current = (await client.query(
+      `SELECT code, status, price FROM coach_package_plans WHERE code = $1 FOR UPDATE`,
+      [code],
+    )).rows[0];
+    if (!current) continue;
+    const beforePrice = Number(current.price);
+    if (current.status === 'INACTIVE') {
+      const nextPrice = beforePrice === 0 ? testPrice : beforePrice;
+      await client.query(
+        `INSERT INTO metagym_ops.capi_fixture_catalog_snapshots (
+           code, before_status, before_price, after_status, after_price
+         ) VALUES ($1, $2, $3, 'ACTIVE', $4)
+         ON CONFLICT (code) DO NOTHING`,
+        [code, current.status, beforePrice, nextPrice],
+      );
+      await client.query(
+        `UPDATE coach_package_plans SET status = 'ACTIVE', price = $2 WHERE code = $1`,
+        [code, nextPrice],
+      );
+      catalogOverrides.push({
+        code,
+        changed: true,
+        before: { status: current.status, price: beforePrice },
+        after: { status: 'ACTIVE', price: nextPrice },
+      });
+    } else {
+      catalogOverrides.push({
+        code,
+        changed: false,
+        before: { status: current.status, price: beforePrice },
+        after: { status: current.status, price: beforePrice },
+      });
+    }
   }
 
   const summary = {
     mode: APPLY ? 'COMMITTED' : 'DRY_RUN_ROLLED_BACK',
+    seedContract: 'additive-idempotent',
     disabledMember: { id: lockedId, email: lockedEmail, status: 'DISABLED' },
     diamondMember: {
       id: purchaseMember.id,
       email: purchaseMember.email,
-      tier: 'DIAMOND',
-      availablePointsMin: 1200,
-      tierPointsMin: 6200,
+      grantApplied,
+      availablePoints: loyaltyState.available_points,
+      tierPoints: loyaltyState.tier_points,
+      ledgerBalance: loyaltyState.ledger_balance,
     },
+    catalogOverrides,
   };
 
   if (APPLY) {

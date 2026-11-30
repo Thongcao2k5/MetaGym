@@ -1,6 +1,7 @@
 {
-  "generatedAt": "2026-11-30T14:59:00+07:00",
-  "database": "metagym_capi_live (local PostgreSQL 17 on 127.0.0.1:15455)",
+  "generatedAt": "2026-11-30T15:25:00+07:00",
+  "database": "local PostgreSQL 17 test DB (localhost / 127.0.0.1 / [::1] enforced)",
+  "seedContract": "additive-idempotent",
   "credentialNote": "No passwords, password hashes, or JWT tokens are stored in Git. Coach Demo password comes from database/README.md; test member credentials are written locally outside Git at ~/Documents/MetaGym-Coach-Test/accounts.json by seed_coach_fullflow.js.",
   "uuidPrefixes": [
     "c0ac2026-",
@@ -14,6 +15,35 @@
     "backend/scripts/seed_capi_supplemental.js --apply"
   ],
   "cleanupScript": "backend/scripts/cleanup_capi_fixtures.js --apply",
+  "cleanupContract": {
+    "dryRunDefault": true,
+    "ownershipTraversal": "Derives fixture user IDs (c0ac2026-*, ca102026-*) and traverses owned coach_relationships, training_plans, training_plan_days, nutrition_guides, workout_logs, conversations, ai_conversations, coach_entitlements, coach_bookings, training_sessions, coach_payment_holds, coach_termination_requests, coach_outcome_cases, member_journal_entries bottom-up so random-UUID children created during API tests are removed without affecting non-fixture records.",
+    "catalogSnapshotTable": "metagym_ops.capi_fixture_catalog_snapshots",
+    "catalogRestoreBehavior": "Restores overridden coach_package_plans back to recorded before-image ONLY if current status/price still matches the snapshot after-image; skips rows edited later by an operator."
+  },
+  "nonUserCatalogOverrides": [
+    {
+      "table": "coach_package_plans",
+      "code": "BASIC",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 1500000 }
+    },
+    {
+      "table": "coach_package_plans",
+      "code": "STANDARD",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 2800000 }
+    },
+    {
+      "table": "coach_package_plans",
+      "code": "ADVANCED",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 4200000 }
+    }
+  ],
   "nonFixtureDemoAccounts": [
     {
       "id": "00000000-0000-4000-8000-000000000001",
@@ -88,8 +118,8 @@
     },
     {
       "id": "c0ac2026-d3ba-4a00-87e9-0e12bcbb96a4",
-      "email": "pending2@coachtest.metagym.local",
-      "state": "PENDING"
+      "state": "PENDING",
+      "email": "pending2@coachtest.metagym.local"
     },
     {
       "id": "c0ac2026-71db-4fe2-8910-6f25f13d0b7c",
@@ -110,7 +140,7 @@
       "id": "c0ac2026-eba3-4640-82bc-e0a95df8bd10",
       "email": "purchase@coachtest.metagym.local",
       "state": "UNASSIGNED",
-      "scenario": "Active Gym + DIAMOND loyalty points (>=1200 avail / 6200 tier) for quote & redemption tests"
+      "scenario": "Active Gym + idempotent additive DIAMOND grant (+1200 available / +6200 tier via ledger tx) for quote & redemption tests"
     },
     {
       "id": "c0ac2026-a5e5-4bde-8c30-16dd4580e3bc",
