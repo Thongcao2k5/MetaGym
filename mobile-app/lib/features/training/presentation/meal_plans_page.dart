@@ -41,6 +41,8 @@ num _itemCalories(CoachRecord item) {
   return grams * kcalPer100 / 100;
 }
 
+enum _MealPlanRetryAction { load, save }
+
 class MealPlansPage extends StatefulWidget {
   const MealPlansPage({
     this.memberId,
@@ -80,6 +82,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
   int _selectedDay = 1;
   int _selectedPlanIndex = 0;
   String? _error;
+  _MealPlanRetryAction? _retryAction;
   bool _busy = false;
   bool _loaded = false;
 
@@ -130,7 +133,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _run(_load);
+      if (mounted) _run(_load, retryAction: _MealPlanRetryAction.load);
     });
   }
 
@@ -213,20 +216,45 @@ class _MealPlansPageState extends State<MealPlansPage> {
     });
   }
 
-  Future<void> _run(Future<void> Function() operation) async {
+  Future<void> _run(
+    Future<void> Function() operation, {
+    _MealPlanRetryAction? retryAction,
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
+      _retryAction = null;
     });
     try {
       await operation();
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+          _retryAction ??= retryAction;
+        });
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Không xử lý được thực đơn.');
+      if (mounted) {
+        setState(() {
+          _error = 'Không xử lý được thực đơn.';
+          _retryAction ??= retryAction;
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _retry() {
+    switch (_retryAction) {
+      case _MealPlanRetryAction.save:
+        return _save();
+      case _MealPlanRetryAction.load:
+        return _run(_load, retryAction: _MealPlanRetryAction.load);
+      case null:
+        return Future<void>.value();
     }
   }
 
@@ -496,7 +524,10 @@ class _MealPlansPageState extends State<MealPlansPage> {
   Future<void> _save() => _run(() async {
     final title = _title.text.trim();
     if (title.isEmpty) {
-      setState(() => _error = 'Nhập tên thực đơn.');
+      setState(() {
+        _error = 'Nhập tên thực đơn.';
+        _retryAction = null;
+      });
       return;
     }
     if (widget.previewMode || _api == null) {
@@ -520,11 +551,13 @@ class _MealPlansPageState extends State<MealPlansPage> {
           },
       ],
     });
+    _retryAction = _MealPlanRetryAction.load;
     await _load();
+    _retryAction = null;
     if (mounted) {
       showCoachingSnackBar(context, 'Đã lưu thực đơn.');
     }
-  });
+  }, retryAction: _MealPlanRetryAction.save);
 
   Future<void> _editNotes() async {
     final colors = MetaGymColors.of(context);
@@ -797,7 +830,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
               tooltip: 'Tải lại',
               onTap: _busy || widget.previewMode || _api == null
                   ? null
-                  : () => _run(_load),
+                  : () => _run(_load, retryAction: _MealPlanRetryAction.load),
             ),
           ],
         ],
@@ -834,7 +867,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                       backgroundColor: colors.overlayGlass,
                       onRefresh: widget.previewMode || _api == null
                           ? () async {}
-                          : () => _run(_load),
+                          : () => _run(_load, retryAction: _MealPlanRetryAction.load),
                       child: ListView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: EdgeInsets.fromLTRB(
@@ -852,8 +885,20 @@ class _MealPlansPageState extends State<MealPlansPage> {
                                 backgroundColor: colors.metricPanelBg,
                               ),
                             ),
-                          if (_error != null)
+                          if (_error != null) ...[
                             CoachingErrorBanner(message: _error!),
+                            if (_api != null &&
+                                !widget.previewMode &&
+                                _retryAction != null) ...[
+                              const SizedBox(height: 8),
+                              CoachingSecondaryButton(
+                                label: 'Thử lại',
+                                onPressed: _busy ? null : _retry,
+                                expand: true,
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                          ],
                           if (_loaded && widget.editable)
                             ..._buildCoachEditableBody(colors, isLight)
                           else if (_loaded)
