@@ -17,6 +17,7 @@
 
 1. `mobile-app/lib/features/coach/presentation/coach_home_page.dart`:
    - Preserves existing `_snapshot` data when a refresh fails instead of clearing UI into empty/mock state, while surfacing `firstError` from `getCoach` (live `ApiException` / `useV2Api`), `coach-notifications`, `coach-packages`, `work-slots`, and `coach-bookings/blocks` with retry banner.
+   - **B04-R1 fix (follow-up on `5d2d210`)**: Replaced `_mergeBookings` JSON re-serialization with typed per-source helpers (`_parseV2Bookings`, `_parseV1Sessions`) merged by `entry.isV2Booking`: when either `GET /coach-bookings` (`hasBookingsUpdate`) or `GET /coach/training-sessions` (`hasSessionsUpdate`) fails, that source keeps its existing typed entries untouched while a `200 []` response clears only its own source.
    - Wired booking detail sheet CTAs (`Xem hồ sơ học viên`, `Nhắn tin`, `Mở trang Lịch dạy`) to preserve exact `memberId` / `bookingId` context via `_openBookingMemberProfile`, `_openBookingMemberMessages`, and `_openBookingSessionsPage`.
 2. `mobile-app/lib/features/coaching/presentation/coach_members_page.dart`:
    - Preserves previously loaded `_members` and `_requests` on refresh failure so `CoachingErrorBanner` + `"Thử lại"` render alongside existing roster data instead of wiping the list.
@@ -26,8 +27,8 @@
    - Updated `_openMemberMessages(member)` to surface `ApiException` feedback instead of silently swallowing errors into generic conversations list.
 4. `mobile-app/lib/features/sessions/presentation/coach_sessions_page.dart`:
    - Added optional `filterMemberId` and `filterMemberName`, `_activeFilterMemberId` state filtering `allItems`, and `_buildMemberFilterBanner` with `"Học viên: ..."` + `>=48dp` `"Xem tất cả"` clear button.
-5. `mobile-app/test/features/coaching/capi04_home_members_navigation_test.dart` (new):
-   - Regression widget/navigation suite covering `5/8` occupied seats vs `4` ACTIVE distinction, partial 503 surface + data preservation + retry recovery, booking sheet CTA context (`memberId`, `bookingId`), roster refresh preservation, outcomes 503 error (`'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.'` per `ApiException.fromDio`), member-filtered `CoachSessionsPage`, exact `memberId` on `CoachMemberPlansPage` and `MealPlansPage(editable: true)`, and chat failure snackbar.
+5. `mobile-app/test/features/coaching/capi04_home_members_navigation_test.dart` (new + B04-R1 follow-up):
+   - Regression widget/navigation suite covering `5/8` occupied seats vs `4` ACTIVE distinction, partial 503 surface + data preservation + retry recovery, booking sheet CTA context (`memberId`, `bookingId`), roster refresh preservation, outcomes 503 error (`'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.'` per `ApiException.fromDio`), member-filtered `CoachSessionsPage`, exact `memberId` on `CoachMemberPlansPage` and `MealPlansPage(editable: true)`, chat failure snackbar, and B04-R1 partial refresh (`V1 fail / V2 ok`, `V2 fail / V1 ok`, `both fail`, `V1 200 []` clears only V1, `V2 200 []` clears only V2 with V1 preserved on 503, `both 200 []`).
 6. `backend/test/capi04-coach-ownership.postgres.test.js` (new):
    - Real PostgreSQL 17 integration test verifying Coach A (`5/8` occupied seats vs `4` ACTIVE), `PAUSED` member hidden health (`null`), `ENDED`/`DISABLED` -> `404`, private journal -> `403`, Coach B isolation (`[]`, `404`, `403`, outcomes `200 []` with zero cross-coach leakage), Member calling Coach routes -> `403`, and `DISABLED` login -> `403 ACCOUNT_DISABLED`.
 
@@ -95,8 +96,9 @@ All PNGs stored under `tasks/evidence/coach-api-2026-11-30/screenshots-capi04/` 
 
 | Check | Command | Exit | Pass / Fail / Skip |
 |---|---|---|---|
-| Flutter analyze (5 files) | `flutter analyze lib/features/coach/presentation/coach_home_page.dart lib/features/coaching/presentation/coach_members_page.dart lib/features/coaching/presentation/coach_member_detail_page.dart lib/features/sessions/presentation/coach_sessions_page.dart test/features/coaching/capi04_home_members_navigation_test.dart` | `0` | `0 issues` (`No issues found!`) |
-| Flutter focused tests (6 files) | `flutter test test/features/coaching/capi04_home_members_navigation_test.dart test/features/coach/coach_home_page_test.dart test/features/coaching/coach_members_page_test.dart test/features/sessions/coach_sessions_page_test.dart test/features/coaching/coach_offers_pricing_sync_test.dart test/features/membership/membership_checkout_voucher_quote_test.dart` | `0` | `27 pass / 0 fail / 0 skip` |
+| Flutter analyze (5 files, post-B04-R1) | `flutter analyze lib/features/coach/presentation/coach_home_page.dart lib/features/coaching/presentation/coach_members_page.dart lib/features/coaching/presentation/coach_member_detail_page.dart lib/features/sessions/presentation/coach_sessions_page.dart test/features/coaching/capi04_home_members_navigation_test.dart` | `0` | `0 issues` (`No issues found!`) |
+| Flutter focused tests (6 files, post-B04-R1) | `flutter test test/features/coaching/capi04_home_members_navigation_test.dart test/features/coach/coach_home_page_test.dart test/features/coaching/coach_members_page_test.dart test/features/sessions/coach_sessions_page_test.dart test/features/coaching/coach_offers_pricing_sync_test.dart test/features/membership/membership_checkout_voucher_quote_test.dart` | `0` | `28 pass / 0 fail / 0 skip` |
+| Codex external repro (post-B04-R1) | `flutter test --no-pub --plain-name "CAPI-04: CoachHomePage distinguishes" C:/Users/thong/AppData/Local/MetaGym-CAPI04-review-5d2d210/v1_partial_refresh_test.dart` | `1` (line 78) | Line 66 passed (`Review V1 ca` survived partial refresh); line 78 retry assertion failed only because the unmodified external test kept `failTrainingSessions = true` |
 | Schema assertions (fresh 47 migrations) | `psql ... metagym_capi04_clean -f database/tests/schema_assertions.sql` | `0` | `schema assertions passed` |
 | Backend syntax check | `npm run check` (in `backend/`) | `0` | `all modules syntax OK` |
 | OpenAPI contract test | `node --test test/docs.routes.test.js` | `0` | `1 pass / 0 fail / 0 skip` |
@@ -106,8 +108,9 @@ All PNGs stored under `tasks/evidence/coach-api-2026-11-30/screenshots-capi04/` 
 
 ---
 
-## 6. Open Items / Observations Outside CAPI-04 Edit Scope
+## 6. Open Items & Handoff to CAPI-13 / Policy Notes
 
-1. **Pre-existing PG test interaction (`loyalty-voucher-coach-pricing.postgres.test.js`)**: `loyalty-voucher-coach-pricing.postgres.test.js:348` alters `coach_package_plans` (`BASIC` `session_count = 12, duration_days = 45`) and its cleanup (`line 96`) only restores `status` & `price`, not `session_count`/`duration_days`. Running `seed_coach_fullflow.js` afterwards on the same DB fails with `"Entitlement balance mismatch."` unless `BASIC` `session_count`/`duration_days` is restored or the DB is clean. Untouched here to keep diff strictly within CAPI-04 scope.
-2. **Offline banner overlay (`11b-coach-a-detail-error.png`)**: When `ApiCacheStatusController` displays `'Đang xem dữ liệu đã lưu'` at the top of pushed detail pages without top padding offset, it briefly overlays the custom back header until dismissed. Observed during error simulation; safe to polish separately if desired.
-3. **Coach-side writes (`CAPI-05`–`CAPI-12`)**: Intentionally not implemented/executed in this checkpoint; ready for Codex review before CAPI-05.
+1. **Catalog test isolation (`loyalty-voucher-coach-pricing.postgres.test.js` -> CAPI-13)**: `loyalty-voucher-coach-pricing.postgres.test.js:348` updates `coach_package_plans.BASIC` (`session_count = 12, duration_days = 45`) while its cleanup (`line 96`) only restores `status` and `price`. Running `seed_coach_fullflow.js` afterwards on the same DB fails with `"Entitlement balance mismatch."`. Left untouched in CAPI-04; fix test isolation in **CAPI-13** alongside baseline `alreadyConsumed` without skipping tests.
+2. **Offline banner overlay on pushed detail pages (`11b-coach-a-detail-error.png` -> CAPI-13)**: When `ApiCacheStatusController` shows `'Đang xem dữ liệu đã lưu'` at top without SafeArea/header clearance, it obscures the custom back button on pushed detail views. Re-verify and polish in **CAPI-13** (not counted as a full UI pass while the back button is obscured).
+3. **Provider & Deploy policy (`CAPI-10–11`, `CAPI-14`)**: Per user/Codex directive, real LiveKit, AI, and FCM configuration/testing are temporarily deferred; **CAPI-10–11** will verify contracts, RBAC, mock providers, and error handling while marking real provider cases **`HOÃN THEO YÊU CẦU`** (not pass). **CAPI-14** (Render deploy/sync) remains user-owned.
+4. **Coach-side writes (`CAPI-05`–`CAPI-12`)**: Ready for Codex re-review before starting **CAPI-05**.

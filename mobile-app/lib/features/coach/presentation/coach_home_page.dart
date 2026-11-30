@@ -234,26 +234,22 @@ class _CoachHomePageState extends State<CoachHomePage> {
       for (final member in members) member.memberId: member.memberFullName,
     };
 
-    final mergedBookings = (!hasBookingsUpdate && !hasSessionsUpdate && _snapshot.bookings.isNotEmpty)
-        ? _snapshot.bookings
-        : _mergeBookings(
-            v2Bookings: hasBookingsUpdate
-                ? v2Bookings
-                : [
-                    for (final entry in _snapshot.bookings)
-                      if (entry.isV2Booking)
-                        {
-                          'id': entry.id,
-                          'memberId': entry.memberId,
-                          'memberName': entry.memberName,
-                          'startsAt': entry.startsAt.toIso8601String(),
-                          'endsAt': entry.gymEnd.subtract(const Duration(hours: 7)).toIso8601String(),
-                          'status': entry.status,
-                        },
-                  ],
-            trainingSessions: trainingSessions,
-            memberNames: memberNames,
-          );
+    final nextV2Entries = hasBookingsUpdate
+        ? _parseV2Bookings(v2Bookings)
+        : [
+            for (final entry in _snapshot.bookings)
+              if (entry.isV2Booking) entry,
+          ];
+    final nextV1Entries = hasSessionsUpdate
+        ? _parseV1Sessions(trainingSessions, memberNames)
+        : [
+            for (final entry in _snapshot.bookings)
+              if (!entry.isV2Booking) entry,
+          ];
+    final mergedBookings = <_CoachBookingEntry>[
+      ...nextV2Entries,
+      ...nextV1Entries,
+    ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
 
     final activeWorkWeekdays = <int>{
       for (final day in workDays)
@@ -292,11 +288,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
     });
   }
 
-  List<_CoachBookingEntry> _mergeBookings({
-    required List<CoachRecord> v2Bookings,
-    required List<TrainingSession> trainingSessions,
-    required Map<String, String> memberNames,
-  }) {
+  List<_CoachBookingEntry> _parseV2Bookings(List<CoachRecord> v2Bookings) {
     final entries = <_CoachBookingEntry>[];
     for (final raw in v2Bookings) {
       final startsRaw = raw['startsAt'] as String? ?? '';
@@ -325,7 +317,14 @@ class _CoachHomePageState extends State<CoachHomePage> {
         ),
       );
     }
+    return entries;
+  }
 
+  List<_CoachBookingEntry> _parseV1Sessions(
+    List<TrainingSession> trainingSessions,
+    Map<String, String> memberNames,
+  ) {
+    final entries = <_CoachBookingEntry>[];
     for (final session in trainingSessions) {
       final start = DateTime.tryParse(session.scheduledStartAt);
       if (start == null) continue;
@@ -352,8 +351,6 @@ class _CoachHomePageState extends State<CoachHomePage> {
         ),
       );
     }
-
-    entries.sort((a, b) => a.startsAt.compareTo(b.startsAt));
     return entries;
   }
 

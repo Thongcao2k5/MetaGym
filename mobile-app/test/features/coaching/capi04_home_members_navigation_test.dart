@@ -250,6 +250,123 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'B04-R1: partial refresh keeps failing source entries (V1 fail/V2 ok, V2 fail/V1 ok, both fail) and 200 [] clears only its own source',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _Capi04MockAdapter()..includeV1Session = true;
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _InMemoryTokenStorage('coach-token'),
+        (_) async => _coachUser,
+      );
+
+      await tester.pumpWidget(
+        MetaGymApp(sessionController: controller, apiClient: api),
+      );
+      await tester.pumpAndSettle();
+
+      // Initial load: 1 V1 ("Review V1 ca", earliest -> nextBooking) + 2 V2 = 3 buổi sắp tới
+      expect(find.textContaining('Review V1 ca'), findsWidgets);
+      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+
+      // Case 1: V1 fails (503), V2 succeeds (200) -> V1 survives + V2 refreshed + error banner shown
+      adapter.failTrainingSessions = true;
+      await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Review V1 ca'),
+        findsWidgets,
+        reason: 'V1 entry must survive when training-sessions fails while coach-bookings succeeds',
+      );
+      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.byTooltip('Thử lại'), findsOneWidget);
+
+      // Case 2: V2 fails (503), V1 succeeds (200) -> V1 stays + V2 entries preserved (no JSON re-parse loss)
+      adapter.failTrainingSessions = false;
+      adapter.failBookings = true;
+      await tester.tap(find.byTooltip('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Review V1 ca'), findsWidgets);
+      expect(
+        find.text('3 buổi sắp tới'),
+        findsOneWidget,
+        reason: 'V2 entries must survive when coach-bookings fails while training-sessions succeeds',
+      );
+      expect(find.byTooltip('Thử lại'), findsOneWidget);
+
+      // Case 3: Both V1 and V2 fail (503 + 503) -> all 3 entries remain preserved with retry banner
+      adapter.failTrainingSessions = true;
+      await tester.tap(find.byTooltip('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Review V1 ca'), findsWidgets);
+      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.byTooltip('Thử lại'), findsOneWidget);
+
+      // Case 4: V1 returns 200 [], V2 succeeds (200 with bk-active-1/2) -> V1 cleared, V2 remains (2 buổi sắp tới), CTA context intact
+      adapter.failTrainingSessions = false;
+      adapter.failBookings = false;
+      adapter.emptyTrainingSessions = true;
+      await tester.tap(find.byTooltip('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Review V1 ca'),
+        findsNothing,
+        reason: '200 [] from V1 must clear stale V1 entries',
+      );
+      expect(find.text('2 buổi sắp tới'), findsOneWidget);
+      expect(find.byTooltip('Thử lại'), findsNothing);
+      expect(find.text('TEST Coach · Bình'), findsWidgets);
+
+      // Verify booking detail CTA still preserves V2 bk-active-1 & member-active-1 context
+      await tester.tap(find.text('Ca dạy tiếp theo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mở trang Lịch dạy'));
+      await tester.pumpAndSettle();
+      final sessionsWidget = tester.widget<CoachSessionsPage>(
+        find.byType(CoachSessionsPage),
+      );
+      expect(sessionsWidget.initialBookingId, 'bk-active-1');
+      while (find.byType(CoachSessionsPage).evaluate().isNotEmpty) {
+        await _popTopPage(tester, CoachSessionsPage);
+      }
+
+      // Case 5: V1 reloads (200), then V2 returns 200 [] while V1 fails 503 -> ONLY V2 cleared, V1 survives (1 buổi sắp tới)
+      adapter.emptyTrainingSessions = false;
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+
+      adapter.failTrainingSessions = true;
+      adapter.emptyBookings = true;
+      await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Review V1 ca'), findsWidgets);
+      expect(
+        find.text('1 buổi sắp tới'),
+        findsOneWidget,
+        reason: '200 [] from V2 must clear only V2 entries while preserving V1 on 503',
+      );
+      expect(find.byTooltip('Thử lại'), findsOneWidget);
+
+      // Case 6: Both return 200 [] -> shows empty next-booking prompt
+      adapter.failTrainingSessions = false;
+      adapter.emptyTrainingSessions = true;
+      await tester.tap(find.byTooltip('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Chưa có ca dạy nào sắp tới'), findsOneWidget);
+      expect(find.byTooltip('Thử lại'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _popTopPage(WidgetTester tester, Type pageType) async {
@@ -269,6 +386,11 @@ class _InMemoryTokenStorage implements TokenStorage {
 }
 
 class _Capi04MockAdapter implements HttpClientAdapter {
+  bool includeV1Session = false;
+  bool failTrainingSessions = false;
+  bool failBookings = false;
+  bool emptyTrainingSessions = false;
+  bool emptyBookings = false;
   bool failWorkSlots = false;
   bool failNotifications = false;
   bool failMembers = false;
@@ -293,11 +415,18 @@ class _Capi04MockAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    final gymNow = DateTime.now().toUtc().add(const Duration(hours: 7));
-    final gymStart = DateTime.utc(gymNow.year, gymNow.month, gymNow.day, 23, 0);
-    final startUtc = gymStart.subtract(const Duration(hours: 7));
+    final nowUtc = DateTime.now().toUtc();
+    final v1StartUtc = nowUtc.add(const Duration(hours: 1));
+    final v1EndUtc = v1StartUtc.add(const Duration(minutes: 90));
+    final startUtc = nowUtc.add(const Duration(hours: 3));
     final endUtc = startUtc.add(const Duration(minutes: 90));
 
+    if (options.path == '/coach/training-sessions' && failTrainingSessions) {
+      return _error(503, 'SERVICE_UNAVAILABLE', 'V1 unavailable');
+    }
+    if (options.path == '/coach-bookings' && failBookings) {
+      return _error(503, 'SERVICE_UNAVAILABLE', 'V2 unavailable');
+    }
     if (options.path == '/coaches/coach-a-id/work-slots' && failWorkSlots) {
       return _error(503, 'SERVICE_UNAVAILABLE', 'Lỗi lịch tuần 503');
     }
@@ -362,31 +491,48 @@ class _Capi04MockAdapter implements HttpClientAdapter {
         'unreadCount': 0,
       }),
       '/conversations/rel-1/messages' => _ok(<Object>[]),
-      '/coach/training-sessions' => _ok(<Object>[]),
-      '/coach-bookings' => _ok([
-        {
-          'id': 'bk-active-1',
-          'entitlementId': 'ent-1',
-          'memberId': 'member-active-1',
-          'coachId': 'coach-a-id',
-          'startsAt': startUtc.toIso8601String(),
-          'endsAt': endUtc.toIso8601String(),
-          'status': 'BOOKED',
-          'memberName': 'TEST Coach · Bình',
-          'coachName': 'Coach Demo',
-        },
-        {
-          'id': 'bk-active-2',
-          'entitlementId': 'ent-2',
-          'memberId': 'member-active-2',
-          'coachId': 'coach-a-id',
-          'startsAt': startUtc.add(const Duration(hours: 2)).toIso8601String(),
-          'endsAt': endUtc.add(const Duration(hours: 2)).toIso8601String(),
-          'status': 'BOOKED',
-          'memberName': 'TEST Coach · Mai Anh',
-          'coachName': 'Coach Demo',
-        },
-      ]),
+      '/coach/training-sessions' => _ok(
+        includeV1Session && !emptyTrainingSessions
+            ? [
+                {
+                  'id': 'v1-review',
+                  'memberId': 'member-active-1',
+                  'title': 'Review V1 ca',
+                  'scheduledStartAt': v1StartUtc.toIso8601String(),
+                  'scheduledEndAt': v1EndUtc.toIso8601String(),
+                  'status': 'SCHEDULED',
+                },
+              ]
+            : <Object>[],
+      ),
+      '/coach-bookings' => _ok(
+        emptyBookings
+            ? <Object>[]
+            : [
+                {
+                  'id': 'bk-active-1',
+                  'entitlementId': 'ent-1',
+                  'memberId': 'member-active-1',
+                  'coachId': 'coach-a-id',
+                  'startsAt': startUtc.toIso8601String(),
+                  'endsAt': endUtc.toIso8601String(),
+                  'status': 'BOOKED',
+                  'memberName': 'TEST Coach · Bình',
+                  'coachName': 'Coach Demo',
+                },
+                {
+                  'id': 'bk-active-2',
+                  'entitlementId': 'ent-2',
+                  'memberId': 'member-active-2',
+                  'coachId': 'coach-a-id',
+                  'startsAt': startUtc.add(const Duration(hours: 2)).toIso8601String(),
+                  'endsAt': endUtc.add(const Duration(hours: 2)).toIso8601String(),
+                  'status': 'BOOKED',
+                  'memberName': 'TEST Coach · Mai Anh',
+                  'coachName': 'Coach Demo',
+                },
+              ],
+      ),
       '/coach-notifications' => _ok([
         {'id': '1', 'kind': 'BOOKED', 'subjectId': 'bk-active-1', 'readAt': null},
       ]),
