@@ -425,6 +425,10 @@ test('PostgreSQL training plans stay private until published and preserve snapsh
       await database.query('DELETE FROM exercises WHERE id = $1', [exerciseId]);
       await database.query('DELETE FROM coach_relationships WHERE id IN ($1, $2)',
         [relationshipId, returnRelationshipId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3)',
+        [memberId, secondMemberId, coachId]);
+      await database.query('DELETE FROM notifications WHERE user_id IN ($1, $2, $3)',
+        [memberId, secondMemberId, coachId]).catch(() => {});
       await database.query('DELETE FROM users WHERE id IN ($1, $2, $3)',
         [memberId, secondMemberId, coachId]);
       await database.end();

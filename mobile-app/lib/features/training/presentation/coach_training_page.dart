@@ -868,7 +868,6 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
     if (widget.service == null) return;
     setState(() {
       _loading = true;
-      _plans = const [];
       _error = null;
     });
     try {
@@ -1080,9 +1079,11 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
     final activePlan = visiblePlans
         .where((p) => p.status == 'ACTIVE')
         .firstOrNull;
+    final canWrite = widget.member.status == 'ACTIVE';
     final canCreate =
-        widget.service is! CoachTrainingApi ||
-        !_plans.any((plan) => plan.status == 'ACTIVE');
+        canWrite &&
+        (widget.service is! CoachTrainingApi ||
+            !_plans.any((plan) => plan.status == 'ACTIVE'));
 
     final activeCount = visiblePlans.where((p) => p.status == 'ACTIVE').length;
     final archivedCount = visiblePlans
@@ -1142,7 +1143,10 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
                                       onPressed: _load,
                                       expand: true,
                                     ),
-                                  ] else ...[
+                                    if (visiblePlans.isNotEmpty)
+                                      const SizedBox(height: 12),
+                                  ],
+                                  if (_error == null || visiblePlans.isNotEmpty) ...[
                                     MetaGymHeroGlassCard(
                                       useSolidFallback:
                                           widget.useSolidGlassFallback,
@@ -1374,7 +1378,7 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
                 ],
               ),
             ),
-            if (!_loading && _error == null)
+            if (!_loading && canWrite && (_error == null || visiblePlans.isNotEmpty))
               Positioned(
                 left: 0,
                 right: 0,
