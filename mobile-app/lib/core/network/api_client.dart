@@ -18,17 +18,23 @@ class ApiResult<T> {
 }
 
 class ApiClient {
+  static const bool defaultLocalDemoMode = bool.fromEnvironment(
+    'USE_LOCAL_DEMO',
+    defaultValue: false,
+  );
+
   ApiClient({
     required ApiConfig config,
     ApiLogger? logger,
     ApiAccessTokenProvider? accessTokenProvider,
     ApiSessionExpiredCallback? onSessionExpired,
-    bool enableLocalDemoMode = true,
+    bool enableLocalDemoMode = defaultLocalDemoMode,
   }) : this._(
          _createDio(config, enableLocalDemoMode: enableLocalDemoMode),
          logger,
          accessTokenProvider,
          onSessionExpired,
+         localDemoEnabled: enableLocalDemoMode,
        );
 
   ApiClient.withAdapter({
@@ -42,19 +48,22 @@ class ApiClient {
          logger,
          accessTokenProvider,
          onSessionExpired,
+         localDemoEnabled: false,
        );
 
   ApiClient._(
     this._dio,
     this._logger,
     this._accessTokenProvider,
-    this._onSessionExpired,
-  );
+    this._onSessionExpired, {
+    required this.localDemoEnabled,
+  });
 
   final Dio _dio;
   final ApiLogger? _logger;
   final ApiAccessTokenProvider? _accessTokenProvider;
   final ApiSessionExpiredCallback? _onSessionExpired;
+  final bool localDemoEnabled;
 
   Uri resolveServerPath(String path) {
     final uri = Uri.parse(path);

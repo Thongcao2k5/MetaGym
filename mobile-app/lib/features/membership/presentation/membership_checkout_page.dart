@@ -43,6 +43,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
   final TextEditingController _voucherController = TextEditingController();
   _CheckoutVoucher? _appliedVoucher;
   String? _voucherMessage;
+  String? _syncedSuccessPaymentId;
 
   @override
   void initState() {
@@ -331,6 +332,15 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     final reviewing = _reviewing && quote != null && plan != null;
     final pending = payment?.status == 'PENDING';
     final succeeded = !reviewing && payment?.status == 'SUCCESS';
+    if (succeeded && payment != null && _syncedSuccessPaymentId != payment.id) {
+      _syncedSuccessPaymentId = payment.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final loyalty = _readLoyalty(context);
+        loyalty?.clearSelectedCheckoutVoucher();
+        unawaited(loyalty?.refreshSummaryAndRewards());
+      });
+    }
     final checkoutUri = payment == null ? null : _paymentCheckoutUri(payment);
     final mock =
         payment?.method == 'MOCK_QR' ||
@@ -888,6 +898,11 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                   const SizedBox(height: 10),
                                   if (payment.planName case final name?)
                                     _info('Gói tập', name),
+                                  if (payment.discountAmount > 0)
+                                    _info(
+                                      'Ưu đãi voucher',
+                                      '-${formatMembershipMoney(payment.discountAmount)}',
+                                    ),
                                   if (payment.method case final method?)
                                     _info(
                                       'Phương thức',

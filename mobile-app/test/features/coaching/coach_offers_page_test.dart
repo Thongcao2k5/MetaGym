@@ -6,7 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:provider/provider.dart';
@@ -205,17 +208,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'allows Coach role to view live coach-packages without hitting Member-only 403 endpoints',
+    (tester) async {
+      final adapter = _OffersAdapter(forbidCoachHoldEndpoint: true);
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final session = SessionController(
+        _TestTokenStorage('coach-jwt'),
+        (_) async => const AuthUser(
+          id: 'coach-1',
+          email: 'coach@metagym.local',
+          fullName: 'Lê Hoàng Nam',
+          role: UserRole.coach,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            Provider<ApiClient>.value(value: api),
+            ChangeNotifierProvider<SessionController>.value(value: session),
+          ],
+          child: const MaterialApp(home: CoachOffersPage(coachId: 'coach-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gói cơ bản'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Thanh toán'), findsNothing);
+      expect(find.text('Chưa khai báo thể trạng'), findsNothing);
+      expect(
+        adapter.requestedPaths.any((p) => p.contains('/coach-payment-holds')),
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _TestTokenStorage implements TokenStorage {
+  _TestTokenStorage(this.token);
+
+  String? token;
+
+  @override
+  Future<void> delete() async => token = null;
+
+  @override
+  Future<String?> read() async => token;
+
+  @override
+  Future<void> write(String value) async => token = value;
 }
 
 class _OffersAdapter implements HttpClientAdapter {
   _OffersAdapter({
     this.fullFlow = false,
     this.withAvatar = false,
+    this.forbidCoachHoldEndpoint = false,
     this.customOffers,
   });
 
   final bool fullFlow;
   final bool withAvatar;
+  final bool forbidCoachHoldEndpoint;
   final List<Map<String, Object?>>? customOffers;
   bool healthDeclared = false;
   bool holdCreated = false;
@@ -234,6 +296,20 @@ class _OffersAdapter implements HttpClientAdapter {
     requestedPaths.add(options.uri.path);
     if (options.uri.path == '/api/v1/users/coach-1/avatar') {
       return ResponseBody.fromString('{}', 404);
+    }
+    if (forbidCoachHoldEndpoint && options.path == '/coach-payment-holds') {
+      return ResponseBody.fromString(
+        jsonEncode({
+          'error': {
+            'code': 'FORBIDDEN',
+            'message': 'Chỉ Member được giữ suất thuê Coach',
+          },
+        }),
+        403,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
     }
     if (options.path == '/users/me/health-declaration') {
       healthDeclared = true;

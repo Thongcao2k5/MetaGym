@@ -88,6 +88,7 @@ export function createApp({
   momo,
   zalopay,
   preferredPaymentGateway,
+  trustVnpayReturnOnQueryFailure = false,
   corsAllowedOrigins = process.env.CORS_ALLOWED_ORIGINS,
   nodeEnv = process.env.NODE_ENV,
   enableLegacyWrites = false,
@@ -134,7 +135,11 @@ export function createApp({
   );
   if (!enableLegacyWrites) app.use('/api/v1', retireLegacyWrites({ enableCoachWorkflows }));
   app.use('/api/v1/health', createHealthRouter({ database }));
-  app.use('/api/v1/payments/vnpay', createVnpayCallbacksRouter({ database, vnpay }));
+  app.use('/api/v1/payments/vnpay', createVnpayCallbacksRouter({
+    database,
+    vnpay,
+    trustReturnOnQueryFailure: nodeEnv !== 'production' && trustVnpayReturnOnQueryFailure,
+  }));
   app.use('/api/v1/payments/momo', createMomoCallbacksRouter({ database, momo }));
   app.use('/api/v1/payments/zalopay', createZalopayCallbacksRouter({ database, zalopay }));
   app.use('/api/v1', createPasswordResetsRouter({ database, sendPasswordResetCode }));

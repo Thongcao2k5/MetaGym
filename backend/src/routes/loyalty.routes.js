@@ -22,7 +22,7 @@ function fail(response, status, code, message) {
 
 export function createLoyaltyRouter({ database, jwtSecret }) {
   const router = Router();
-  router.use(createAuthentication({ database, jwtSecret }));
+  router.use('/loyalty', createAuthentication({ database, jwtSecret }));
 
   router.get('/loyalty/me', async (request, response) => {
     if (request.authUser.role !== 'MEMBER') {

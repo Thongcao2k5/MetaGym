@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -162,10 +163,20 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  bool _isLocalDemoEnabled(BuildContext context) {
+    try {
+      return Provider.of<ApiClient?>(context, listen: false)?.localDemoEnabled ??
+          ApiClient.defaultLocalDemoMode;
+    } on ProviderNotFoundException {
+      return ApiClient.defaultLocalDemoMode;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final palette = MetaGymTheme.paletteOf(context);
+    final showDemoButtons = _isLocalDemoEnabled(context);
     final formBody = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -357,78 +368,80 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('login-demo-member'),
-                onPressed: auth.isSubmitting
-                    ? null
-                    : () {
-                        _emailController.text = LocalDemoAccounts.memberEmail;
-                        _passwordController.text =
-                            LocalDemoAccounts.demoPassword;
-                        _submit(auth);
-                      },
-                icon: const Icon(Icons.person_rounded, size: 16),
-                label: const Text(
-                  'Demo Hội viên',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: MetaGymTheme.textPrimary,
-                  backgroundColor: const Color(0x66181513),
-                  side: const BorderSide(color: Color(0x66FF5E36)),
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+        if (showDemoButtons) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('login-demo-member'),
+                  onPressed: auth.isSubmitting
+                      ? null
+                      : () {
+                          _emailController.text = LocalDemoAccounts.memberEmail;
+                          _passwordController.text =
+                              LocalDemoAccounts.demoPassword;
+                          _submit(auth);
+                        },
+                  icon: const Icon(Icons.person_rounded, size: 16),
+                  label: const Text(
+                    'Demo Hội viên',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('login-demo-coach'),
-                onPressed: auth.isSubmitting
-                    ? null
-                    : () {
-                        _emailController.text = LocalDemoAccounts.coachEmail;
-                        _passwordController.text =
-                            LocalDemoAccounts.demoPassword;
-                        _submit(auth);
-                      },
-                icon: const Icon(Icons.sports_gymnastics_rounded, size: 16),
-                label: const Text(
-                  'Demo HLV',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: MetaGymTheme.textPrimary,
-                  backgroundColor: const Color(0x66181513),
-                  side: const BorderSide(color: Color(0x6670AEE8)),
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: MetaGymTheme.textPrimary,
+                    backgroundColor: const Color(0x66181513),
+                    side: const BorderSide(color: Color(0x66FF5E36)),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('login-demo-coach'),
+                  onPressed: auth.isSubmitting
+                      ? null
+                      : () {
+                          _emailController.text = LocalDemoAccounts.coachEmail;
+                          _passwordController.text =
+                              LocalDemoAccounts.demoPassword;
+                          _submit(auth);
+                        },
+                  icon: const Icon(Icons.sports_gymnastics_rounded, size: 16),
+                  label: const Text(
+                    'Demo HLV',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: MetaGymTheme.textPrimary,
+                    backgroundColor: const Color(0x66181513),
+                    side: const BorderSide(color: Color(0x6670AEE8)),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
         Text.rich(
           TextSpan(

@@ -152,6 +152,7 @@ class _MetaGymAppState extends State<MetaGymApp> {
             config: ApiConfig.fromEnvironment(),
             accessTokenProvider: () => injected.accessToken,
             onSessionExpired: injected.expire,
+            enableLocalDemoMode: ApiClient.defaultLocalDemoMode,
           );
     } else {
       late final SessionController session;
@@ -159,6 +160,7 @@ class _MetaGymAppState extends State<MetaGymApp> {
         config: ApiConfig.fromEnvironment(),
         accessTokenProvider: () => session.accessToken,
         onSessionExpired: () => session.expire(),
+        enableLocalDemoMode: ApiClient.defaultLocalDemoMode,
       );
       final authApi = AuthApi(_apiClient);
       session = SessionController(

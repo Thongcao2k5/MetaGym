@@ -182,9 +182,34 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       return;
     }
 
+    final isCoachViewer = _isCoachViewer;
     final offersFuture = api.list('/coach-packages');
-    final holdsFuture = api.list('/coach-payment-holds');
     final coachFuture = _optional(() => api.get('/coaches/${widget.coachId}'));
+
+    if (isCoachViewer) {
+      final offers = await offersFuture;
+      final coach = await coachFuture;
+      if (!mounted) return;
+      setState(() {
+        final wasLoaded = _loaded;
+        _offers = offers;
+        if (!wasLoaded && offers.isNotEmpty) {
+          _selectedOfferIndex = _popularOfferIndex(offers);
+        } else if (_selectedOfferIndex >= offers.length) {
+          _selectedOfferIndex = 0;
+        }
+        _coach = coach ?? _coach;
+        _hold = null;
+        _relationship = null;
+        _activeMembership = null;
+        _hasActiveGym = null;
+        _hasQueuedPackage = false;
+        _loaded = true;
+      });
+      return;
+    }
+
+    final holdsFuture = api.list('/coach-payment-holds');
     final userFuture = _optional(() => api.get('/users/me'));
     final membershipsFuture = _optional(() => api.list('/memberships/me'));
     final relationshipFuture = _optional(
@@ -968,6 +993,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
+    final isCoachViewer = _isCoachViewer;
     final hold = _hold;
     final held = hold?['status'] == 'HELD';
     final rawCoachName = (_coach?['fullName'] as String?)?.trim();
@@ -1074,70 +1100,79 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     coachAvatar: coachAvatar,
                                     availableSlots: availableSlots,
                                   ),
-                                if (_loaded && _api != null)
+                                if (_loaded && _api != null && !isCoachViewer)
                                   _buildHealthStatusCard(colors),
-                                if (noGym)
-                                  _buildNoticeCard(
-                                    context,
-                                    colors,
-                                    svgAsset: MetaGymIcons.stateWarning,
-                                    title: 'Gói Gym chưa hiệu lực',
-                                    description: 'Bạn vẫn có thể xem hồ sơ và giá gói Coach. Để mua, hãy có gói Gym còn hiệu lực.',
-                                    isWarning: true,
-                                    actionLabel: 'Xem gói Gym',
-                                    onAction: () =>
-                                        MetaGymNavigation.pushOnce<void>(
-                                          context,
-                                          MetaGymPageRoute(
-                                            builder: (_) =>
-                                                const MembershipPage(),
+                                if (!isCoachViewer) ...[
+                                  if (noGym)
+                                    _buildNoticeCard(
+                                      context,
+                                      colors,
+                                      svgAsset: MetaGymIcons.stateWarning,
+                                      title: 'Gói Gym chưa hiệu lực',
+                                      description:
+                                          'Bạn vẫn có thể xem hồ sơ và giá gói Coach. Để mua, hãy có gói Gym còn hiệu lực.',
+                                      isWarning: true,
+                                      actionLabel: 'Xem gói Gym',
+                                      onAction: () =>
+                                          MetaGymNavigation.pushOnce<void>(
+                                            context,
+                                            MetaGymPageRoute(
+                                              builder: (_) =>
+                                                  const MembershipPage(),
+                                            ),
                                           ),
-                                        ),
-                                  )
-                                else if (tierPerk != null)
-                                  _buildTierPerkCard(context, colors, tierPerk),
-                                if (full)
-                                  _buildNoticeCard(
-                                    context,
-                                    colors,
-                                    svgAsset: MetaGymIcons.stateWarning,
-                                    title: 'Coach đã hết suất',
-                                    description: 'Bạn có thể nhắn Coach hoặc quay lại Khám phá để chọn người khác.',
-                                    isWarning: true,
-                                    actionLabel: 'Quay lại hồ sơ Coach',
-                                    onAction: () =>
-                                        Navigator.of(context).maybePop(),
-                                  )
-                                else if (assignedElsewhere)
-                                  _buildNoticeCard(
-                                    context,
-                                    colors,
-                                    svgAsset: MetaGymIcons.stateWarning,
-                                    title: 'Bạn đã có Coach khác',
-                                    description: 'Mỗi hội viên chỉ có một Coach hiện hành. Xem thông tin Coach của bạn trước khi chọn người mới.',
-                                    isWarning: true,
-                                    actionLabel: 'Coach của tôi',
-                                    onAction: () =>
-                                        MetaGymNavigation.pushOnce<void>(
-                                          context,
-                                          MetaGymPageRoute(
-                                            builder: (_) =>
-                                                const MemberCoachingPage(),
+                                    )
+                                  else if (tierPerk != null)
+                                    _buildTierPerkCard(
+                                      context,
+                                      colors,
+                                      tierPerk,
+                                    ),
+                                  if (full)
+                                    _buildNoticeCard(
+                                      context,
+                                      colors,
+                                      svgAsset: MetaGymIcons.stateWarning,
+                                      title: 'Coach đã hết suất',
+                                      description:
+                                          'Bạn có thể nhắn Coach hoặc quay lại Khám phá để chọn người khác.',
+                                      isWarning: true,
+                                      actionLabel: 'Quay lại hồ sơ Coach',
+                                      onAction: () =>
+                                          Navigator.of(context).maybePop(),
+                                    )
+                                  else if (assignedElsewhere)
+                                    _buildNoticeCard(
+                                      context,
+                                      colors,
+                                      svgAsset: MetaGymIcons.stateWarning,
+                                      title: 'Bạn đã có Coach khác',
+                                      description:
+                                          'Mỗi hội viên chỉ có một Coach hiện hành. Xem thông tin Coach của bạn trước khi chọn người mới.',
+                                      isWarning: true,
+                                      actionLabel: 'Coach của tôi',
+                                      onAction: () =>
+                                          MetaGymNavigation.pushOnce<void>(
+                                            context,
+                                            MetaGymPageRoute(
+                                              builder: (_) =>
+                                                  const MemberCoachingPage(),
+                                            ),
                                           ),
-                                        ),
-                                  )
-                                else if (assignedHere)
-                                  _buildNoticeCard(
-                                    context,
-                                    colors,
-                                    svgAsset: MetaGymIcons.membershipScheduled,
-                                    title: 'Gói nối tiếp',
-                                    description: _hasQueuedPackage
-                                        ? 'Bạn đã có một gói Coach đang chờ kích hoạt sau gói hiện tại.'
-                                        : 'Bạn đang tập cùng Coach này. Có thể mua một gói chờ kích hoạt sau gói hiện tại.',
-                                    isWarning: false,
-                                  ),
-                                if (hold != null) _buildHoldCard(colors, hold),
+                                    )
+                                  else if (assignedHere)
+                                    _buildNoticeCard(
+                                      context,
+                                      colors,
+                                      svgAsset: MetaGymIcons.membershipScheduled,
+                                      title: 'Gói nối tiếp',
+                                      description: _hasQueuedPackage
+                                          ? 'Bạn đã có một gói Coach đang chờ kích hoạt sau gói hiện tại.'
+                                          : 'Bạn đang tập cùng Coach này. Có thể mua một gói chờ kích hoạt sau gói hiện tại.',
+                                      isWarning: false,
+                                    ),
+                                  if (hold != null) _buildHoldCard(colors, hold),
+                                ],
                                 Padding(
                                   padding: const EdgeInsets.only(
                                     bottom: 10,
@@ -1206,14 +1241,17 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                 for (var i = 0; i < _offers.length; i++)
                                   _OfferPackageCard(
                                     offer: _offers[i],
-                                    selected: i == _selectedOfferIndex,
+                                    selected:
+                                        !isCoachViewer &&
+                                        i == _selectedOfferIndex,
                                     isPopular: i == popularIdx,
                                     featuredGlass:
+                                        !isCoachViewer &&
                                         i == _selectedOfferIndex &&
                                         hold == null,
                                     discountPercent:
                                         tierPerk?.discountPercent ?? 0,
-                                    enabled: !held && !_busy,
+                                    enabled: !isCoachViewer && !held && !_busy,
                                     onTap: () =>
                                         setState(() => _selectedOfferIndex = i),
                                   ),
@@ -1236,7 +1274,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
-                                          'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
+                                          isCoachViewer
+                                              ? 'Danh sách gói PT 1:1 được đồng bộ trực tiếp từ Admin Web. Quyền lợi giảm giá theo hạng thành viên chỉ hiển thị và áp dụng ở phía Hội viên.'
+                                              : 'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
                                           style: TextStyle(
                                             color: colors.textWarmMuted,
                                             fontSize: 12.5,
@@ -1247,7 +1287,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     ],
                                   ),
                                 ),
-                                if (selectedOffer != null)
+                                if (selectedOffer != null && !isCoachViewer)
                                   _buildCheckoutSummaryCard(
                                     colors,
                                     selectedOffer: selectedOffer,

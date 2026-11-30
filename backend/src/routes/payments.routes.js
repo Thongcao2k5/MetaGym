@@ -5,7 +5,10 @@ import { z } from 'zod';
 
 import { vnpayAmount } from '../config/vnpay.js';
 import { zalopayReference } from '../config/zalopay.js';
-import { awardLoyaltyPoints, bonusPointsForPlanDuration } from '../services/loyalty.js';
+import {
+  awardMembershipPaymentPoints,
+  consumeVoucherOnPaymentConfirmation,
+} from '../services/loyalty.js';
 import { createAuthentication } from './users.routes.js';
 
 const uuid = z.uuid();
@@ -15,6 +18,14 @@ const paymentIntentSchema = z.strictObject({
   voucherCode: z.string().trim().min(1).max(40).optional(),
 });
 const gatewayPrefixes = { VNPAY: 'vnpay', MOMO: 'momo', ZALOPAY: 'zalopay' };
+
+function parseAllowedGateways(raw) {
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim().toUpperCase())
+    .filter((item) => Object.hasOwn(gatewayPrefixes, item));
+}
 
 function fail(response, status, code, message) {
   return response.status(status).json({ error: { code, details: {}, message } });
@@ -26,7 +37,7 @@ function publicPayment(row) {
     planName: row.plan_name_snapshot,
     durationDays: row.duration_days_snapshot,
     amount: Number(row.amount),
-    discountAmount: Number(row.discount_amount ?? 0),
+    discountAmount: Number(row.loyalty_discount_amount ?? row.discount_amount ?? 0),
     method: row.method, status: row.status,
     transactionCode: row.transaction_code,
     ...(row.renewed_membership_id ? { membershipId: row.renewed_membership_id } : {}),
@@ -436,7 +447,11 @@ async function applyGatewayResult(database, gatewayResult, method) {
       succeeded ? gatewayResult.transactionNo : null, gatewayResult.responseCode,
         succeeded, ...(vnPay ? [gatewayResult.providerStatus] : [])],
     );
-    if (succeeded) await applyMembershipPayment(client, updated);
+    if (succeeded) {
+      await applyMembershipPayment(client, updated);
+      await consumeVoucherOnPaymentConfirmation(client, updated);
+      await awardMembershipPaymentPoints(client, updated);
+    }
     await client.query('COMMIT');
     return '00';
   } catch (error) {
@@ -495,7 +510,11 @@ const returnMessages = {
 const escapeAttribute = (value) => value.replace(/[&"<>]/g, (char) =>
   ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[char]);
 
-export function createVnpayCallbacksRouter({ database, vnpay }) {
+export function createVnpayCallbacksRouter({
+  database,
+  vnpay,
+  trustReturnOnQueryFailure = false,
+}) {
   const router = Router();
   router.use((_request, response, next) => {
     response.set('Cache-Control', 'no-store');
@@ -524,8 +543,13 @@ export function createVnpayCallbacksRouter({ database, vnpay }) {
       if (!matchesGatewayAmount(order, result)) {
         return response.status(400).type('text/plain').send('Số tiền không khớp với giao dịch.');
       }
-      // The browser result is only a hint. Settlement requires IPN or a signed server-side query.
-      const payment = await reconcileGatewayPayment(database, vnpay, order, request.ip);
+      // The browser result is only a hint by default. In non-production sandbox environments without IPN
+      // or when querydr is unavailable, an explicit flag may settle from the HMAC-verified return callback.
+      let payment = await reconcileGatewayPayment(database, vnpay, order, request.ip);
+      if (trustReturnOnQueryFailure && payment?.status === 'PENDING' && result.result !== 'PENDING') {
+        await applyGatewayResult(database, result, 'VNPAY');
+        payment = await paymentById(database, order.id);
+      }
       return sendGatewayReturn(response, payment, vnpay.webReturnUrl, 'VNPay', 'vnpayPaymentId');
     } catch {
       return response.status(503).type('text/plain').send('Chưa kiểm tra được giao dịch. Hãy quay về MetaGym để thử lại.');
@@ -628,6 +652,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
   allowMockPayments = !vnpay && !momo && !zalopay }) {
   const router = Router();
   const gateways = { VNPAY: vnpay, MOMO: momo, ZALOPAY: zalopay };
+  const allowedGateways = parseAllowedGateways(preferredPaymentGateway);
   router.use(createAuthentication({ database, jwtSecret }));
 
   router.get('/membership-plans/:planId/quote', async (request, response) => {
@@ -660,20 +685,21 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     if (!parsed.success || !key || key.length > 100) {
       return fail(response, 422, 'VALIDATION_ERROR', 'Gói tập hoặc Idempotency-Key không hợp lệ');
     }
-    const { planId, method } = parsed.data;
-    if (preferredPaymentGateway && method !== preferredPaymentGateway && method !== 'MOCK_QR') {
-      return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', `Hãy chọn ${preferredPaymentGateway} Sandbox để thanh toán gói tập.`);
+    const { planId, method, voucherCode } = parsed.data;
+    const normalizedVoucher = voucherCode?.trim().toUpperCase();
+    if (allowedGateways.length && !allowedGateways.includes(method) && method !== 'MOCK_QR') {
+      return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', `Hãy chọn ${allowedGateways.join(', ')} Sandbox để thanh toán gói tập.`);
     }
     if (method === 'ZALOPAY' && !zalopay) {
       return fail(response, 503, 'ZALOPAY_NOT_CONFIGURED', 'ZaloPay Sandbox chưa được cấu hình.');
     }
-    if (!preferredPaymentGateway && zalopay && ['MOMO', 'VNPAY'].includes(method)) {
+    if (!allowedGateways.length && zalopay && ['MOMO', 'VNPAY'].includes(method)) {
       return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', 'Hãy chọn ZaloPay Sandbox để thanh toán gói tập.');
     }
     if (method === 'MOMO' && !momo) {
       return fail(response, 503, 'MOMO_NOT_CONFIGURED', 'MoMo Sandbox chưa được cấu hình.');
     }
-    if (!preferredPaymentGateway && method === 'VNPAY' && momo) {
+    if (!allowedGateways.length && method === 'VNPAY' && momo) {
       return fail(response, 409, 'VNPAY_CHECKOUT_DISABLED', 'Hãy chọn MoMo Sandbox để thanh toán gói tập.');
     }
     if (method === 'VNPAY' && !vnpay) {
@@ -683,7 +709,9 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       return fail(response, 403, 'MOCK_PAYMENT_DISABLED', 'Hãy dùng VNPay Sandbox để thanh toán.');
     }
     response.set('Cache-Control', 'no-store');
-    const intent = method === 'MOCK_QR' ? { planId } : { planId, method };
+    const intent = method === 'MOCK_QR'
+      ? { planId, ...(normalizedVoucher ? { voucherCode: normalizedVoucher } : {}) }
+      : { planId, method, ...(normalizedVoucher ? { voucherCode: normalizedVoucher } : {}) };
     const hash = createHash('sha256').update(JSON.stringify(intent)).digest('hex');
     let client = await database.connect().catch(() => null);
     if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
@@ -762,11 +790,11 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         await client.query('ROLLBACK');
         return fail(response, 422, 'ZALOPAY_INVALID_AMOUNT', 'Giá gói này không hợp lệ cho ZaloPay Sandbox.');
       }
-      if (method === 'MOMO' && (Number(p.price) < 1000 || Number(p.price) > 50_000_000)) {
+      if (method === 'MOMO' && (payableAmount < 1000 || payableAmount > 50_000_000)) {
         await client.query('ROLLBACK');
         return fail(response, 422, 'MOMO_INVALID_AMOUNT', 'Giá gói này nằm ngoài mức thanh toán MoMo Sandbox.');
       }
-      if (method === 'VNPAY' && !/^[1-9][0-9]{0,11}$/.test(vnpayAmount(p.price))) {
+      if (method === 'VNPAY' && !/^[1-9][0-9]{0,11}$/.test(vnpayAmount(payableAmount))) {
         await client.query('ROLLBACK');
         return fail(response, 422, 'VNPAY_INVALID_AMOUNT', 'Giá gói này nằm ngoài mức thanh toán VNPay Sandbox.');
       }
@@ -777,11 +805,11 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       await client.query(
         `INSERT INTO payments
          (id, member_id, plan_id, plan_name_snapshot, duration_days_snapshot,
-          amount, method, transaction_code, idempotency_key, request_hash,
-          created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2)`,
-        [id, request.authUser.id, p.id, p.name, p.duration_days, p.price,
-          method, code, key, hash],
+          amount, loyalty_redemption_id, loyalty_discount_amount,
+          method, transaction_code, idempotency_key, request_hash, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $2)`,
+        [id, request.authUser.id, p.id, p.name, p.duration_days, payableAmount,
+          voucherRedemptionId, loyaltyDiscount, method, code, key, hash],
       );
       const payment = await paymentById(client, id);
       await client.query('COMMIT');
@@ -833,11 +861,14 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         [payment.id],
       );
       if (!updated.rows.length) throw new Error('Payment state changed');
-      const membership = await applyMembershipPayment(client, updated.rows[0]);
+      const confirmedPayment = updated.rows[0];
+      const membership = await applyMembershipPayment(client, confirmedPayment);
+      await consumeVoucherOnPaymentConfirmation(client, confirmedPayment);
+      await awardMembershipPaymentPoints(client, confirmedPayment);
       await client.query('COMMIT');
       return response.json({
         data: {
-          payment: publicPayment(updated.rows[0]), membership,
+          payment: publicPayment(confirmedPayment), membership,
         }
       });
     } catch {
@@ -1035,7 +1066,9 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         [id, parsed.data.memberId, p.id, p.name, p.duration_days, p.price,
           code, key, hash, request.authUser.id],
       );
-      const membership = await applyMembershipPayment(client, inserted.rows[0]);
+      const confirmedFrontDesk = inserted.rows[0];
+      const membership = await applyMembershipPayment(client, confirmedFrontDesk);
+      await awardMembershipPaymentPoints(client, confirmedFrontDesk);
       await client.query(
         `INSERT INTO admin_audit_logs
          (id, admin_id, action, entity_type, entity_id, summary, metadata)

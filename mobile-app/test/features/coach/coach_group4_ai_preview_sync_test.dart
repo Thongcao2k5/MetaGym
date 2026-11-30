@@ -25,6 +25,7 @@ void main() {
     final client = ApiClient(
       config: ApiConfig.fromValues(environment: 'local'),
       accessTokenProvider: () => activeToken,
+      enableLocalDemoMode: true,
     );
     final session = await AuthApi(client).login(
       email: email,

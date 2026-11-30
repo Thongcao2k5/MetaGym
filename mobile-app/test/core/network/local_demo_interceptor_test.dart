@@ -32,6 +32,7 @@ void main() {
         final client = ApiClient(
           config: ApiConfig.fromValues(environment: 'local'),
           accessTokenProvider: () => activeToken,
+          enableLocalDemoMode: true,
         );
         final authApi = AuthApi(client);
 
@@ -155,6 +156,7 @@ void main() {
         final client = ApiClient(
           config: ApiConfig.fromValues(environment: 'local'),
           accessTokenProvider: () => activeToken,
+          enableLocalDemoMode: true,
         );
         final session = await AuthApi(client).login(
           email: LocalDemoAccounts.memberEmail,
@@ -292,6 +294,7 @@ void main() {
       final client = ApiClient(
         config: ApiConfig.fromValues(environment: 'local'),
         accessTokenProvider: () => activeToken,
+        enableLocalDemoMode: true,
       );
       final authApi = AuthApi(client);
       final session = await authApi.login(
@@ -317,9 +320,23 @@ void main() {
       );
     });
 
+    test('defaults ApiClient to live API mode unless enableLocalDemoMode is true', () {
+      final liveClient = ApiClient(
+        config: ApiConfig.fromValues(environment: 'local'),
+      );
+      expect(liveClient.localDemoEnabled, isFalse);
+
+      final demoClient = ApiClient(
+        config: ApiConfig.fromValues(environment: 'local'),
+        enableLocalDemoMode: true,
+      );
+      expect(demoClient.localDemoEnabled, isTrue);
+    });
+
     test('authenticates seeded coach account', () async {
       final client = ApiClient(
         config: ApiConfig.fromValues(environment: 'local'),
+        enableLocalDemoMode: true,
       );
       final authApi = AuthApi(client);
       final session = await authApi.login(

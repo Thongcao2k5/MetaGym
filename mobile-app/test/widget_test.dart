@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/meta_gym_app.dart';
+import 'package:meta_gym_app/core/config/api_config.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/member/presentation/member_home_page.dart';
@@ -244,6 +246,12 @@ void main() {
     await tester.pumpWidget(
       MetaGymApp(
         sessionController: controller,
+        apiClient: ApiClient(
+          config: ApiConfig.fromEnvironment(),
+          accessTokenProvider: () => controller.accessToken,
+          onSessionExpired: controller.expire,
+          enableLocalDemoMode: true,
+        ),
         membershipService: _EmptyMembershipService(),
         coachSelectionService: _EmptyCoachSelectionService(),
         memberTrainingService: _EmptyMemberTrainingService(),

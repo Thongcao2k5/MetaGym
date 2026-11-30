@@ -44,7 +44,7 @@ class MembershipApi
       headers: {'idempotency-key': idempotencyKey},
       body: {
         'planId': planId,
-        'method': 'ZALOPAY',
+        'method': 'VNPAY',
         if (trimmedVoucher != null && trimmedVoucher.isNotEmpty)
           'voucherCode': trimmedVoucher,
       },
@@ -66,7 +66,8 @@ class MembershipApi
     return payments
         .where(
           (payment) =>
-              payment.method == 'ZALOPAY' && payment.status == 'PENDING',
+              ['VNPAY', 'ZALOPAY', 'MOMO'].contains(payment.method) &&
+              payment.status == 'PENDING',
         )
         .firstOrNull;
   }

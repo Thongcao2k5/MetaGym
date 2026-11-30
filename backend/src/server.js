@@ -45,6 +45,7 @@ const app = createApp({
   momo,
   zalopay,
   preferredPaymentGateway: process.env.PAYMENT_GATEWAY,
+  trustVnpayReturnOnQueryFailure: process.env.VNPAY_TRUST_RETURN_ON_QUERY_FAILURE === 'true',
   realtime: createRealtimeFromEnv(),
   imageStorage,
   sendPasswordResetCode: createPasswordResetSenderFromEnv(),
