@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/storage/api_cache_store.dart';
@@ -169,6 +171,33 @@ void main() {
       await signOutController.signOut();
       expect(cachedStorage.snapshot, isNull);
       expect(clearCacheCount, 2);
+    },
+  );
+
+  test(
+    'expire during restoring does not wipe stored token or abort restore',
+    () async {
+      final tokenStorage = _MemoryTokenStorage('valid-stored-jwt');
+      final completer = Completer<AuthUser>();
+      final controller = SessionController(
+        tokenStorage,
+        (_) => completer.future,
+      );
+
+      final restoreFuture = controller.restore();
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.status, SessionStatus.restoring);
+
+      await controller.expire();
+      expect(controller.status, SessionStatus.restoring);
+      expect(tokenStorage.deleteCount, 0);
+      expect(tokenStorage.value, 'valid-stored-jwt');
+
+      completer.complete(member);
+      await restoreFuture;
+      expect(controller.status, SessionStatus.authenticated);
+      expect(controller.user?.id, member.id);
+      expect(controller.accessToken, 'valid-stored-jwt');
     },
   );
 }

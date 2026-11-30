@@ -4,6 +4,8 @@ import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_3d_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
+import 'package:meta_gym_app/features/member/presentation/member_explore_articles.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 
 /// Khu vực "Khám phá Meta Gym" (lưới 4 ô SVG) & "Tin tức & Bài viết" (thẻ Level 1 đặc)
 /// đồng bộ 1:1 với `tab1-home.js`.
@@ -162,20 +164,62 @@ class _ExploreTile extends StatelessWidget {
   }
 }
 
-/// Danh sách 2 bài viết nổi bật dùng bề mặt đặc Level 1 (`#181B22` + viền 1px `#262A34`).
+/// Danh sách tối đa 2 bài viết nổi bật trên Trang chủ dùng bề mặt đặc Level 1 (`#181B22` + viền 1px `#262A34`).
 class MemberHomeArticlesSection extends StatelessWidget {
   const MemberHomeArticlesSection({
-    required this.onOpenGymIntro,
-    required this.onOpenBeginnerGuide,
+    required this.articles,
+    required this.onOpenAll,
+    required this.onOpenArticle,
+    this.isLoading = false,
+    this.errorMessage,
+    this.onRetry,
     super.key,
   });
 
-  final VoidCallback onOpenGymIntro;
-  final VoidCallback onOpenBeginnerGuide;
+  final List<NewsArticle> articles;
+  final VoidCallback onOpenAll;
+  final ValueChanged<NewsArticle> onOpenArticle;
+  final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
+
+  static final List<NewsArticle> previewArticles = <NewsArticle>[
+    NewsArticle(
+      id: 'preview-news-1',
+      categoryId: 'cat-training',
+      categoryName: 'Kiến thức tập luyện',
+      categorySlug: 'kien-thuc-tap-luyen',
+      title: 'Nguyên tắc tăng tiến tải trọng (Progressive Overload)',
+      slug: 'nguyen-tac-tang-tien-tai-trong',
+      summary: 'Cách ghi tạ và phục hồi hiệu quả để tăng cơ bền vững mỗi tuần.',
+      content:
+          '1. Progressive Overload là gì?\nTăng tiến tải trọng là việc tăng dần áp lực lên cơ bắp theo thời gian.\n- Ghi lại mức tạ & số reps trong Nhật ký tập luyện.',
+      authorName: 'HLV Lê Hoàng Nam',
+      publishedAt: DateTime(2026, 11, 22),
+      isFeatured: true,
+      viewCount: 128,
+    ),
+    NewsArticle(
+      id: 'preview-news-2',
+      categoryId: 'cat-nutrition',
+      categoryName: 'Dinh dưỡng & Thực đơn',
+      categorySlug: 'dinh-duong-thuc-don',
+      title: 'Bữa ăn trước & sau tập giúp tối ưu tổng hợp đạm',
+      slug: 'bua-an-truoc-va-sau-tap',
+      summary: 'Khung giờ vàng nạp carb và protein cho buổi tập 90 phút...',
+      content:
+          '1. Trước buổi tập 60–90 phút\n- 35–45g tinh bột sạch và 25–30g đạm nhanh.',
+      authorName: 'HLV Lê Hoàng Nam',
+      publishedAt: DateTime(2026, 11, 21),
+      isFeatured: false,
+      viewCount: 94,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
+    final visible = articles.take(2).toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -189,141 +233,259 @@ class MemberHomeArticlesSection extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: palette.textPrimary,
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ),
             InkWell(
-              onTap: onOpenBeginnerGuide,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                child: Text(
-                  'Xem thêm ›',
-                  style: TextStyle(
-                    color: palette.reflection,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+              key: const Key('member-home-news-see-all'),
+              onTap: onOpenAll,
+              borderRadius: BorderRadius.circular(10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
+                  child: Text(
+                    'Xem thêm ›',
+                    style: TextStyle(
+                      color: palette.reflection,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        _ArticleCard(
-          category: 'Kiến thức tập luyện',
-          categoryColor: palette.primaryText,
-          readTime: '4 phút đọc',
-          title: 'Nguyên tắc tăng tiến tải trọng (Progressive Overload)',
-          excerpt:
-              'Cách ghi tạ và phục hồi hiệu quả để tăng cơ bền vững...',
-          onTap: onOpenBeginnerGuide,
-        ),
-        const SizedBox(height: 8),
-        _ArticleCard(
-          category: 'Dinh dưỡng',
-          categoryColor: palette.success,
-          readTime: '3 phút đọc',
-          title: 'Bữa ăn trước & sau tập giúp tối ưu tổng hợp đạm',
-          excerpt:
-              'Khung giờ vàng nạp carb và protein cho buổi tập 90 phút...',
-          onTap: onOpenGymIntro,
-        ),
+        const SizedBox(height: 6),
+        if (isLoading && visible.isEmpty)
+          const _ArticlesLoadingPlaceholder()
+        else if (visible.isEmpty && errorMessage != null)
+          MetaGymGlassCard(
+            solid: true,
+            borderRadius: BorderRadius.circular(20),
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    errorMessage!,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                if (onRetry != null)
+                  TextButton(
+                    onPressed: onRetry,
+                    child: const Text('Thử lại'),
+                  ),
+              ],
+            ),
+          )
+        else if (visible.isEmpty)
+          MetaGymGlassCard(
+            solid: true,
+            borderRadius: BorderRadius.circular(20),
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Chưa có bài viết nào được đăng tải.',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+          )
+        else
+          for (var i = 0; i < visible.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _ArticleCard(
+              article: visible[i],
+              onTap: () => onOpenArticle(visible[i]),
+            ),
+          ],
       ],
     );
   }
 }
 
-class _ArticleCard extends StatelessWidget {
-  const _ArticleCard({
-    required this.category,
-    required this.categoryColor,
-    required this.readTime,
-    required this.title,
-    required this.excerpt,
-    required this.onTap,
-  });
+class _ArticlesLoadingPlaceholder extends StatelessWidget {
+  const _ArticlesLoadingPlaceholder();
 
-  final String category;
-  final Color categoryColor;
-  final String readTime;
-  final String title;
-  final String excerpt;
+  @override
+  Widget build(BuildContext context) {
+    final palette = MetaGymTheme.paletteOf(context);
+    return Column(
+      children: List<Widget>.generate(
+        2,
+        (index) => Padding(
+          padding: EdgeInsets.only(bottom: index == 0 ? 8 : 0),
+          child: MetaGymGlassCard(
+            solid: true,
+            borderRadius: BorderRadius.circular(20),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 96,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: palette.borderSolid.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: palette.borderSolid.withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: 210,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: palette.borderSolid.withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArticleCard extends StatelessWidget {
+  const _ArticleCard({required this.article, required this.onTap});
+
+  final NewsArticle article;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
+    final categoryColor = newsCategoryColor(palette, article);
+    final coverUrl = article.coverThumbnailUrl ?? article.coverUrl;
     return MetaGymGlassCard(
-      solid: false,
+      solid: true,
       borderRadius: BorderRadius.circular(20),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
-                    vertical: 2,
+                    vertical: 3,
                   ),
                   decoration: BoxDecoration(
                     color: categoryColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(
-                      MetaGymTheme.radiusFull,
-                    ),
+                    borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
                   ),
                   child: Text(
-                    category,
+                    article.displayCategory,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: categoryColor,
-                      fontSize: 10,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
               ),
+              if (article.isFeatured) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+                  ),
+                  child: Text(
+                    'Nổi bật',
+                    style: TextStyle(
+                      color: palette.primaryText,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
-              Text(
-                readTime,
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 11,
-                  fontFeatures: MetaGymTheme.tabularFigures,
+              Expanded(
+                child: Text(
+                  '${article.publishedDateLabel} · ${article.estimatedReadTimeLabel}',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 11,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 13.5,
-              fontWeight: FontWeight.w700,
-              height: 1.3,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            excerpt,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 12,
-              height: 1.4,
-            ),
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      article.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      article.displaySummary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (coverUrl != null && coverUrl.isNotEmpty) ...[
+                const SizedBox(width: 12),
+                NewsCoverThumb(url: coverUrl, size: 68, borderRadius: 12),
+              ],
+            ],
           ),
         ],
       ),

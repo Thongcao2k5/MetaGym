@@ -352,6 +352,10 @@ export function isHighPriorityNotification({ kind, highPriority = false }) {
     'TERMINATION_ADMIN_REJECTED',
     'COACH_TRANSFERRED',
     'SIMULATED_REFUND_COMPLETED',
+    'ADMIN_BROADCAST',
+    'TRAINING_PLAN_UPDATED',
+    'NUTRITION_UPDATED',
+    'MEAL_PLAN_UPDATED',
   ].includes(k);
 }
 

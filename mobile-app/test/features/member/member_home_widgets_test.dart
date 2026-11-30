@@ -10,6 +10,7 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
 import 'package:meta_gym_app/features/member/presentation/member_dashboard_view.dart';
 import 'package:meta_gym_app/features/member/presentation/member_explore_articles.dart';
@@ -21,6 +22,8 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:provider/provider.dart';
 
@@ -51,8 +54,9 @@ void main() {
                 ),
                 const SizedBox(height: 16),
                 MemberHomeArticlesSection(
-                  onOpenGymIntro: () {},
-                  onOpenBeginnerGuide: () {},
+                  articles: MemberHomeArticlesSection.previewArticles,
+                  onOpenAll: () {},
+                  onOpenArticle: (_) {},
                 ),
               ],
             ),
@@ -448,12 +452,26 @@ void main() {
             activePlan: null,
             sessions: const [],
             progressSummary: null,
+            articles: [
+              NewsArticle(
+                id: 'news-splash-1',
+                categoryId: 'cat-1',
+                categoryName: 'Kiến thức tập luyện',
+                categorySlug: 'kien-thuc-tap-luyen',
+                title: 'Bài viết nạp sẵn từ Splash',
+                slug: 'bai-viet-nap-san-tu-splash',
+                summary: 'Hiển thị tức thì không cần chờ mạng.',
+                isFeatured: true,
+                publishedAt: DateTime(2026, 11, 29),
+              ),
+            ],
             loadedAt: DateTime.now(),
           ),
         );
 
-      // Even if MembershipService never completes, the preloaded snapshot paints immediately.
+      // Even if MembershipService & NewsService never complete, the preloaded snapshot paints immediately.
       final neverCompletesPlans = Completer<List<MembershipPlan>>();
+      final neverCompletesNews = Completer<NewsPageResult>();
       await tester.pumpWidget(
         MultiProvider(
           providers: [
@@ -461,6 +479,9 @@ void main() {
             Provider<MemberHomePreloadStore>.value(value: preloadStore),
             Provider<MembershipService>.value(
               value: _PendingPlansMembershipService(neverCompletesPlans.future),
+            ),
+            Provider<NewsService>.value(
+              value: _PendingNewsService(neverCompletesNews.future),
             ),
             Provider<MemberJournalService?>.value(value: null),
           ],
@@ -484,6 +505,14 @@ void main() {
 
       expect(find.text('Gói Vàng Nạp Sẵn Từ Splash'), findsOneWidget);
       expect(find.text('Đang cập nhật các gói hội viên...'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.text('Bài viết nạp sẵn từ Splash'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.text('Bài viết nạp sẵn từ Splash'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -675,7 +704,7 @@ void main() {
           GoRoute(
             path: '/',
             builder: (_, _) => MemberExploreArticleDetailPage(
-              article: kMemberExploreArticles.last,
+              article: MemberHomeArticlesSection.previewArticles.first,
             ),
           ),
           GoRoute(
@@ -704,6 +733,60 @@ void main() {
       await tester.tap(find.byKey(const Key('article-detail-cta')));
       await tester.pumpAndSettle();
       expect(find.text('Workouts Target'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'tapping member home bell opens full CoachNotificationsPage directly without mini sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-1',
+          email: 'member@metagym.test',
+          fullName: 'Nguyễn Minh Quân',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      final membershipService = _FakeDashboardMembershipService(
+        plans: const [],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
+            Provider<MembershipService>.value(value: membershipService),
+            Provider<MemberJournalService?>.value(value: null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Scaffold(
+              body: MemberDashboardView(
+                useSolidGlassFallback: true,
+                onNavigateTab: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('member-home-bell-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CoachNotificationsPage), findsOneWidget);
+      expect(find.text('Xem tất cả thông báo'), findsNothing);
+      expect(find.text('Thông báo mới'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }
@@ -854,5 +937,28 @@ class _MutableDashboardMembershipService implements MembershipService {
 
   @override
   Future<PurchaseResult> confirmMockPayment(String paymentId) async =>
+      throw UnimplementedError();
+}
+
+class _PendingNewsService implements NewsService {
+  _PendingNewsService(this._newsFuture);
+
+  final Future<NewsPageResult> _newsFuture;
+
+  @override
+  Future<List<NewsCategory>> getCategories() async => const [];
+
+  @override
+  Future<NewsPageResult> getArticles({
+    String? categoryId,
+    String? categorySlug,
+    bool? featured,
+    String? search,
+    int page = 1,
+    int pageSize = 12,
+  }) => _newsFuture;
+
+  @override
+  Future<NewsArticle> getArticleDetail(String idOrSlug) async =>
       throw UnimplementedError();
 }

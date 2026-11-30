@@ -11,6 +11,7 @@ import {
   dispatchNotification,
   formatNotificationRow,
   inferCategoryForKind,
+  isHighPriorityNotification,
 } from '../src/services/notification-dispatcher.js';
 
 const secret = 'notifications-test-secret-at-least-32-chars';
@@ -74,6 +75,22 @@ test('createFcmFromEnv handles unset, partial, and OAuth + HTTP v1 token deliver
   assert.deepEqual(result.invalidTokens, ['dead-token']);
   assert.equal(calls.length, 3);
   assert.match(calls[1].url, /projects\/metagym-test\/messages:send$/);
+
+  const sentPayload = JSON.parse(calls[1].options.body);
+  assert.equal(sentPayload.message.android.priority, 'HIGH');
+  assert.equal(sentPayload.message.android.notification.notification_priority, 'PRIORITY_HIGH');
+  assert.equal(sentPayload.message.android.notification.default_sound, true);
+  assert.equal(sentPayload.message.android.notification.default_vibrate_timings, true);
+  assert.equal(sentPayload.message.android.notification.visibility, 'PUBLIC');
+
+  await fcm.sendToTokens(['live-token'], {
+    title: 'Cuộc gọi đến',
+    body: 'Coach đang gọi',
+    channelId: 'metagym_calls',
+    highPriority: true,
+  });
+  const callPayload = JSON.parse(calls[3].options.body);
+  assert.equal(callPayload.message.android.notification.notification_priority, 'PRIORITY_MAX');
 });
 
 test('notification-dispatcher categorizes, formats, respects preferences, and deactivates invalid tokens', async () => {
@@ -81,6 +98,10 @@ test('notification-dispatcher categorizes, formats, respects preferences, and de
   assert.equal(inferCategoryForKind('TRAINING_PLAN_UPDATED'), 'TRAINING');
   assert.equal(inferCategoryForKind('NEW_MESSAGE'), 'MESSAGE');
   assert.equal(inferCategoryForKind('ADMIN_BROADCAST'), 'SYSTEM');
+  assert.equal(isHighPriorityNotification({ kind: 'ADMIN_BROADCAST' }), true);
+  assert.equal(isHighPriorityNotification({ kind: 'TRAINING_PLAN_UPDATED' }), true);
+  assert.equal(isHighPriorityNotification({ kind: 'NUTRITION_UPDATED' }), true);
+  assert.equal(isHighPriorityNotification({ kind: 'COMPLETED' }), false);
 
   const userId = randomUUID();
   const realtimeEvents = [];

@@ -24,14 +24,15 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
+import 'package:meta_gym_app/features/news/data/news_api.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/progress/data/member_progress_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_journal_service.dart';
 import 'package:meta_gym_app/features/progress/domain/progress_models.dart';
 import 'package:meta_gym_app/features/sessions/data/member_sessions_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
-import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
-import 'package:meta_gym_app/features/notifications/presentation/notification_router.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
@@ -68,9 +69,13 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   bool _isLoading = true;
   bool _isPlansLoading = true;
   bool _plansLiveResolved = false;
+  bool _isArticlesLoading = true;
+  bool _articlesLiveResolved = false;
   String? _loadError;
+  String? _articlesError;
   List<Membership> _memberships = const [];
   List<MembershipPlan> _plans = const [];
+  List<NewsArticle> _articles = const [];
   List<MemberCoachRequest> _coachRequests = const [];
   MemberCoachRelationship? _activeRelationship;
   Map<String, String> _coachNames = const {};
@@ -98,6 +103,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       _initialized = true;
       if (widget.previewMode) {
         _isPlansLoading = false;
+        _isArticlesLoading = false;
         _loadFrame3Data();
         return;
       }
@@ -121,12 +127,14 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         final inFlight = preloadStore.inFlightFor(userId);
         if (inFlight != null) {
           _seedInitialPlans();
+          _seedInitialNews();
           unawaited(_consumeInFlightPreload(inFlight));
           return;
         }
       }
 
       _seedInitialPlans();
+      _seedInitialNews();
       _loadFrame3Data();
     }
   }
@@ -167,6 +175,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             activePlan: current.activePlan,
             sessions: current.sessions,
             progressSummary: current.progressSummary,
+            articles: current.articles,
             loadedAt: DateTime.now(),
             loadError: current.loadError,
           ),
@@ -185,6 +194,14 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     _plans = snapshot.plans;
     _coachRequests = snapshot.coachRequests;
     _progressSummary = snapshot.progressSummary;
+    if (snapshot.articles.isNotEmpty) {
+      _articles = snapshot.articles;
+      _articlesLiveResolved = true;
+      _articlesError = null;
+    } else {
+      _seedInitialNews();
+    }
+    _isArticlesLoading = false;
     _loadError = snapshot.loadError;
     _isLoading = false;
     _isPlansLoading = false;
@@ -251,6 +268,39 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     PlanCardImageCache.prewarm(context, active);
   }
 
+  void _seedInitialNews() {
+    NewsService? service;
+    try {
+      service = context.read<NewsService>();
+    } catch (_) {}
+    if (service is NewsApi) {
+      final cachedMem = service.lastLoadedHomeArticles;
+      if (cachedMem != null && cachedMem.isNotEmpty) {
+        _articles = cachedMem;
+        _isArticlesLoading = false;
+        _articlesError = null;
+        unawaited(service.prewarmCoverImages(cachedMem, context: context));
+        return;
+      }
+      unawaited(_hydrateCachedNews(service));
+    } else if (service == null) {
+      _isArticlesLoading = false;
+    }
+  }
+
+  Future<void> _hydrateCachedNews(NewsApi api) async {
+    final cached = await api.readCachedHomeArticles();
+    if (!mounted || cached == null || cached.isEmpty || _articlesLiveResolved) {
+      return;
+    }
+    setState(() {
+      _articles = cached;
+      _isArticlesLoading = false;
+      _articlesError = null;
+    });
+    unawaited(api.prewarmCoverImages(cached, context: context));
+  }
+
   @override
   void dispose() {
     _membershipController?.removeListener(_handleMembershipControllerChanged);
@@ -265,6 +315,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     MemberSessionsService? sessionsService;
     MembershipService? membershipService;
     MemberProgressService? progressService;
+    NewsService? newsService;
     final journalService = context.read<MemberJournalService?>();
 
     try {
@@ -289,6 +340,9 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     try {
       progressService = context.read<MemberProgressService>();
     } catch (_) {}
+    try {
+      newsService = context.read<NewsService>();
+    } catch (_) {}
 
     MemberCoachRelationship? relationship;
     Map<String, String> coachNames = const {};
@@ -297,7 +351,10 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     List<TrainingSession> sessions = const [];
     List<Membership> memberships = const [];
     List<MembershipPlan> plans = _plans;
+    List<NewsArticle> articles = _articles;
     var fetchedPlansLive = false;
+    var fetchedArticlesLive = false;
+    String? articlesError;
     List<MemberCoachRequest> coachRequests = const [];
     ProgressSummary? progressSummary;
     Object? firstError;
@@ -425,6 +482,34 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             progressSummary = await progressService!.getSummary();
           } catch (_) {}
         }(),
+      if (newsService != null && !widget.previewMode)
+        () async {
+          try {
+            final page = await newsService!.getArticles(page: 1, pageSize: 12);
+            articles = page.items;
+            fetchedArticlesLive = true;
+            _articlesLiveResolved = true;
+            if (mounted) {
+              setState(() {
+                _articles = articles;
+                _isArticlesLoading = false;
+                _articlesError = null;
+              });
+              final svc = newsService;
+              if (svc is NewsApi) {
+                unawaited(svc.prewarmCoverImages(articles, context: context));
+              }
+            }
+          } catch (_) {
+            articlesError = 'Không tải được tin tức mới nhất.';
+            if (mounted && _isArticlesLoading) {
+              setState(() {
+                _isArticlesLoading = false;
+                _articlesError = articlesError;
+              });
+            }
+          }
+        }(),
     ];
 
     await Future.wait<void>(tasks);
@@ -443,10 +528,17 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       if (fetchedPlansLive) {
         _plans = plans;
       }
+      if (fetchedArticlesLive) {
+        _articles = articles;
+        _articlesError = null;
+      } else if (_articles.isEmpty && articlesError != null) {
+        _articlesError = articlesError;
+      }
       _coachRequests = coachRequests;
       _progressSummary = progressSummary;
       _isLoading = false;
       _isPlansLoading = false;
+      _isArticlesLoading = false;
       _loadError = nextError;
     });
 
@@ -466,6 +558,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
             activePlan: activePlan,
             sessions: sessions,
             progressSummary: progressSummary,
+            articles: _articles,
             loadedAt: DateTime.now(),
             loadError: nextError,
           ),
@@ -685,21 +778,35 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                       ),
                       const SizedBox(height: 16),
 
-                      // 8. Tin tức & Bài viết (thẻ kính khói ấm)
+                      // 8. Tin tức & Bài viết (nạp từ API + prewarm từ Splash)
                       MemberHomeArticlesSection(
-                        onOpenGymIntro: () => MetaGymNavigation.pushOnce(
+                        articles: widget.previewMode
+                            ? MemberHomeArticlesSection.previewArticles
+                            : _articles,
+                        isLoading: _isArticlesLoading && !widget.previewMode,
+                        errorMessage: widget.previewMode
+                            ? null
+                            : _articlesError,
+                        onRetry: () {
+                          setState(() {
+                            _isArticlesLoading = true;
+                            _articlesError = null;
+                          });
+                          _loadFrame3Data();
+                        },
+                        onOpenAll: () => MetaGymNavigation.pushOnce(
                           context,
                           MetaGymPageRoute<void>(
-                            builder: (_) => MemberExploreArticleDetailPage(
-                              article: kMemberExploreArticles.first,
+                            builder: (_) => MemberExploreListPage(
+                              initialArticles: _articles,
                             ),
                           ),
                         ),
-                        onOpenBeginnerGuide: () => MetaGymNavigation.pushOnce(
+                        onOpenArticle: (article) => MetaGymNavigation.pushOnce(
                           context,
                           MetaGymPageRoute<void>(
                             builder: (_) => MemberExploreArticleDetailPage(
-                              article: kMemberExploreArticles.last,
+                              article: article,
                             ),
                           ),
                         ),
@@ -874,7 +981,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                     icon: Icons.notifications_none_rounded,
                     svgAsset: MetaGymIcons.settingNotificationsBell,
                     tooltip: 'Thông báo',
-                    onTap: () => _showHomeNotificationsSheet(bellCtx),
+                    onTap: () => _openNotificationsPage(bellCtx),
                   ),
                   if (unreadCount > 0)
                     Positioned(
@@ -921,189 +1028,20 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     );
   }
 
-  void _showHomeNotificationsSheet(BuildContext context) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
+  Future<void> _openNotificationsPage(BuildContext context) async {
     NotificationsController? controller;
     try {
       controller = Provider.of<NotificationsController>(context, listen: false);
     } on ProviderNotFoundException {
       controller = null;
     }
-    SessionController? sessionCtrl;
-    try {
-      sessionCtrl = Provider.of<SessionController>(context, listen: false);
-    } on ProviderNotFoundException {
-      sessionCtrl = null;
-    }
-    if (controller != null && controller.items.isEmpty && !controller.isLoading) {
-      controller.refresh(initial: true);
-    }
-
-    showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      backgroundColor: isLight
-          ? palette.surfaceSolid
-          : MetaGymTheme.overlayGlass,
-      builder: (sheetCtx) {
-        final previewItems = (controller?.items ?? const <AppNotification>[])
-            .take(4)
-            .toList();
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Thông báo mới',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if ((controller?.unreadCount ?? 0) > 0)
-                      TextButton(
-                        onPressed: () => controller?.markAllRead(),
-                        child: Text(
-                          'Đọc tất cả',
-                          style: TextStyle(
-                            color: palette.primaryText,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (previewItems.isEmpty)
-                  MetaGymGlassCard(
-                    solid: true,
-                    padding: const EdgeInsets.all(14),
-                    child: Text(
-                      'Bạn chưa có thông báo mới. Các nhắc lịch tập, thực đơn và tin nhắn sẽ hiển thị tại đây.',
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 13,
-                        height: 1.45,
-                      ),
-                    ),
-                  )
-                else
-                  for (var i = 0; i < previewItems.length; i++) ...[
-                    if (i > 0) const SizedBox(height: 8),
-                    MetaGymGlassCard(
-                      solid: true,
-                      padding: const EdgeInsets.all(12),
-                      borderColor: previewItems[i].isUnread
-                          ? MetaGymTheme.brandOrange.withValues(alpha: 0.45)
-                          : null,
-                      onTap: () async {
-                        final item = previewItems[i];
-                        Navigator.of(sheetCtx).pop();
-                        if (item.isUnread && item.id.isNotEmpty) {
-                          controller?.markRead(item.id);
-                        }
-                        if (context.mounted) {
-                          await openNotificationTarget(
-                            context,
-                            item,
-                            role: sessionCtrl?.user?.role,
-                          );
-                        }
-                      },
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (previewItems[i].isUnread)
-                            Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(top: 5, right: 8),
-                              decoration: const BoxDecoration(
-                                color: MetaGymTheme.brandOrange,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  previewItems[i].title ?? 'Thông báo mới',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                if ((previewItems[i].body ?? '').isNotEmpty) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    previewItems[i].body!,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: palette.textSecondary,
-                                      fontSize: 12,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 48,
-                  child: FilledButton(
-                    key: const Key('member-home-view-all-notifs-btn'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.brandOrange,
-                      foregroundColor: MetaGymTheme.onPrimary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          MetaGymTheme.radiusInput,
-                        ),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(sheetCtx).pop();
-                      Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => const CoachNotificationsPage(),
-                        ),
-                      );
-                    },
-                    child: const Text(
-                      'Xem tất cả thông báo',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const CoachNotificationsPage()),
     );
+    if (!mounted) return;
+    if (controller != null) {
+      unawaited(controller.refresh());
+    }
   }
 
   // ===========================================================================
@@ -2039,23 +1977,32 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                         const SizedBox(height: 5),
                         Row(
                           children: [
-                            Text(
-                              'Chuỗi: 5 ngày',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: MetaGymTheme.tabularFigures,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Chuỗi: 5 ngày',
+                                      style: TextStyle(
+                                        color: palette.textPrimary,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: MetaGymTheme.tabularFigures,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  const MetaGymSvgIcon(
+                                    MetaGymIcons.streakFlame,
+                                    size: 13,
+                                    fallbackIcon: Icons.local_fire_department_rounded,
+                                  ),
+                                ],
                               ),
-                              maxLines: 1,
                             ),
-                            const SizedBox(width: 3),
-                            const MetaGymSvgIcon(
-                              MetaGymIcons.streakFlame,
-                              size: 13,
-                              fallbackIcon: Icons.local_fire_department_rounded,
-                            ),
-                            const Spacer(),
+                            const SizedBox(width: 4),
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 5,

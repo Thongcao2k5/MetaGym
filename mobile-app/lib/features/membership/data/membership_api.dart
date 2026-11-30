@@ -33,7 +33,11 @@ class MembershipApi
   Future<List<MembershipPlan>> getPlans() {
     final existing = _plansInFlight;
     if (existing != null) return existing;
-    final future = _list('/membership-plans', MembershipPlan.fromJson)
+    final future = _list(
+          '/membership-plans',
+          MembershipPlan.fromJson,
+          handleSessionExpiry: false,
+        )
         .then((plans) {
           final snapshot = List<MembershipPlan>.unmodifiable(plans);
           _lastLoadedPlans = snapshot;
@@ -116,10 +120,15 @@ class MembershipApi
   Future<List<Membership>> getMembershipHistory() =>
       _list('/memberships/me/history', Membership.fromJson);
 
-  Future<List<T>> _list<T>(String path, T Function(Object?) decode) async =>
+  Future<List<T>> _list<T>(
+    String path,
+    T Function(Object?) decode, {
+    bool handleSessionExpiry = true,
+  }) async =>
       (await _client.get<List<T>>(
         path,
         queryParameters: path == '/membership-plans' ? {'pageSize': 100} : null,
         decode: (value) => (value as List).map(decode).toList(),
+        handleSessionExpiry: handleSessionExpiry,
       )).data;
 }

@@ -33,6 +33,9 @@ import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
+import 'package:meta_gym_app/features/news/data/news_api.dart';
+import 'package:meta_gym_app/features/news/data/news_service.dart';
+import 'package:meta_gym_app/features/news/domain/news_models.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/calls/data/calls_service.dart';
 import 'package:meta_gym_app/features/calls/presentation/incoming_call_listener.dart';
@@ -89,6 +92,7 @@ class MetaGymApp extends StatefulWidget {
     this.messagingService,
     this.callsService,
     this.aiService,
+    this.newsService,
     this.notificationsController,
     this.themeModeController,
   });
@@ -117,6 +121,7 @@ class MetaGymApp extends StatefulWidget {
   final MessagingService? messagingService;
   final CallsService? callsService;
   final AiService? aiService;
+  final NewsService? newsService;
   final NotificationsController? notificationsController;
   final ThemeModeController? themeModeController;
 
@@ -161,6 +166,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   late final MessagingService _messagingService;
   late final CallsService _callsService;
   late final AiService _aiService;
+  late final NewsService _newsService;
   late final NotificationsController _notificationsController;
   late final bool _ownsNotificationsController;
   late final GoRouter _router;
@@ -256,6 +262,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     _messagingService = widget.messagingService ?? MessagingApi(_apiClient);
     _callsService = widget.callsService ?? CallsApi(_apiClient);
     _aiService = widget.aiService ?? AiApi(_apiClient);
+    _newsService = widget.newsService ?? NewsApi(_apiClient);
     _ownsNotificationsController = widget.notificationsController == null;
     _notificationsController =
         widget.notificationsController ??
@@ -287,6 +294,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         (_) => _refreshPlansIfForeground(),
       );
       unawaited(_preloadMembershipPlansDuringSplash());
+      unawaited(_preloadNewsDuringSplash());
     }
   }
 
@@ -354,6 +362,41 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
+  Future<void> _preloadNewsDuringSplash() async {
+    final newsService = _newsService;
+    if (newsService is NewsApi) {
+      unawaited(newsService.readCachedCategories().catchError((_) => null));
+      unawaited(
+        newsService.readCachedHomeArticles().then((cached) {
+          if (!mounted || cached == null || cached.isEmpty) return;
+          unawaited(
+            newsService.prewarmCoverImages(
+              cached,
+              context: _navigatorKey.currentContext,
+            ),
+          );
+        }).catchError((_) {}),
+      );
+    }
+    try {
+      NewsPageResult? page;
+      await Future.wait<void>([
+        newsService.getCategories().then((_) {}).catchError((_) {}),
+        newsService
+            .getArticles(page: 1, pageSize: 12)
+            .then((result) => page = result)
+            .catchError((_) => const NewsPageResult(items: [])),
+      ]);
+      if (!mounted || page == null) return;
+      if (newsService is NewsApi && page!.items.isNotEmpty) {
+        await newsService.prewarmCoverImages(
+          page!.items,
+          context: _navigatorKey.currentContext,
+        );
+      }
+    } catch (_) {}
+  }
+
   void _handleUserPreloadedDuringSplash(AuthUser user) {
     if (MetaGymTheme.isFlutterTestEnvironment || user.role != UserRole.member) {
       return;
@@ -370,6 +413,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       List<TrainingSession> sessions = const [];
       List<Membership> memberships = const [];
       List<MembershipPlan> plans = const [];
+      List<NewsArticle> articles = const [];
       List<MemberCoachRequest> coachRequests = const [];
       ProgressSummary? progressSummary;
       Object? firstError;
@@ -475,6 +519,24 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
             }
           } catch (_) {}
         }(),
+        () async {
+          try {
+            final newsPage = await _newsService.getArticles(
+              page: 1,
+              pageSize: 12,
+            );
+            articles = newsPage.items;
+            final newsSvc = _newsService;
+            if (mounted && newsSvc is NewsApi && articles.isNotEmpty) {
+              unawaited(
+                newsSvc.prewarmCoverImages(
+                  articles,
+                  context: _navigatorKey.currentContext,
+                ),
+              );
+            }
+          } catch (_) {}
+        }(),
         if (journalService is MemberJournalApi)
           () async {
             try {
@@ -504,6 +566,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         activePlan: activePlan,
         sessions: sessions,
         progressSummary: progressSummary,
+        articles: articles,
         loadedAt: DateTime.now(),
         loadError: firstError == null
             ? null
@@ -543,6 +606,8 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       _catalogService.getGymProfile().then((_) {}).catchError((_) {}),
       _catalogService.getEquipment().then((_) {}).catchError((_) {}),
       _catalogService.getExercises().then((_) {}).catchError((_) {}),
+      _newsService.getCategories().then((_) {}).catchError((_) {}),
+      _newsService.getArticles(page: 1, pageSize: 12).then((_) {}).catchError((_) {}),
       if (isMember) ...[
         nutritionApi.day(todayVn).then((_) {}).catchError((_) {}),
         nutritionApi.foods().then((_) {}).catchError((_) {}),
@@ -630,6 +695,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         Provider<MessagingService>.value(value: _messagingService),
         Provider<CallsService>.value(value: _callsService),
         Provider<AiService>.value(value: _aiService),
+        Provider<NewsService>.value(value: _newsService),
         ChangeNotifierProvider<MembershipController>.value(
           value: _membershipController,
         ),

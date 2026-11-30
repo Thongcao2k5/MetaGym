@@ -371,6 +371,7 @@ class LocalDemoInterceptor extends Interceptor {
       '/coach-entitlements',
       '/coach-notifications',
       '/notifications',
+      '/news',
     };
     if (emptyLists.contains(path) ||
         path.endsWith('/messages') ||
@@ -1213,9 +1214,172 @@ class LocalDemoInterceptor extends Interceptor {
       return (store.updateCallStatus(callId, body), 200);
     }
 
+    // --- Tin tức & Bài viết (News API mô phỏng offline) ---
+    if (path == '/news/categories' && method == 'GET') {
+      return (_demoNewsCategories, 200);
+    }
+    if (path == '/news' && method == 'GET') {
+      final categoryId =
+          options.queryParameters['categoryId']?.toString().trim() ?? '';
+      final categorySlug =
+          options.queryParameters['categorySlug']
+              ?.toString()
+              .trim()
+              .toLowerCase() ??
+          '';
+      final featuredRaw =
+          options.queryParameters['featured']
+              ?.toString()
+              .trim()
+              .toLowerCase() ??
+          '';
+      final search =
+          options.queryParameters['search']?.toString().trim().toLowerCase() ??
+          '';
+
+      final filtered = store.newsArticles.where((item) {
+        if (categoryId.isNotEmpty && item['categoryId'] != categoryId) {
+          return false;
+        }
+        if (categorySlug.isNotEmpty &&
+            item['categorySlug']?.toString().toLowerCase() != categorySlug) {
+          return false;
+        }
+        if ((featuredRaw == 'true' || featuredRaw == '1') &&
+            item['isFeatured'] != true) {
+          return false;
+        }
+        if ((featuredRaw == 'false' || featuredRaw == '0') &&
+            item['isFeatured'] == true) {
+          return false;
+        }
+        if (search.isNotEmpty) {
+          final haystack =
+              '${item['title']} ${item['summary'] ?? ''} ${item['authorName'] ?? ''}'
+                  .toLowerCase();
+          if (!haystack.contains(search)) return false;
+        }
+        return true;
+      }).toList();
+      return (filtered, 200);
+    }
+    if (path.startsWith('/news/') && method == 'GET') {
+      final key = Uri.decodeComponent(path.substring('/news/'.length));
+      final match = store.newsArticles
+          .where((item) => item['id'] == key || item['slug'] == key)
+          .firstOrNull;
+      if (match == null) {
+        return (
+          const {
+            'error': {'code': 'NOT_FOUND', 'message': 'Không tìm thấy bài viết'},
+          },
+          404,
+        );
+      }
+      match['viewCount'] = ((match['viewCount'] as num?)?.toInt() ?? 0) + 1;
+      return (Map<String, dynamic>.from(match), 200);
+    }
+
     return null;
   }
 }
+
+const List<Map<String, dynamic>> _demoNewsCategories = <Map<String, dynamic>>[
+  {
+    'id': '71000000-0000-4000-8000-000000000001',
+    'name': 'Tin tức phòng tập',
+    'slug': 'tin-tuc-phong-tap',
+    'description': 'Thông báo lịch hoạt động, thiết bị mới và hoạt động tại phòng tập.',
+    'sortOrder': 1,
+    'isActive': true,
+  },
+  {
+    'id': '71000000-0000-4000-8000-000000000002',
+    'name': 'Kiến thức tập luyện',
+    'slug': 'kien-thuc-tap-luyen',
+    'description': 'Hướng dẫn kỹ thuật, lịch tập và kinh nghiệm từ đội ngũ Coach.',
+    'sortOrder': 2,
+    'isActive': true,
+  },
+  {
+    'id': '71000000-0000-4000-8000-000000000003',
+    'name': 'Dinh dưỡng & Thực đơn',
+    'slug': 'dinh-duong-thuc-don',
+    'description': 'Kiến thức ăn uống lành mạnh, tính toán macro và phục hồi cơ bắp.',
+    'sortOrder': 3,
+    'isActive': true,
+  },
+  {
+    'id': '71000000-0000-4000-8000-000000000004',
+    'name': 'Sự kiện & Ưu đãi',
+    'slug': 'su-kien-uu-dai',
+    'description': 'Giải đấu nội bộ, workshop cùng Coach và chương trình ưu đãi.',
+    'sortOrder': 4,
+    'isActive': true,
+  },
+];
+
+List<Map<String, dynamic>> _createDemoNewsArticles() => <Map<String, dynamic>>[
+  {
+    'id': '72000000-0000-4000-8000-000000000001',
+    'categoryId': '71000000-0000-4000-8000-000000000002',
+    'categoryName': 'Kiến thức tập luyện',
+    'categorySlug': 'kien-thuc-tap-luyen',
+    'title': 'Nguyên tắc tăng tiến tải trọng (Progressive Overload)',
+    'slug': 'nguyen-tac-tang-tien-tai-trong',
+    'summary': 'Cách ghi tạ và phục hồi hiệu quả để tăng cơ bền vững mỗi tuần.',
+    'content': '''1. Progressive Overload là gì?
+Tăng tiến tải trọng là việc tăng dần áp lực lên cơ bắp theo thời gian — có thể tăng mức tạ (+2.5 kg), tăng số lần lặp (+1–2 reps) hoặc cải thiện kiểm soát nhịp tạ.
+
+2. Cách áp dụng an toàn mỗi tuần
+- Ghi lại mức tạ & số reps sau mỗi buổi trong Nhật ký tập luyện.
+- Khi hoàn thành đủ 4 hiệp x 10 reps đúng kỹ thuật, tăng thêm 2.5 kg ở tuần kế tiếp.
+- Đảm bảo ngủ đủ 7–8 tiếng và nạp đủ 1.8–2.0g đạm / kg cân nặng.''',
+    'authorUserId': null,
+    'authorName': 'HLV Lê Hoàng Nam',
+    'authorRole': 'COACH',
+    'authorAvatarUrl': null,
+    'coverMediaId': null,
+    'coverUrl': null,
+    'coverThumbnailUrl': null,
+    'publishedAt': '2026-11-22T08:00:00Z',
+    'isFeatured': true,
+    'viewCount': 128,
+    'status': 'PUBLISHED',
+    'createdAt': '2026-11-22T08:00:00Z',
+    'updatedAt': '2026-11-22T08:00:00Z',
+  },
+  {
+    'id': '72000000-0000-4000-8000-000000000002',
+    'categoryId': '71000000-0000-4000-8000-000000000003',
+    'categoryName': 'Dinh dưỡng & Thực đơn',
+    'categorySlug': 'dinh-duong-thuc-don',
+    'title': 'Bữa ăn trước & sau tập giúp tối ưu tổng hợp đạm',
+    'slug': 'bua-an-truoc-va-sau-tap-toi-uu-dam',
+    'summary': 'Khung giờ vàng nạp carb và protein cho buổi tập 90 phút để tối đa phục hồi cơ.',
+    'content': '''1. Trước buổi tập 60–90 phút nên ăn gì?
+Một bữa ăn giàu tinh bột hấp thu vừa kết hợp lượng đạm nhẹ bụng giúp duy trì năng lượng ổn định suốt 90 phút tập tạ.
+- 35–45g tinh bột sạch: khoai lang hấp, yến mạch hoặc 1 quả chuối chín.
+- 25–30g đạm nhanh: 100g ức gà áp chảo hoặc 1 muỗng Whey Protein Isolate.
+
+2. Tối ưu tổng hợp đạm sau buổi tập
+- Nạp tối thiểu 30–40g đạm chất lượng cao trong 45–60 phút sau tập.
+- Bổ sung 50–60g tinh bột để lấp đầy glycogen cho buổi tập kế tiếp.''',
+    'authorUserId': null,
+    'authorName': 'HLV Lê Hoàng Nam',
+    'authorRole': 'COACH',
+    'authorAvatarUrl': null,
+    'coverMediaId': null,
+    'coverUrl': null,
+    'coverThumbnailUrl': null,
+    'publishedAt': '2026-11-21T08:00:00Z',
+    'isFeatured': false,
+    'viewCount': 94,
+    'status': 'PUBLISHED',
+    'createdAt': '2026-11-21T08:00:00Z',
+    'updatedAt': '2026-11-21T08:00:00Z',
+  },
+];
 
 class _LocalDemoStore {
   _LocalDemoStore({
@@ -1289,6 +1453,7 @@ class _LocalDemoStore {
   final Map<String, dynamic> notificationPreferences;
   final List<Map<String, dynamic>> adminBroadcasts;
   final List<Map<String, dynamic>> calls;
+  final List<Map<String, dynamic>> newsArticles = _createDemoNewsArticles();
 
   static int _nutritionEntrySeq = 0;
 
