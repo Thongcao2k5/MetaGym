@@ -1,3 +1,5 @@
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
+
 import 'dart:math' as math;
 import 'dart:ui';
 
@@ -1383,6 +1385,7 @@ class _VipPromotionsSheet extends StatelessWidget {
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       child: BackdropFilter(
+        enabled: !MetaGymSurfacePreferences.reduceBlurOf(context),
         filter: ImageFilter.blur(
           sigmaX: MetaGymTheme.overlayGlassBlur,
           sigmaY: MetaGymTheme.overlayGlassBlur,
@@ -1684,9 +1687,7 @@ class _VipPromotionsSheet extends StatelessWidget {
         minimumSize: const Size(0, 40),
         tapTargetSize: MaterialTapTargetSize.padded,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
       ),
       child: const Text(
         'Chọn hạng',

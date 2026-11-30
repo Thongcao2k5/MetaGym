@@ -1,3 +1,5 @@
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -44,6 +46,7 @@ Future<void> showMetaGymSystemModal(
       final disableAnimations = MediaQuery.disableAnimationsOf(dialogContext);
       final enableBlur =
           !isLight &&
+          !MetaGymSurfacePreferences.reduceBlurOf(dialogContext) &&
           !disableAnimations &&
           !MetaGymTheme.isFlutterTestEnvironment;
       final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
@@ -340,7 +343,8 @@ _SystemModalSpec _specForKind(MetaGymSystemModalKind kind) => switch (kind) {
   ),
   MetaGymSystemModalKind.updateAvailable => const _SystemModalSpec(
     title: 'Có bản cập nhật mới',
-    message: 'Có phiên bản Meta Gym mới. Xem thông tin phát hành trước khi cập nhật ứng dụng.',
+    message:
+        'Meta Gym v1.1.0 đã sẵn sàng. Xem thông tin phát hành trước khi cập nhật ứng dụng.',
     svgAsset: MetaGymIcons.stateUpdate,
     fallbackIcon: Icons.system_update_outlined,
     badgeTint: MetaGymTheme.success,

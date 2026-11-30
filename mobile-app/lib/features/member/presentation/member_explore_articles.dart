@@ -6,7 +6,6 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
-import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/news/data/news_api.dart';
 import 'package:meta_gym_app/features/news/data/news_service.dart';

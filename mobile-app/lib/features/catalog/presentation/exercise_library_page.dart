@@ -187,7 +187,10 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                   decoration: InputDecoration(
                     hintText: 'Tìm tên bài tập',
                     hintStyle: TextStyle(color: palette.textSecondary),
-                    prefixIcon: MetaGymSvgIcon(MetaGymIcons.commonSearch, fallbackIcon: Icons.search_rounded),
+                    prefixIcon: MetaGymSvgIcon(
+                      MetaGymIcons.commonSearch,
+                      fallbackIcon: Icons.search_rounded,
+                    ),
                     filled: true,
                     fillColor: colors.surface,
                     border: OutlineInputBorder(
@@ -206,8 +209,8 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                       borderRadius: BorderRadius.circular(
                         MetaGymTheme.radiusInput,
                       ),
-                      borderSide: const BorderSide(
-                        color: MetaGymTheme.brandOrange,
+                      borderSide: BorderSide(
+                        color: MetaGymColors.of(context).primaryText,
                         width: 1.5,
                       ),
                     ),
@@ -218,7 +221,10 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                         minHeight: 48,
                       ),
                       onPressed: _searchExercises,
-                      icon: MetaGymSvgIcon(MetaGymIcons.commonChevronRight, fallbackIcon: Icons.arrow_forward_rounded),
+                      icon: MetaGymSvgIcon(
+                        MetaGymIcons.commonChevronRight,
+                        fallbackIcon: Icons.arrow_forward_rounded,
+                      ),
                     ),
                   ),
                 ),
@@ -264,7 +270,7 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                   const SizedBox(height: 10),
                 ],
                 if (_loading && _exercises.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 80),
                     child: Center(
                       child: CircularProgressIndicator(
@@ -289,7 +295,10 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                             foregroundColor: palette.primaryText,
                             minimumSize: const Size(48, 48),
                           ),
-                          icon: const MetaGymSvgIcon(MetaGymIcons.commonRefresh, fallbackIcon: Icons.refresh_rounded),
+                          icon: const MetaGymSvgIcon(
+                            MetaGymIcons.commonRefresh,
+                            fallbackIcon: Icons.refresh_rounded,
+                          ),
                           label: const Text('Thử lại'),
                         ),
                       ],
@@ -803,7 +812,7 @@ class _ExerciseMusclePill extends StatelessWidget {
 }
 
 class _ExerciseDetailCard extends StatelessWidget {
-  const _ExerciseDetailCard({required this.child});
+  _ExerciseDetailCard({required this.child});
 
   final Widget child;
 

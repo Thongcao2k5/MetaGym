@@ -6,10 +6,13 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_health_declaration_page.dart';
+import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:provider/provider.dart';
@@ -368,12 +371,22 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     return parts.join(' · ');
   }
 
+  bool get _isCoachViewer {
+    try {
+      return optionalProvider<SessionController>(context)?.user?.role ==
+          UserRole.coach;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Widget _buildHeader(
     BuildContext context,
     MetaGymColors colors, {
     required String? resolvedCoachName,
   }) {
     final canPop = Navigator.of(context).canPop();
+    final isCoachViewer = _isCoachViewer;
     final title = resolvedCoachName != null && resolvedCoachName.isNotEmpty
         ? 'Gói của $resolvedCoachName'
         : 'Xem gói Coach';
@@ -423,12 +436,14 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          MetaGymCircleIconButton(
-            svgAsset: MetaGymIcons.commonRefresh,
-            tooltip: 'Tải lại',
-            onTap: _busy ? null : _load,
-          ),
+          if (!isCoachViewer) ...[
+            const SizedBox(width: 8),
+            MetaGymCircleIconButton(
+              svgAsset: MetaGymIcons.commonRefresh,
+              tooltip: 'Tải lại',
+              onTap: _busy ? null : _load,
+            ),
+          ],
         ],
       ),
     );
@@ -970,9 +985,23 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final selectedOffer = _offers.isNotEmpty
         ? _offers[_selectedOfferIndex]
         : null;
-    final tierPerk = _activeMembership != null
-        ? _MembershipTierPerk.fromMembership(_activeMembership!)
-        : null;
+    LoyaltyController? loyaltyController;
+    try {
+      loyaltyController = context.watch<LoyaltyController>();
+    } on ProviderNotFoundException {
+      loyaltyController = null;
+    }
+    final loyaltySummary = loyaltyController?.summary;
+    final tierPerk = loyaltySummary != null && _activeMembership != null
+        ? _MembershipTierPerk(
+            tierLabel: loyaltySummary.tierLabel,
+            discountPercent: loyaltySummary.coachDiscountPercent,
+            pointsMultiplier:
+                '×${loyaltySummary.pointsMultiplier.toStringAsFixed(1)}',
+          )
+        : (_activeMembership != null
+            ? _MembershipTierPerk.fromMembership(_activeMembership!)
+            : null);
     final popularIdx = _offers.length > 1 ? _popularOfferIndex(_offers) : -1;
     final canCheckout =
         !_busy &&

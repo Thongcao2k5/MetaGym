@@ -12,6 +12,10 @@ import {
   dispatchNotification,
   formatVndMoney,
 } from '../../services/notification-dispatcher.js';
+import {
+  awardMembershipPaymentPoints,
+  consumeVoucherOnPaymentConfirmation,
+} from '../../services/loyalty.js';
 import { computeVoucherDiscount } from './voucher-calculator.js';
 
 const uuid = z.uuid();
@@ -346,6 +350,8 @@ async function applyMembershipPayment(client, payment) {
     await client.query('UPDATE payments SET renewed_membership_id = $2 WHERE id = $1',
       [payment.id, renewalMembershipId]);
     await resumeCoachRelationship(client, payment.member_id);
+    await consumeVoucherOnPaymentConfirmation(client, payment);
+    await awardMembershipPaymentPoints(client, payment);
     return membershipForPayment(client, payment);
   }
   const status = startDate === today ? 'ACTIVE' : 'SCHEDULED';
@@ -363,7 +369,127 @@ async function applyMembershipPayment(client, payment) {
       startDate, payment.duration_days_snapshot, status],
   );
   if (status === 'ACTIVE') await resumeCoachRelationship(client, payment.member_id);
+  await consumeVoucherOnPaymentConfirmation(client, payment);
+  await awardMembershipPaymentPoints(client, payment);
   return publicMembership({ ...created.rows[0], plan_name_snapshot: payment.plan_name_snapshot });
+}
+
+async function resolveCheckoutVoucher(db, {
+  memberId,
+  voucherCode,
+  orderAmount,
+  planId,
+  forUpdate = false,
+}) {
+  const lockClause = forUpdate ? 'FOR UPDATE' : 'LIMIT 1';
+  const vRes = await db.query(
+    `SELECT * FROM vouchers WHERE upper(code) = $1 ${lockClause}`,
+    [voucherCode],
+  );
+  const voucherRow = vRes.rows[0] ?? null;
+  if (voucherRow) {
+    const [priorRes, redemRes] = await Promise.all([
+      db.query(
+        `SELECT 1 FROM payments WHERE member_id = $1 AND status = 'SUCCESS' LIMIT 1`,
+        [memberId],
+      ),
+      db.query(
+        `SELECT count(*)::int AS count FROM voucher_redemptions WHERE voucher_id = $1 AND member_id = $2 AND status <> 'RELEASED'`,
+        [voucherRow.id, memberId],
+      ),
+    ]);
+    const calc = computeVoucherDiscount({
+      voucher: voucherRow,
+      orderAmount,
+      scope: 'GYM_PLAN',
+      planId,
+      memberHasPriorSuccessPayment: priorRes.rows.length > 0,
+      memberRedemptionCount: Number(redemRes.rows[0]?.count ?? 0),
+    });
+    if (!calc.valid) {
+      return { valid: false, status: 422, code: calc.code, message: calc.message };
+    }
+    return {
+      valid: true,
+      kind: 'PROMO',
+      voucherRow,
+      discountAmount: calc.discountAmount,
+      finalAmount: calc.finalAmount,
+      appliedVoucher: {
+        code: voucherRow.code,
+        title: voucherRow.title,
+        discountAmount: calc.discountAmount,
+      },
+    };
+  }
+
+  const lRes = await db.query(
+    `SELECT id, voucher_code, title_snapshot, category_snapshot,
+            discount_amount_snapshot, status, expires_at
+     FROM loyalty_redemptions
+     WHERE member_id = $1 AND upper(voucher_code) = $2
+     ${lockClause}`,
+    [memberId, voucherCode],
+  );
+  const redemption = lRes.rows[0] ?? null;
+  if (redemption) {
+    if (redemption.status !== 'UNUSED' || new Date(redemption.expires_at).getTime() < Date.now()) {
+      return {
+        valid: false,
+        status: 422,
+        code: 'INVALID_VOUCHER',
+        message: 'Mã ưu đãi không tồn tại, đã dùng hoặc đã hết hạn.',
+      };
+    }
+    if (redemption.category_snapshot !== 'VOUCHER' || Number(redemption.discount_amount_snapshot) <= 0) {
+      return {
+        valid: false,
+        status: 422,
+        code: 'INVALID_VOUCHER',
+        message: 'Ưu đãi này không hỗ trợ trừ trực tiếp trên hóa đơn.',
+      };
+    }
+    const inUse = await db.query(
+      `SELECT 1 FROM payments WHERE loyalty_redemption_id = $1 AND status = 'PENDING' LIMIT 1`,
+      [redemption.id],
+    );
+    if (inUse.rowCount) {
+      return {
+        valid: false,
+        status: 409,
+        code: 'VOUCHER_IN_USE',
+        message: 'Mã ưu đãi này đang được gắn với một giao dịch chờ thanh toán khác.',
+      };
+    }
+    const discountAmount = Math.min(
+      Math.max(0, orderAmount - 1000),
+      Number(redemption.discount_amount_snapshot),
+    );
+    const finalAmount = Math.max(0, orderAmount - discountAmount);
+    return {
+      valid: true,
+      kind: 'LOYALTY',
+      loyaltyRedemption: redemption,
+      discountAmount,
+      finalAmount,
+      appliedVoucher: {
+        code: redemption.voucher_code,
+        title: redemption.title_snapshot,
+        discountAmount,
+        source: 'LOYALTY',
+      },
+    };
+  }
+
+  const fallback = computeVoucherDiscount({
+    voucher: null,
+    orderAmount,
+    scope: 'GYM_PLAN',
+    planId,
+    memberHasPriorSuccessPayment: false,
+    memberRedemptionCount: 0,
+  });
+  return { valid: false, status: 422, code: fallback.code, message: fallback.message };
 }
 
 async function resumeCoachRelationship(client, memberId) {
@@ -769,30 +895,17 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       let appliedVoucher = null;
 
       if (rawCode) {
-        const vRes = await database.query(`SELECT * FROM vouchers WHERE upper(code) = $1 LIMIT 1`, [rawCode]);
-        const voucher = vRes.rows[0] ?? null;
-        let memberHasPriorSuccessPayment = false;
-        let memberRedemptionCount = 0;
-        if (voucher) {
-          const [priorRes, redemRes] = await Promise.all([
-            database.query(`SELECT 1 FROM payments WHERE member_id = $1 AND status = 'SUCCESS' LIMIT 1`, [request.authUser.id]),
-            database.query(`SELECT count(*)::int AS count FROM voucher_redemptions WHERE voucher_id = $1 AND member_id = $2 AND status <> 'RELEASED'`, [voucher.id, request.authUser.id]),
-          ]);
-          memberHasPriorSuccessPayment = priorRes.rows.length > 0;
-          memberRedemptionCount = Number(redemRes.rows[0]?.count ?? 0);
-        }
-        const calc = computeVoucherDiscount({
-          voucher,
+        const calc = await resolveCheckoutVoucher(database, {
+          memberId: request.authUser.id,
+          voucherCode: rawCode,
           orderAmount: originalAmount,
-          scope: 'GYM_PLAN',
           planId: parsed.data,
-          memberHasPriorSuccessPayment,
-          memberRedemptionCount,
+          forUpdate: false,
         });
-        if (!calc.valid) return fail(response, 422, calc.code, calc.message);
+        if (!calc.valid) return fail(response, calc.status, calc.code, calc.message);
         discountAmount = calc.discountAmount;
         finalPrice = calc.finalAmount;
-        appliedVoucher = { code: voucher.code, title: voucher.title, discountAmount };
+        appliedVoucher = calc.appliedVoucher;
       }
 
       return response.json({ data: {
@@ -890,32 +1003,22 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
 
       let finalAmount = Number(p.price);
       let voucherRow = null;
+      let loyaltyRedemption = null;
       let discountAmount = 0;
       if (voucherCode) {
-        const vRes = await client.query(`SELECT * FROM vouchers WHERE upper(code) = $1 FOR UPDATE`, [voucherCode]);
-        voucherRow = vRes.rows[0] ?? null;
-        let hasPrior = false;
-        let memberUsed = 0;
-        if (voucherRow) {
-          const [priorRes, redemRes] = await Promise.all([
-            client.query(`SELECT 1 FROM payments WHERE member_id = $1 AND status = 'SUCCESS' LIMIT 1`, [request.authUser.id]),
-            client.query(`SELECT count(*)::int AS count FROM voucher_redemptions WHERE voucher_id = $1 AND member_id = $2 AND status <> 'RELEASED'`, [voucherRow.id, request.authUser.id]),
-          ]);
-          hasPrior = priorRes.rows.length > 0;
-          memberUsed = Number(redemRes.rows[0]?.count ?? 0);
-        }
-        const calc = computeVoucherDiscount({
-          voucher: voucherRow,
+        const calc = await resolveCheckoutVoucher(client, {
+          memberId: request.authUser.id,
+          voucherCode,
           orderAmount: finalAmount,
-          scope: 'GYM_PLAN',
           planId: p.id,
-          memberHasPriorSuccessPayment: hasPrior,
-          memberRedemptionCount: memberUsed,
+          forUpdate: true,
         });
         if (!calc.valid) {
           await client.query('ROLLBACK');
-          return fail(response, 422, calc.code, calc.message);
+          return fail(response, calc.status, calc.code, calc.message);
         }
+        voucherRow = calc.kind === 'PROMO' ? calc.voucherRow : null;
+        loyaltyRedemption = calc.kind === 'LOYALTY' ? calc.loyaltyRedemption : null;
         discountAmount = calc.discountAmount;
         finalAmount = calc.finalAmount;
       }
@@ -952,6 +1055,18 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
           [randomUUID(), voucherRow.id, voucherRow.code, request.authUser.id, id, p.price, discountAmount, finalAmount],
         );
         await client.query(`UPDATE vouchers SET used_count = used_count + 1 WHERE id = $1`, [voucherRow.id]);
+      } else if (loyaltyRedemption) {
+        await client.query(
+          `INSERT INTO payments
+           (id, member_id, plan_id, plan_name_snapshot, duration_days_snapshot,
+            amount, method, transaction_code, idempotency_key, request_hash,
+            created_by, voucher_code_snapshot, original_amount, discount_amount,
+            loyalty_redemption_id, loyalty_discount_amount)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2, $11, $12, $13, $14, $13)`,
+          [id, request.authUser.id, p.id, p.name, p.duration_days, finalAmount,
+            method, code, key, hash, loyaltyRedemption.voucher_code, p.price, discountAmount,
+            loyaltyRedemption.id],
+        );
       } else {
         await client.query(
           `INSERT INTO payments
@@ -1209,32 +1324,22 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       }
       let finalAmount = Number(p.price);
       let voucherRow = null;
+      let loyaltyRedemption = null;
       let discountAmount = 0;
       if (voucherCode) {
-        const vRes = await client.query(`SELECT * FROM vouchers WHERE upper(code) = $1 FOR UPDATE`, [voucherCode]);
-        voucherRow = vRes.rows[0] ?? null;
-        let hasPrior = false;
-        let memberUsed = 0;
-        if (voucherRow) {
-          const [priorRes, redemRes] = await Promise.all([
-            client.query(`SELECT 1 FROM payments WHERE member_id = $1 AND status = 'SUCCESS' LIMIT 1`, [memberId]),
-            client.query(`SELECT count(*)::int AS count FROM voucher_redemptions WHERE voucher_id = $1 AND member_id = $2 AND status <> 'RELEASED'`, [voucherRow.id, memberId]),
-          ]);
-          hasPrior = priorRes.rows.length > 0;
-          memberUsed = Number(redemRes.rows[0]?.count ?? 0);
-        }
-        const calc = computeVoucherDiscount({
-          voucher: voucherRow,
+        const calc = await resolveCheckoutVoucher(client, {
+          memberId,
+          voucherCode,
           orderAmount: finalAmount,
-          scope: 'GYM_PLAN',
           planId: p.id,
-          memberHasPriorSuccessPayment: hasPrior,
-          memberRedemptionCount: memberUsed,
+          forUpdate: true,
         });
         if (!calc.valid) {
           await client.query('ROLLBACK');
-          return fail(response, 422, calc.code, calc.message);
+          return fail(response, calc.status, calc.code, calc.message);
         }
+        voucherRow = calc.kind === 'PROMO' ? calc.voucherRow : null;
+        loyaltyRedemption = calc.kind === 'LOYALTY' ? calc.loyaltyRedemption : null;
         discountAmount = calc.discountAmount;
         finalAmount = calc.finalAmount;
       }
@@ -1253,7 +1358,21 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
             [id, memberId, p.id, p.name, p.duration_days, finalAmount,
               code, key, hash, request.authUser.id, voucherRow.id, voucherRow.code, p.price, discountAmount],
           )
-        : await client.query(
+        : loyaltyRedemption
+          ? await client.query(
+              `INSERT INTO payments
+               (id, member_id, plan_id, plan_name_snapshot, duration_days_snapshot,
+                amount, method, status, transaction_code, idempotency_key,
+                request_hash, created_by, decided_by, confirmed_at, decided_at,
+                voucher_code_snapshot, original_amount, discount_amount,
+                loyalty_redemption_id, loyalty_discount_amount)
+               VALUES ($1, $2, $3, $4, $5, $6, 'FRONT_DESK', 'SUCCESS',
+                       $7, $8, $9, $10, $10, now(), now(), $11, $12, $13, $14, $13) RETURNING *`,
+              [id, memberId, p.id, p.name, p.duration_days, finalAmount,
+                code, key, hash, request.authUser.id, loyaltyRedemption.voucher_code,
+                p.price, discountAmount, loyaltyRedemption.id],
+            )
+          : await client.query(
             `INSERT INTO payments
              (id, member_id, plan_id, plan_name_snapshot, duration_days_snapshot,
               amount, method, status, transaction_code, idempotency_key,

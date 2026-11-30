@@ -11,6 +11,7 @@ import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/storage/offline_mutation_queue.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_responsive_scale.dart';
 import 'package:meta_gym_app/core/widgets/offline_cache_banner.dart';
@@ -28,10 +29,13 @@ import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
 import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
+import 'package:meta_gym_app/features/membership/data/loyalty_api.dart';
+import 'package:meta_gym_app/features/membership/data/loyalty_service.dart';
 import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/data/plan_card_image_cache.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/news/data/news_api.dart';
 import 'package:meta_gym_app/features/news/data/news_service.dart';
@@ -74,6 +78,7 @@ class MetaGymApp extends StatefulWidget {
     this.profileService,
     this.catalogService,
     this.membershipService,
+    this.loyaltyService,
     this.coachSelectionService,
     this.coachRequestsService,
     this.coachMembersService,
@@ -103,6 +108,7 @@ class MetaGymApp extends StatefulWidget {
   final ProfileService? profileService;
   final CatalogService? catalogService;
   final MembershipService? membershipService;
+  final LoyaltyService? loyaltyService;
   final CoachSelectionService? coachSelectionService;
   final CoachRequestsService? coachRequestsService;
   final CoachMembersService? coachMembersService;
@@ -148,6 +154,8 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   late final CatalogService _catalogService;
   late final MembershipService _membershipService;
   late final MembershipController _membershipController;
+  late final LoyaltyService _loyaltyService;
+  late final LoyaltyController _loyaltyController;
   late final CoachSelectionService _coachSelectionService;
   late final CoachRequestsService _coachRequestsService;
   late final CoachMembersService _coachMembersService;
@@ -228,6 +236,11 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       _membershipService,
       session: _sessionController,
       realtime: _realtime,
+    );
+    _loyaltyService = widget.loyaltyService ?? LoyaltyApi(_apiClient);
+    _loyaltyController = LoyaltyController(
+      _loyaltyService,
+      session: _sessionController,
     );
     _coachSelectionService =
         widget.coachSelectionService ?? CoachSelectionApi(_apiClient);
@@ -646,6 +659,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     _profileController.dispose();
     _passwordResetController.dispose();
     _membershipController.dispose();
+    _loyaltyController.dispose();
     _apiCacheStatus.dispose();
     if (_ownsThemeModeController) {
       _themeModeController.dispose();
@@ -675,6 +689,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         ),
         Provider<CatalogService>.value(value: _catalogService),
         Provider<MembershipService>.value(value: _membershipService),
+        Provider<LoyaltyService>.value(value: _loyaltyService),
         Provider<CoachSelectionService>.value(value: _coachSelectionService),
         Provider<CoachRequestsService>.value(value: _coachRequestsService),
         Provider<CoachMembersService>.value(value: _coachMembersService),
@@ -699,6 +714,9 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<MembershipController>.value(
           value: _membershipController,
         ),
+        ChangeNotifierProvider<LoyaltyController>.value(
+          value: _loyaltyController,
+        ),
         ChangeNotifierProvider<SessionController>.value(
           value: _sessionController,
         ),
@@ -711,38 +729,41 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       ],
       child: ListenableBuilder(
         listenable: _themeModeController,
-        builder: (context, _) => MaterialApp.router(
-          title: 'Meta Gym',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
-          themeMode: _themeModeController.themeMode,
-          routerConfig: _router,
-          builder: (context, child) {
-            if (child == null) return const SizedBox.shrink();
-            final api = _callsService;
-            final wrappedCalls = api is CallsApi
-                ? IncomingCallListener(
+        builder: (context, _) => MetaGymSurfacePreferences(
+          reduceBlur: _themeModeController.reduceBlur,
+          child: MaterialApp.router(
+            title: 'Meta Gym',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: _themeModeController.themeMode,
+            routerConfig: _router,
+            builder: (context, child) {
+              if (child == null) return const SizedBox.shrink();
+              final api = _callsService;
+              final wrappedCalls = api is CallsApi
+                  ? IncomingCallListener(
+                      navigatorKey: _navigatorKey,
+                      session: _sessionController,
+                      api: api,
+                      realtime: _realtime,
+                      child: child,
+                    )
+                  : child;
+              return MetaGymResponsiveScale(
+                child: OfflineCacheBannerOverlay(
+                  controller: _apiCacheStatus,
+                  child: InAppNotificationListener(
                     navigatorKey: _navigatorKey,
+                    controller: _notificationsController,
                     session: _sessionController,
-                    api: api,
-                    realtime: _realtime,
-                    child: child,
-                  )
-                : child;
-            return MetaGymResponsiveScale(
-              child: OfflineCacheBannerOverlay(
-                controller: _apiCacheStatus,
-                child: InAppNotificationListener(
-                  navigatorKey: _navigatorKey,
-                  controller: _notificationsController,
-                  session: _sessionController,
-                  router: _router,
-                  child: wrappedCalls,
+                    router: _router,
+                    child: wrappedCalls,
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

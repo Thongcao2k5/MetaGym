@@ -1,9 +1,11 @@
 import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
@@ -14,36 +16,58 @@ import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
 import 'package:provider/provider.dart';
 
 void main() {
-  group('ThemeModeController & Global Preview Backgrounds', () {
-    test('defaults to dark mode and toggles cleanly', () async {
+  group('ThemeModeController & Single Theme Contract', () {
+    test('toggles themeMode and reduceBlur cleanly, persists & restores (including legacy keys), and disposes safely', () async {
+      FlutterSecureStorage.setMockInitialValues({});
       final controller = ThemeModeController();
       var notifyCount = 0;
       controller.addListener(() => notifyCount++);
 
       expect(controller.themeMode, ThemeMode.dark);
       expect(controller.isDarkMode, isTrue);
-      expect(controller.isLightMode, isFalse);
+      expect(controller.reduceBlur, isFalse);
 
       await controller.setLightMode(true);
       expect(controller.themeMode, ThemeMode.light);
       expect(controller.isLightMode, isTrue);
       expect(notifyCount, 1);
 
-      // Setting the same mode should not notify redundantly.
+      // No redundant notify on identical state.
       await controller.setThemeMode(ThemeMode.light);
       expect(notifyCount, 1);
 
-      await controller.toggle();
-      expect(controller.themeMode, ThemeMode.dark);
-      expect(controller.isDarkMode, isTrue);
+      await controller.setReduceBlur(true);
+      expect(controller.reduceBlur, isTrue);
       expect(notifyCount, 2);
 
+      // Restore from persisted storage in a new instance.
+      final restored = ThemeModeController();
+      await restored.restore();
+      expect(restored.themeMode, ThemeMode.light);
+      expect(restored.reduceBlur, isTrue);
+
       controller.dispose();
+      // Subsequent calls after dispose must not throw.
+      await controller.setThemeMode(ThemeMode.dark);
+      await controller.setReduceBlur(false);
+      restored.dispose();
+
+      // Verify legacy keys also restore cleanly.
+      FlutterSecureStorage.setMockInitialValues({
+        'meta_gym_theme_mode': 'light',
+        'meta_gym_reduce_blur': 'true',
+      });
+      final legacyRestored = ThemeModeController();
+      await legacyRestored.restore();
+      expect(legacyRestored.themeMode, ThemeMode.light);
+      expect(legacyRestored.reduceBlur, isTrue);
+      legacyRestored.dispose();
     });
 
     testWidgets(
-      'ProfilePage switches global ThemeMode and MetaGymBackground between dark and light preview assets',
+      'ProfilePage hides direct theme switch and AppSettingsDetailPage drives ThemeModeController & reduceBlur',
       (tester) async {
+        FlutterSecureStorage.setMockInitialValues({});
         tester.view.physicalSize = const Size(393, 852);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
@@ -66,7 +90,7 @@ void main() {
           _FakeProfileService(member),
           session,
         );
-        final themeController = ThemeModeController();
+        final themeController = ThemeModeController(persist: false);
         addTearDown(() {
           session.dispose();
           profileController.dispose();
@@ -86,20 +110,22 @@ void main() {
             ],
             child: ListenableBuilder(
               listenable: themeController,
-              builder: (context, _) => MaterialApp(
-                theme: AppTheme.light,
-                darkTheme: AppTheme.dark,
-                themeMode: themeController.themeMode,
-                home: const Scaffold(body: ProfilePage()),
+              builder: (context, _) => MetaGymSurfacePreferences(
+                reduceBlur: themeController.reduceBlur,
+                child: MaterialApp(
+                  theme: AppTheme.light,
+                  darkTheme: AppTheme.dark,
+                  themeMode: themeController.themeMode,
+                  home: const Scaffold(body: ProfilePage()),
+                ),
               ),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Starts in Dark Mode using bg_app_dark.webp
-        expect(find.byKey(const Key('profile-theme-mode-switch')), findsOneWidget);
-        expect(find.text('Tối · Performance Glass'), findsOneWidget);
+        // Direct theme toggle must NOT appear directly on ProfilePage (plan §4D).
+        expect(find.byKey(const Key('profile-theme-mode-switch')), findsNothing);
         final darkImages = tester
             .widgetList<Image>(find.byType(Image))
             .map((w) => w.image)
@@ -107,12 +133,22 @@ void main() {
         expect(darkImages, contains(MetaGymBackground.darkAsset));
         expect(darkImages, isNot(contains(MetaGymBackground.lightAsset)));
 
-        // Tap "Sáng" directly on ProfilePage
-        await tester.tap(find.byKey(const Key('profile-theme-mode-light')));
+        // Open "Tài khoản & hỗ trợ" accordion and navigate to Cài đặt ứng dụng.
+        await tester.scrollUntilVisible(find.text('Tài khoản & hỗ trợ'), 200);
+        await tester.tap(find.text('Tài khoản & hỗ trợ'));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(find.text('Cài đặt ứng dụng'), 200);
+        await tester.tap(find.text('Cài đặt ứng dụng'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('app-settings-theme-switch')), findsOneWidget);
+
+        // Switch theme to Light inside AppSettingsDetailPage.
+        await tester.tap(find.byKey(const Key('app-settings-theme-light')));
         await tester.pumpAndSettle();
 
         expect(themeController.themeMode, ThemeMode.light);
-        expect(find.text('Sáng · Daylight Studio'), findsOneWidget);
         final lightImages = tester
             .widgetList<Image>(find.byType(Image))
             .map((w) => w.image)
@@ -120,12 +156,13 @@ void main() {
         expect(lightImages, contains(MetaGymBackground.lightAsset));
         expect(lightImages, isNot(contains(MetaGymBackground.darkAsset)));
 
-        // Tap "Tối" to switch back
-        await tester.tap(find.byKey(const Key('profile-theme-mode-dark')));
+        // Toggle reduceBlur inside AppSettingsDetailPage.
+        final reduceToggle = find.byKey(const Key('app-settings-reduce-blur-toggle'));
+        await tester.scrollUntilVisible(reduceToggle, 200);
+        await tester.tap(reduceToggle);
         await tester.pumpAndSettle();
 
-        expect(themeController.themeMode, ThemeMode.dark);
-        expect(find.text('Tối · Performance Glass'), findsOneWidget);
+        expect(themeController.reduceBlur, isTrue);
         expect(tester.takeException(), isNull);
       },
     );

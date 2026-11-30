@@ -69,6 +69,8 @@ class MembershipQuote {
     required this.startDate,
     required this.endDate,
     this.isRenewal = false,
+    this.originalPrice,
+    this.discountAmount = 0,
   });
 
   factory MembershipQuote.fromJson(Object? value) {
@@ -79,6 +81,8 @@ class MembershipQuote {
       startDate: json['startDate'] as String,
       endDate: json['endDate'] as String,
       isRenewal: json['isRenewal'] as bool? ?? false,
+      originalPrice: json['originalPrice'] as num?,
+      discountAmount: json['discountAmount'] as num? ?? 0,
     );
   }
 
@@ -87,6 +91,8 @@ class MembershipQuote {
   final String startDate;
   final String endDate;
   final bool isRenewal;
+  final num? originalPrice;
+  final num discountAmount;
 }
 
 class Payment {
@@ -96,6 +102,7 @@ class Payment {
     this.qrPayload,
     this.planName,
     this.amount,
+    this.discountAmount = 0,
     this.method,
     this.transactionCode,
     this.createdAt,
@@ -112,6 +119,7 @@ class Payment {
       qrPayload: json['qrPayload'] as String?,
       planName: json['planName'] as String?,
       amount: json['amount'] as num?,
+      discountAmount: (json['discountAmount'] as num?)?.toInt() ?? 0,
       method: json['method'] as String?,
       transactionCode: json['transactionCode'] as String?,
       createdAt: json['createdAt'] as String?,
@@ -126,6 +134,7 @@ class Payment {
   final String? qrPayload;
   final String? planName;
   final num? amount;
+  final int discountAmount;
   final String? method;
   final String? transactionCode;
   final String? createdAt;
