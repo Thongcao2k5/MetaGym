@@ -302,6 +302,10 @@ export function createFcmFromEnv(env = process.env, send = fetch, options = {}) 
 
     const endpoint = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`;
     const stringData = normalizeDataPayload(data);
+    const androidNotificationPriority =
+      channelId === 'metagym_calls'
+        ? 'PRIORITY_MAX'
+        : (highPriority ? 'PRIORITY_HIGH' : 'PRIORITY_DEFAULT');
     const baseMessage = {
       notification: {
         title: title ?? 'Meta Gym',
@@ -313,6 +317,10 @@ export function createFcmFromEnv(env = process.env, send = fetch, options = {}) 
         notification: {
           channel_id: channelId,
           sound: 'default',
+          default_sound: true,
+          default_vibrate_timings: true,
+          visibility: 'PUBLIC',
+          notification_priority: androidNotificationPriority,
         },
       },
       apns: {

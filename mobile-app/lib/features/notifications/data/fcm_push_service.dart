@@ -54,7 +54,9 @@ class NoopFcmPushService implements FcmPushService {
 @pragma('vm:entry-point')
 Future<void> metaGymFirebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp();
+    }
   } catch (_) {}
 }
 
@@ -111,7 +113,10 @@ class FirebaseFcmPushService implements FcmPushService {
   }) async {
     if (!bypassTestGuard && MetaGymTheme.isFlutterTestEnvironment) return;
     try {
-      await (_initializeFirebase?.call() ?? Firebase.initializeApp());
+      await (_initializeFirebase?.call() ??
+          (Firebase.apps.isEmpty
+              ? Firebase.initializeApp()
+              : Future<void>.value()));
       _firebaseAvailable = true;
     } catch (_) {
       // Missing google-services.json / GoogleService-Info.plist in dev environment:
