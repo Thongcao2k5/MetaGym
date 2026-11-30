@@ -437,6 +437,36 @@ class _PreviewOffersAdapter implements HttpClientAdapter {
     }
 
     final Object? data = switch (options.path) {
+      '/coach-payment-holds/quote' => {
+        'eligible': activeGym,
+        'tier': 'GOLD',
+        'tierLabel': 'Thẻ Vàng',
+        'pointsMultiplier': 1.5,
+        'discountPercent': activeGym ? 5 : 0,
+        'quotes': (emptyOffers ? const <Map<String, Object?>>[] : _previewOffers)
+            .map((o) {
+              final rawPrice = (o['price'] as num).round();
+              final pct = activeGym ? 5 : 0;
+              final finalPrice = pct > 0
+                  ? (rawPrice * (100 - pct) / 100).round()
+                  : rawPrice;
+              return {
+                'planCode': o['code'],
+                'planName': o['name'],
+                'sessionCount': o['sessionCount'],
+                'durationDays': o['durationDays'],
+                'eligible': activeGym,
+                'tier': 'GOLD',
+                'tierLabel': 'Thẻ Vàng',
+                'pointsMultiplier': 1.5,
+                'discountPercent': pct,
+                'originalAmount': rawPrice,
+                'discountAmount': rawPrice - finalPrice,
+                'amount': finalPrice,
+              };
+            })
+            .toList(),
+      },
       '/coach-payment-holds' => const <Object>[],
       '/coaches/coach-1' => {
         'id': 'coach-1',

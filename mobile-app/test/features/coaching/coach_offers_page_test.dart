@@ -329,6 +329,40 @@ class _OffersAdapter implements HttpClientAdapter {
               'price': 500000,
             },
           ],
+      '/coach-payment-holds/quote' => {
+        'eligible': true,
+        'tier': 'BRONZE',
+        'tierLabel': 'Hạng Đồng',
+        'pointsMultiplier': 1.0,
+        'discountPercent': 0,
+        'quotes': (customOffers ??
+                const [
+                  {
+                    'code': 'BASIC',
+                    'name': 'Gói cơ bản',
+                    'sessionCount': 10,
+                    'durationDays': 30,
+                    'price': 500000,
+                  },
+                ])
+            .map(
+              (o) => {
+                'planCode': o['code'],
+                'planName': o['name'],
+                'sessionCount': o['sessionCount'],
+                'durationDays': o['durationDays'],
+                'eligible': true,
+                'tier': 'BRONZE',
+                'tierLabel': 'Hạng Đồng',
+                'pointsMultiplier': 1.0,
+                'discountPercent': 0,
+                'originalAmount': o['price'],
+                'discountAmount': 0,
+                'amount': o['price'],
+              },
+            )
+            .toList(),
+      },
       '/coaches/coach-1/work-slots' => {'days': []},
       '/coach-payment-holds' =>
         holdCreated && !confirmedMock && !cancelledHold

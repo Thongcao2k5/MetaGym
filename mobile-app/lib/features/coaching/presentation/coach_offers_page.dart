@@ -12,7 +12,6 @@ import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_health_declaration_page.dart';
-import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:provider/provider.dart';
@@ -36,10 +35,10 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   List<CoachRecord> _offers = [];
   Map<String, CoachRecord> _serverQuotes = const {};
   CoachRecord? _quoteMeta;
+  String? _quoteError;
   CoachRecord? _coach;
   CoachRecord? _hold;
   CoachRecord? _relationship;
-  CoachRecord? _activeMembership;
   bool? _hasActiveGym;
   bool _hasQueuedPackage = false;
   bool _healthDeclared = false;
@@ -78,10 +77,10 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       _offers = [];
       _serverQuotes = const {};
       _quoteMeta = null;
+      _quoteError = null;
       _coach = null;
       _hold = null;
       _relationship = null;
-      _activeMembership = null;
       _hasActiveGym = null;
       _loaded = true;
       _error = 'Chưa kết nối máy chủ. Hãy đăng nhập lại để xem gói Coach.';
@@ -97,6 +96,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       _hold = null;
       _serverQuotes = const {};
       _quoteMeta = null;
+      _quoteError = null;
       _loaded = false;
       _selectedOfferIndex = 0;
       _load();
@@ -188,8 +188,76 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       return;
     }
 
+    Future<
+      ({Map<String, CoachRecord> quotes, CoachRecord? meta, String? error})
+    >
+    loadQuotes() async {
+      if (_isCoachViewer) {
+        return (
+          quotes: const <String, CoachRecord>{},
+          meta: null,
+          error: null,
+        );
+      }
+      try {
+        final resp = await api.get('/coach-payment-holds/quote');
+        final rawEligible = resp['eligible'];
+        final rawQuotes = resp['quotes'];
+        if (rawEligible is! bool || rawQuotes is! List) {
+          return (
+            quotes: const <String, CoachRecord>{},
+            meta: null,
+            error:
+                'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
+          );
+        }
+        final parsed = <String, CoachRecord>{};
+        for (final item in rawQuotes) {
+          if (item is! Map) {
+            return (
+              quotes: const <String, CoachRecord>{},
+              meta: null,
+              error:
+                  'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
+            );
+          }
+          final map = Map<String, dynamic>.from(item);
+          final code = (map['planCode'] as String?)?.trim();
+          if (code == null ||
+              code.isEmpty ||
+              map['originalAmount'] is! num ||
+              map['amount'] is! num ||
+              map['discountPercent'] is! num ||
+              map['discountAmount'] is! num) {
+            return (
+              quotes: const <String, CoachRecord>{},
+              meta: null,
+              error:
+                  'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
+            );
+          }
+          parsed[code] = map;
+        }
+        return (quotes: parsed, meta: resp, error: null);
+      } on ApiException catch (error) {
+        return (
+          quotes: const <String, CoachRecord>{},
+          meta: null,
+          error: error.message.isNotEmpty
+              ? error.message
+              : 'Không tải được giá ưu đãi từ máy chủ. Vui lòng thử lại.',
+        );
+      } catch (_) {
+        return (
+          quotes: const <String, CoachRecord>{},
+          meta: null,
+          error: 'Không tải được giá ưu đãi từ máy chủ. Vui lòng thử lại.',
+        );
+      }
+    }
+
     final offersFuture = api.list('/coach-packages');
-    final quotesFuture = _optional(() => api.get('/coach-payment-holds/quote'));
+    final quotesFuture = loadQuotes();
     final holdsFuture = api.list('/coach-payment-holds');
     final coachFuture = _optional(() => api.get('/coaches/${widget.coachId}'));
     final userFuture = _optional(() => api.get('/users/me'));
@@ -204,7 +272,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final entitlementsFuture = _optional(() => api.list('/coach-entitlements'));
 
     final offers = await offersFuture;
-    final quoteResp = await quotesFuture;
+    final quoteResult = await quotesFuture;
     final holds = await holdsFuture;
     final coach = await coachFuture;
     final user = await userFuture;
@@ -212,19 +280,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final relationship = await relationshipFuture;
     final entitlements = await entitlementsFuture;
 
-    final nextServerQuotes = <String, CoachRecord>{};
-    final rawQuotes = quoteResp?['quotes'];
-    if (rawQuotes is List) {
-      for (final item in rawQuotes) {
-        if (item is Map) {
-          final map = Map<String, dynamic>.from(item);
-          final code = (map['planCode'] as String?)?.trim();
-          if (code != null && code.isNotEmpty) {
-            nextServerQuotes[code] = map;
-          }
-        }
-      }
-    }
+    final nextServerQuotes = quoteResult.quotes;
+    final quoteResp = quoteResult.meta;
+    final nextQuoteError = quoteResult.error;
 
     final current = _hold;
     final activeHoldForCoach = holds
@@ -255,6 +313,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       _offers = offers;
       _serverQuotes = nextServerQuotes;
       _quoteMeta = quoteResp;
+      _quoteError = nextQuoteError;
       if (!wasLoaded && offers.isNotEmpty) {
         _selectedOfferIndex = _popularOfferIndex(offers);
       } else if (_selectedOfferIndex >= offers.length) {
@@ -263,7 +322,6 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       _coach = coach ?? _coach;
       _hold = refreshed;
       _relationship = relationship?.data;
-      _activeMembership = activeMembership;
       _hasActiveGym = hasActiveGym;
       _hasQueuedPackage = hasQueued;
       _applyUserProfile(user);
@@ -867,6 +925,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     required CoachRecord selectedOffer,
     required _MembershipTierPerk? tierPerk,
     required bool noGym,
+    required bool quoteUnavailable,
     required bool full,
     required bool assignedElsewhere,
     required bool assignedHere,
@@ -894,11 +953,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
           (serverQuote['discountAmount'] as num?) ?? (listPrice - discountedPrice);
     } else {
       listPrice = rawPrice;
-      discountPercent = tierPerk?.discountPercent ?? 0;
-      discountedPrice = discountPercent > 0
-          ? (listPrice * (100 - discountPercent) / 100).round()
-          : listPrice;
-      discountAmount = listPrice - discountedPrice;
+      discountPercent = 0;
+      discountedPrice = listPrice;
+      discountAmount = 0;
     }
     final description = (selectedOffer['description'] as String?)?.trim();
 
@@ -980,6 +1037,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                 ? 'Đang có Coach khác'
                 : (assignedHere && _hasQueuedPackage)
                 ? 'Đã có gói chờ'
+                : quoteUnavailable
+                ? 'Chưa xác nhận được giá'
                 : 'Thanh toán',
             loading: _busy && !held,
             onPressed: canCheckout
@@ -1024,47 +1083,38 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final selectedOffer = _offers.isNotEmpty
         ? _offers[_selectedOfferIndex]
         : null;
-    LoyaltyController? loyaltyController;
-    try {
-      loyaltyController = context.watch<LoyaltyController>();
-    } on ProviderNotFoundException {
-      loyaltyController = null;
-    }
-    final loyaltySummary = loyaltyController?.summary;
+    final selectedCode = (selectedOffer?['code'] as String?)?.trim() ?? '';
+    final selectedQuote = _serverQuotes[selectedCode];
+    final hasAuthoritativeSelectedQuote = selectedQuote != null;
+    final quoteUnavailable =
+        !_isCoachViewer &&
+        _loaded &&
+        !noGym &&
+        selectedOffer != null &&
+        !hasAuthoritativeSelectedQuote;
     final quoteMeta = _quoteMeta;
     final _MembershipTierPerk? tierPerk;
-    if (quoteMeta != null) {
-      if (quoteMeta['eligible'] == true) {
-        final mult = (quoteMeta['pointsMultiplier'] as num?)?.toDouble() ?? 1.0;
-        tierPerk = _MembershipTierPerk(
-          tierLabel: (quoteMeta['tierLabel'] as String?) ?? 'Hội viên',
-          discountPercent: (quoteMeta['discountPercent'] as num?)?.toInt() ?? 0,
-          pointsMultiplier: '×${mult.toStringAsFixed(1)}',
-        );
-      } else {
-        tierPerk = null;
-      }
-    } else if (loyaltySummary != null && _activeMembership != null) {
+    if (quoteMeta != null && quoteMeta['eligible'] == true) {
+      final mult = (quoteMeta['pointsMultiplier'] as num?)?.toDouble() ?? 1.0;
       tierPerk = _MembershipTierPerk(
-        tierLabel: loyaltySummary.tierLabel,
-        discountPercent: loyaltySummary.coachDiscountPercent,
-        pointsMultiplier:
-            '×${loyaltySummary.pointsMultiplier.toStringAsFixed(1)}',
+        tierLabel: (quoteMeta['tierLabel'] as String?) ?? 'Hội viên',
+        discountPercent: (quoteMeta['discountPercent'] as num?)?.toInt() ?? 0,
+        pointsMultiplier: '×${mult.toStringAsFixed(1)}',
       );
-    } else if (_activeMembership != null) {
-      tierPerk = _MembershipTierPerk.fromMembership(_activeMembership!);
     } else {
       tierPerk = null;
     }
     final popularIdx = _offers.length > 1 ? _popularOfferIndex(_offers) : -1;
     final canCheckout =
         !_busy &&
+        !_isCoachViewer &&
         !held &&
         !noGym &&
         !full &&
         !assignedElsewhere &&
         !(assignedHere && _hasQueuedPackage) &&
-        selectedOffer != null;
+        selectedOffer != null &&
+        hasAuthoritativeSelectedQuote;
 
     return Scaffold(
       backgroundColor: colors.canvas,
@@ -1150,6 +1200,22 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                   )
                                 else if (tierPerk != null)
                                   _buildTierPerkCard(context, colors, tierPerk),
+                                if (quoteUnavailable && !held)
+                                  KeyedSubtree(
+                                    key: const Key('offers-quote-error-card'),
+                                    child: _buildNoticeCard(
+                                      context,
+                                      colors,
+                                      svgAsset: MetaGymIcons.stateWarning,
+                                      title: 'Chưa xác nhận được giá từ máy chủ',
+                                      description:
+                                          _quoteError ??
+                                          'Không tìm thấy báo giá hợp lệ cho gói đã chọn. Giá hiển thị chỉ là giá niêm yết tham khảo.',
+                                      isWarning: true,
+                                      actionLabel: 'Thử tải lại giá',
+                                      onAction: _busy ? null : _load,
+                                    ),
+                                  ),
                                 if (full)
                                   _buildNoticeCard(
                                     context,
@@ -1269,7 +1335,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                         ? (quoteItem['discountPercent'] as num?)
                                                   ?.toInt() ??
                                               0
-                                        : (tierPerk?.discountPercent ?? 0);
+                                        : 0;
                                     return _OfferPackageCard(
                                       offer: offer,
                                       selected: i == _selectedOfferIndex,
@@ -1324,6 +1390,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     selectedOffer: selectedOffer,
                                     tierPerk: tierPerk,
                                     noGym: noGym,
+                                    quoteUnavailable: quoteUnavailable,
                                     full: full,
                                     assignedElsewhere: assignedElsewhere,
                                     assignedHere: assignedHere,
@@ -1365,76 +1432,6 @@ class _MembershipTierPerk {
 
   String get badgeLabel =>
       discountPercent > 0 ? '-$discountPercent%' : pointsMultiplier;
-
-  static _MembershipTierPerk fromMembership(CoachRecord membership) {
-    final explicitDiscount = (membership['coachDiscountPercent'] as num?)
-        ?.toInt();
-    final explicitTier = (membership['tierName'] as String?)?.trim();
-    if (explicitDiscount != null && explicitDiscount > 0) {
-      return _MembershipTierPerk(
-        tierLabel: explicitTier != null && explicitTier.isNotEmpty
-            ? explicitTier
-            : 'Hạng Hội viên',
-        discountPercent: explicitDiscount.clamp(0, 50),
-        pointsMultiplier: '×1.5',
-      );
-    }
-
-    final planName = (membership['planName'] as String? ?? '').toLowerCase();
-    final durationDays = _inferDurationDays(membership);
-
-    if (planName.contains('kim cương') ||
-        planName.contains('diamond') ||
-        planName.contains('1 năm') ||
-        planName.contains('12 tháng') ||
-        durationDays >= 330) {
-      return const _MembershipTierPerk(
-        tierLabel: 'Thẻ Kim Cương',
-        discountPercent: 10,
-        pointsMultiplier: '×2.0',
-      );
-    }
-    if (planName.contains('vàng') ||
-        planName.contains('gold') ||
-        planName.contains('elite') ||
-        planName.contains('6 tháng') ||
-        durationDays >= 160) {
-      return const _MembershipTierPerk(
-        tierLabel: 'Thẻ Vàng',
-        discountPercent: 5,
-        pointsMultiplier: '×1.5',
-      );
-    }
-    if (planName.contains('bạc') ||
-        planName.contains('silver') ||
-        planName.contains('pro') ||
-        planName.contains('3 tháng') ||
-        durationDays >= 75) {
-      return const _MembershipTierPerk(
-        tierLabel: 'Thẻ Bạc',
-        discountPercent: 3,
-        pointsMultiplier: '×1.2',
-      );
-    }
-    return const _MembershipTierPerk(
-      tierLabel: 'Hội viên',
-      discountPercent: 0,
-      pointsMultiplier: 'Meta Points',
-    );
-  }
-
-  static int _inferDurationDays(CoachRecord membership) {
-    final raw = (membership['durationDays'] as num?)?.toInt();
-    if (raw != null && raw > 0) return raw;
-    final start = DateTime.tryParse(
-      (membership['startDate'] as String? ?? '').trim(),
-    );
-    final end = DateTime.tryParse(
-      (membership['endDate'] as String? ?? '').trim(),
-    );
-    if (start == null || end == null) return 0;
-    return end.difference(start).inDays;
-  }
 }
 
 class _OfferPackageCard extends StatelessWidget {
