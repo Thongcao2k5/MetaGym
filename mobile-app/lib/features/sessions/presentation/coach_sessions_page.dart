@@ -103,6 +103,8 @@ class CoachSessionsPage extends StatefulWidget {
     this.apiClient,
     this.coachId,
     this.initialBookingId,
+    this.filterMemberId,
+    this.filterMemberName,
     this.now,
     this.bottomPadding,
     this.onSessionsChanged,
@@ -117,6 +119,8 @@ class CoachSessionsPage extends StatefulWidget {
   final ApiClient? apiClient;
   final String? coachId;
   final String? initialBookingId;
+  final String? filterMemberId;
+  final String? filterMemberName;
   final DateTime Function()? now;
   final double? bottomPadding;
   final Future<void> Function()? onSessionsChanged;
@@ -136,6 +140,7 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
   bool _loading = true;
   bool _mutating = false;
   bool _handledInitialBooking = false;
+  String? _activeFilterMemberId;
   String? _error;
 
   List<CoachMemberSummary> _members = const [];
@@ -166,6 +171,9 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
     }
     if (_initialized) return;
     _initialized = true;
+    _activeFilterMemberId = widget.filterMemberId?.trim().isNotEmpty == true
+        ? widget.filterMemberId!.trim()
+        : null;
     _service =
         widget.service ?? _tryReadProvider<CoachSessionsService>(context);
     _membersService =
@@ -849,7 +857,13 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
 
-    final allItems = _buildUnifiedItems();
+    final rawItems = _buildUnifiedItems();
+    final allItems = _activeFilterMemberId == null
+        ? rawItems
+        : [
+            for (final item in rawItems)
+              if (item.memberId == _activeFilterMemberId) item,
+          ];
     final visibleItems = _itemsForTab(allItems, _currentTab);
     final canCreate =
         _service != null &&
@@ -908,6 +922,8 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
                                   96,
                             ),
                             children: [
+                              if (_activeFilterMemberId != null)
+                                _buildMemberFilterBanner(colors),
                               _buildWeeklyScheduleBanner(colors),
                               if (_error != null) ...[
                                 CoachingErrorBanner(message: _error!),
@@ -1148,6 +1164,53 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberFilterBanner(MetaGymColors colors) {
+    final trimmedName = widget.filterMemberName?.trim();
+    final displayName = (trimmedName != null && trimmedName.isNotEmpty)
+        ? trimmedName
+        : (_activeFilterMemberId ?? '');
+    return MetaGymHeroGlassCard(
+      useSolidFallback: widget.useSolidGlassFallback,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Row(
+        children: [
+          Icon(
+            Icons.filter_alt_outlined,
+            size: 18,
+            color: colors.textPrimary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Học viên: $displayName',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () {
+              setState(() {
+                _activeFilterMemberId = null;
+              });
+            },
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+            ),
+            child: const Text('Xem tất cả'),
+          ),
         ],
       ),
     );

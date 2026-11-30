@@ -52,8 +52,6 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
       _loading = true;
       _error = null;
       _actionError = null;
-      _members = const [];
-      _requests = const [];
     });
     try {
       final members = await _service!.getMembers();
@@ -316,7 +314,12 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
                                   expand: true,
                                   onPressed: _load,
                                 ),
-                              ] else ...[
+                                if (_members.isNotEmpty || _requests.isNotEmpty)
+                                  const SizedBox(height: 12),
+                              ],
+                              if (_error == null ||
+                                  _members.isNotEmpty ||
+                                  _requests.isNotEmpty) ...[
                                 if (_actionError != null)
                                   CoachingErrorBanner(message: _actionError!),
                                 _MembersOverviewHero(

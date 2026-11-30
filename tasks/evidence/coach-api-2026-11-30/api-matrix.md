@@ -82,12 +82,12 @@ Trong `backend/src/app.js:160`:
 
 | Màn hình / Nút bấm | Method & Path | Flutter Service / UI | Backend Handler | Quyền & Ràng buộc | Trạng thái |
 |---|---|---|---|---|---|
-| Trang chủ Coach — thông tin Coach | `GET /coaches/:id` | `CoachRequestsApi.getCoach()` | `coaching.routes.js` (`coach-selection`) | Authenticated | `runtime_verified (read PG17 + Emulator)` |
-| Danh sách học viên đang phụ trách | `GET /coach/members` | `CoachMembersApi.getMembers()` | `coaching.routes.js` | `COACH` only; chỉ học viên có quan hệ với Coach hiện tại | `runtime_verified (read PG17 + Emulator)` |
-| Chi tiết học viên (thông số, gói PT, khai báo sức khỏe) | `GET /coach/members/:memberId` | `CoachMembersApi.getMember()` | `coaching.routes.js` | `COACH` only; kiểm quan hệ thuộc Coach (`404` nếu Coach khác); `PAUSED` ẩn chỉ số sức khỏe | `runtime_verified (read + 404/PAUSED PG17)` |
-| Danh sách gói PT & lịch trình tổng quan | `GET /coach-packages`, `GET /coach/training-sessions` | `coach_home_page.dart`, `CoachSessionsApi.getAll()` | `coach-packages.routes.js`, `training.routes.js` | Authenticated / `COACH` | `runtime_verified (read PG17 + Emulator)` |
+| Trang chủ Coach — thông tin Coach | `GET /coaches/:id` | `CoachRequestsApi.getCoach()` | `coaching.routes.js` (`coach-selection`) | Authenticated; trả `memberLimit=8`, `usedSlots`, `availableSlots` | `runtime_verified (PG17 + Emulator Coach A 5/8 & Coach B 0/8)` |
+| Danh sách học viên đang phụ trách | `GET /coach/members` | `CoachMembersApi.getMembers()` | `coaching.routes.js:708` | `COACH` only (`403` cho Member); trả `ACTIVE` + `PAUSED` của Coach hiện tại (loại `ENDED`/`DISABLED`) | `runtime_verified (PG17 + Emulator Coach A 5 / Coach B [] / Member 403)` |
+| Chi tiết học viên (thông số, gói PT, khai báo sức khỏe) | `GET /coach/members/:memberId` | `CoachMembersApi.getMember()` | `coaching.routes.js:723` | `COACH` only (`403` cho Member); `404` nếu Coach khác / `ENDED` / `DISABLED`; `PAUSED` trả `pauseReason` và ẩn toàn bộ chỉ số sức khỏe (`null`) | `runtime_verified (PG17 + Emulator ACTIVE/PAUSED/ENDED/DISABLED/Coach B 404/Member 403)` |
+| Danh sách gói PT & lịch trình tổng quan | `GET /coach-packages`, `GET /coach/training-sessions` | `coach_home_page.dart`, `CoachSessionsApi.getAll()` | `coach-packages.routes.js`, `training.routes.js` | Authenticated / `COACH` (`403` cho Member) | `runtime_verified (PG17 + Emulator)` |
 | Yêu cầu nhận Coach (danh sách/chi tiết) | `GET /coach/requests`, `GET /coach/requests/:id`, `PATCH /coach/requests/:id` | `CoachRequestsApi` | `coaching.routes.js` / `legacy-v1.routes.js` | Ghi `PATCH` bị chặn `410` khi `enableLegacyWrites=false` | `runtime_verified (read + 410 PG17)` |
-| Nhật ký riêng tư của Member (kiểm ranh giới quyền) | `GET /coach/members/:memberId/progress/summary` | `flow_catalog.dart` | `progress.routes.js` | Trả **`403`** bảo vệ quyền riêng tư Member | `runtime_verified (403 privacy guard PG17)` |
+| Nhật ký riêng tư của Member (kiểm ranh giới quyền) | `GET /coach/members/:memberId/progress/summary` | `flow_catalog.dart` | `progress.routes.js` | Luôn trả **`403`** bảo vệ quyền riêng tư Member (cả Coach A lẫn Coach B) | `runtime_verified (403 privacy guard PG17)` |
 
 ### 4. Lịch làm việc tuần, Khung bận & Lịch hẹn PT 90 phút (`CAPI-05`)
 
@@ -105,29 +105,29 @@ Trong `backend/src/app.js:160`:
 
 | Màn hình / Nút bấm | Method & Path | Flutter Service / UI | Backend Handler | Quyền & Ràng buộc | Trạng thái |
 |---|---|---|---|---|---|
-| Danh mục bài tập chuẩn | `GET /catalog/exercises` (qua `CatalogApi.getExercises()`) | `CoachTrainingApi.getExercises()` | `catalog.routes.js` | Authenticated | `code_present` |
-| Xem danh sách & chi tiết giáo án của học viên | `GET /coach/members/:memberId/training-plans`, `GET /training-plans/:planId` | `CoachTrainingApi.getPlans()`, `getPlan()` | `training.routes.js:225,205` | `COACH` đúng quan hệ / `MEMBER` sở hữu | `runtime_verified (read PG17)` |
-| Lưu & phát hành Giáo án V2 hiện tại | `PUT /coach/members/:memberId/training-plans/current` | `CoachTrainingApi.saveCurrent()` | `training.routes.js:243` | `COACH` đúng quan hệ; học viên đọc qua `GET /training-plans/me/active` | `code_present` |
+| Danh mục bài tập chuẩn | `GET /catalog/exercises` (qua `CatalogApi.getExercises()`) | `CoachTrainingApi.getExercises()` | `catalog.routes.js` | Authenticated | `runtime_verified (Emulator via CTA Giáo trình)` |
+| Xem danh sách & chi tiết giáo án của học viên | `GET /coach/members/:memberId/training-plans`, `GET /training-plans/:planId` | `CoachTrainingApi.getPlans()`, `getPlan()` | `training.routes.js:225,205` | `COACH` đúng quan hệ (`404` nếu Coach khác, `403` cho Member) / `MEMBER` sở hữu | `runtime_verified (PG17 + Emulator via CTA Giáo trình)` |
+| Lưu & phát hành Giáo án V2 hiện tại | `PUT /coach/members/:memberId/training-plans/current` | `CoachTrainingApi.saveCurrent()` | `training.routes.js:243` | `COACH` đúng quan hệ (`403` nếu Coach B gọi cho học viên Coach A); học viên đọc qua `GET /training-plans/me/active` | `runtime_verified (403 Coach B guard PG17)` / `code_present (happy-path PUT)` |
 | Ghi giáo án V1 (đã ngừng ghi) | `POST /coach/members/:memberId/training-plans`, `PATCH /coach/training-plans/:planId`, `POST .../publications` | `CoachTrainingApi.create/update/publish` | `legacy-v1.routes.js` | Trả **`410 LEGACY_WORKFLOW_RETIRED`** khi `enableLegacyWrites=false` | `code_present` |
-| Danh mục thực phẩm chuẩn (kcal/100g) | `GET /nutrition-foods` | `meal_plans_page.dart:240` | `structured-nutrition.routes.js:97` | `COACH` only (`403` nếu sai role) | `code_present` |
-| Xem & lưu Thực đơn 7 ngày V2 cho học viên | `GET /coach/meal-plans/:memberId`, `PUT /coach/meal-plans/:memberId` | `coach_nutrition_page.dart:259`, `meal_plans_page.dart:512` | `structured-nutrition.routes.js` | `COACH` đúng quan hệ; Member chỉ đọc `GET /meal-plans/me` | `runtime_verified (GET PG17)` / `code_present (PUT)` |
+| Danh mục thực phẩm chuẩn (kcal/100g) | `GET /nutrition-foods` | `meal_plans_page.dart:240` | `structured-nutrition.routes.js:97` | `COACH` only (`403` nếu sai role) | `runtime_verified (Emulator via CTA Thực đơn)` |
+| Xem & lưu Thực đơn 7 ngày V2 cho học viên | `GET /coach/meal-plans/:memberId`, `PUT /coach/meal-plans/:memberId` | `coach_nutrition_page.dart:259`, `meal_plans_page.dart:512` | `structured-nutrition.routes.js` | `COACH` đúng quan hệ (`403` cho Member); Member chỉ đọc `GET /meal-plans/me` | `runtime_verified (GET PG17 + Emulator via CTA Thực đơn)` / `code_present (PUT)` |
 | Hướng dẫn dinh dưỡng V1 (lịch sử/đã ngừng ghi) | `GET /coach/members/:memberId/nutrition-guides`, `POST/PATCH` | `CoachNutritionApi` | `training.routes.js` / `legacy-v1.routes.js` | Ghi trả `410` khi `enableLegacyWrites=false` | `code_present` |
 
 ### 6. Chấm dứt sớm & Thành quả Before/After (`CAPI-08`)
 
 | Màn hình / Nút bấm | Method & Path | Flutter Service / UI | Backend Handler | Quyền & Ràng buộc | Trạng thái |
 |---|---|---|---|---|---|
-| Danh sách yêu cầu chấm dứt sớm | `GET /early-termination-requests/me` | `CoachMembersApi.getTerminationRequests()` | `coaching.routes.js` | `COACH` / `MEMBER` liên quan | `code_present` |
+| Danh sách yêu cầu chấm dứt sớm | `GET /early-termination-requests/me` | `CoachMembersApi.getTerminationRequests()` | `coaching.routes.js` | `COACH` / `MEMBER` liên quan | `runtime_verified (Emulator on Member Detail)` |
 | Tạo yêu cầu chấm dứt sớm | `POST /relationships/:relationshipId/early-termination-requests` | `CoachMembersApi.requestTermination()` | `coaching.routes.js` | `COACH` / `MEMBER` trong quan hệ | `code_present` |
 | Phản hồi yêu cầu (`ACCEPT` / `REJECT` / `WITHDRAW`) | `PATCH /early-termination-requests/:requestId/respond` | `CoachMembersApi.respondTermination()` | `coaching.routes.js` | Đúng đối tác / người tạo; 72h SLA / Admin escalation | `code_present` |
-| Coach xem / tải ảnh / gửi thành quả Member | `GET/POST /coach/members/:memberId/outcomes`, `DELETE /coach/outcomes/:outcomeId`, `POST /media/images` (`COACH_OUTCOME`) | `CoachOutcomeApi` | `coach-outcomes.routes.js:181,203,284`, `media.routes.js` | `COACH` đúng quan hệ; chưa được Member duyệt thì không lộ công khai | `runtime_verified (GET PG17)` / `code_present (POST/DELETE)` |
+| Coach xem / tải ảnh / gửi thành quả Member | `GET/POST /coach/members/:memberId/outcomes`, `DELETE /coach/outcomes/:outcomeId`, `POST /media/images` (`COACH_OUTCOME`) | `CoachOutcomeApi` | `coach-outcomes.routes.js:181,203,284`, `media.routes.js` | `GET` lọc `o.coach_id = $1 AND o.member_id = $2` (Coach B trả `200 []`, `0` rò rỉ dữ liệu Coach A; Member nhận `403`); `POST/DELETE` thuộc CAPI-08 | `runtime_verified (GET PG17 + Emulator)` / `code_present (POST/DELETE)` |
 | Member xem & duyệt/từ chối công khai thành quả | `GET /member/coach-outcomes`, `PATCH /member/coach-outcomes/:outcomeId` | `CoachOutcomeApi`, `member_outcome_consent_page.dart` | `coach-outcomes.routes.js:311,332` | `MEMBER` chính chủ; sau `APPROVED` mới xuất hiện ở `GET /coaches/:coachId/outcomes` | `code_present` |
 
 ### 7. Nhắn tin, Gọi thoại/video, Thông báo in-app & Realtime (`CAPI-09`, `CAPI-10`, `CAPI-11`)
 
 | Màn hình / Nút bấm | Method & Path | Flutter Service / UI | Backend Handler | Quyền & Ràng buộc | Trạng thái |
 |---|---|---|---|---|---|
-| Mở / tải danh sách hội thoại 1-1 | `POST /conversations`, `GET /conversations` | `MessagingApi.startConversation/getConversations` | `messaging.routes.js` | `COACH` / `MEMBER` trong quan hệ | `runtime_verified (GET PG17)` / `code_present (POST)` |
+| Mở / tải danh sách hội thoại 1-1 | `POST /conversations`, `GET /conversations` | `MessagingApi.startConversation/getConversations` | `messaging.routes.js` | `COACH` / `MEMBER` trong quan hệ | `runtime_verified (GET PG17 + POST/GET Emulator)` |
 | Tải & gửi tin nhắn văn bản / ảnh (idempotent) | `GET/POST /conversations/:relationshipId/messages`, `POST /media/images` (`MESSAGE`), `GET /media/images/:mediaId/access-url` | `MessagingApi` | `messaging.routes.js`, `media.routes.js` | Đúng 2 bên quan hệ; `clientMessageId` chống trùng | `runtime_verified (GET text PG17)` / `code_present (POST/img)` |
 | Đánh dấu đã đọc | `PATCH /conversations/:relationshipId/read-state` | `MessagingApi.markRead()` | `messaging.routes.js` | Thành viên hội thoại | `code_present` |
 | Tạo cuộc gọi, lấy incoming, trạng thái & token LiveKit | `GET /calls`, `GET /calls/incoming`, `GET/PATCH /calls/:callId`, `POST /calls`, `POST /calls/:callId/access-tokens` | `CallsApi` | `calls.routes.js` | Cần cấu hình `LIVEKIT_*` / `CALL_TOKEN_SERVICE_URL` để vào phòng thật (nếu thiếu -> `503`) | `runtime_verified (GET PG17 + Emulator)` / `code_present (POST/PATCH/token)` |

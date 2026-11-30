@@ -43,6 +43,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   List<CoachTerminationRequest> _requests = const [];
   List<CoachOutcomeCase> _outcomes = const [];
   String? _error;
+  String? _outcomesError;
   String? _actionError;
   bool _loading = true;
   bool _busy = false;
@@ -60,19 +61,25 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       _requests = const [];
       _outcomes = const [];
       _error = null;
+      _outcomesError = null;
       _actionError = null;
     });
     try {
       final member = await widget.service.getMember(widget.memberId);
       final requests = await widget.service.getTerminationRequests();
       List<CoachOutcomeCase> outcomes = const [];
+      String? outcomesError;
       if (mounted) {
         final apiClient = optionalProvider<ApiClient>(context);
         if (apiClient != null) {
           try {
             outcomes = await CoachOutcomeApi(apiClient)
                 .getCoachMemberOutcomes(widget.memberId);
-          } catch (_) {}
+          } on ApiException catch (error) {
+            outcomesError = error.message;
+          } catch (_) {
+            outcomesError = 'Không tải được thành quả học viên.';
+          }
         }
       }
       if (!mounted) return;
@@ -80,6 +87,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         _member = member;
         _requests = requests;
         _outcomes = outcomes;
+        _outcomesError = outcomesError;
       });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -273,25 +281,24 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   }
 
   void _openMemberSessions(CoachMemberDetail member) {
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/sessions');
-      return;
-    }
     final apiClient = optionalProvider<ApiClient>(context);
     final userId = optionalProvider<SessionController>(context)?.user?.id;
     MetaGymNavigation.pushOnce<void>(
       context,
       MetaGymPageRoute(
-        builder: (_) =>
-            CoachSessionsPage(coachId: userId, apiClient: apiClient),
+        builder: (_) => CoachSessionsPage(
+          coachId: userId,
+          apiClient: apiClient,
+          membersService: widget.service,
+          filterMemberId: member.memberId,
+          filterMemberName: member.memberFullName,
+        ),
       ),
     );
   }
 
   Future<void> _openMemberMessages(CoachMemberDetail member) async {
     final navigator = Navigator.of(context);
-    final router = GoRouter.maybeOf(context);
     final userId = optionalProvider<SessionController>(context)?.user?.id ?? '';
     final messagingService =
         optionalProvider<MessagingService>(context) ??
@@ -317,20 +324,21 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
           ),
         );
         return;
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        showCoachingSnackBar(context, error.message);
+        return;
       } catch (_) {
         if (!mounted) return;
+        showCoachingSnackBar(
+          context,
+          'Không mở được cuộc trò chuyện với hội viên.',
+        );
+        return;
       }
     }
     if (!mounted) return;
-    if (userId.isNotEmpty) {
-      await navigator.push<void>(
-        MetaGymPageRoute(
-          builder: (_) =>
-              ConversationsPage(currentUserId: userId, coachMode: true),
-        ),
-      );
-      return;
-    }
+    final router = GoRouter.maybeOf(context);
     if (router != null) {
       await router.push<void>('/coach/features/messages');
       return;
@@ -631,7 +639,16 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                                       ],
                                     ),
                                   ),
-                                  if (_outcomes.isEmpty)
+                                  if (_outcomesError != null) ...[
+                                    CoachingErrorBanner(
+                                      message: _outcomesError!,
+                                    ),
+                                    CoachingSecondaryButton(
+                                      label: 'Thử lại',
+                                      expand: true,
+                                      onPressed: _load,
+                                    ),
+                                  ] else if (_outcomes.isEmpty)
                                     MetaGymGlassCard(
                                       solid: false,
                                       margin: const EdgeInsets.only(bottom: 12),

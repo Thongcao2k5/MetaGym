@@ -22,13 +22,16 @@ import 'package:meta_gym_app/features/coaching/data/coach_requests_service.dart'
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/messaging/presentation/conversations_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
+import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
@@ -140,21 +143,26 @@ class _CoachHomePageState extends State<CoachHomePage> {
       membersService,
     );
 
-    CoachProfile? profile;
-    List<CoachMemberSummary> members = const [];
+    CoachProfile? profile = _snapshot.profile;
+    var members = _snapshot.members;
     List<TrainingSession> trainingSessions = const [];
+    var hasSessionsUpdate = false;
     List<CoachRecord> v2Bookings = const [];
-    List<CoachRecord> notifications = const [];
-    List<CoachRecord> offers = const [];
-    List<CoachRecord> workDays = const [];
-    List<CoachRecord> blocks = const [];
+    var hasBookingsUpdate = false;
+    var notifications = _snapshot.notifications;
+    var offers = _snapshot.offers;
+    var workDays = _snapshot.workDays;
+    var blocks = _snapshot.blocks;
+    var hasBlocksUpdate = false;
     Object? firstError;
 
     if (requestsService != null && coachId.isNotEmpty) {
       try {
         profile = await requestsService.getCoach(coachId);
-      } catch (_) {
-        // Fixtures without getCoach support should degrade silently.
+      } catch (error) {
+        if (error is ApiException || useV2Api) {
+          firstError ??= error;
+        }
       }
     }
 
@@ -169,6 +177,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
     if (sessionsService != null) {
       try {
         trainingSessions = await sessionsService.getAll();
+        hasSessionsUpdate = true;
       } catch (error) {
         firstError ??= error;
       }
@@ -178,6 +187,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
       final api = CoachV2Api(apiClient!);
       try {
         v2Bookings = await api.list('/coach-bookings');
+        hasBookingsUpdate = true;
         if (mounted) {
           final notificationsController =
               _tryReadProvider<NotificationsController>(context);
@@ -194,32 +204,56 @@ class _CoachHomePageState extends State<CoachHomePage> {
       }
       try {
         notifications = await api.list('/coach-notifications');
-      } catch (_) {}
+      } catch (error) {
+        firstError ??= error;
+      }
       try {
         offers = await api.list('/coach-packages');
-      } catch (_) {}
+      } catch (error) {
+        firstError ??= error;
+      }
       if (coachId.isNotEmpty) {
         try {
           final schedule = await api.get('/coaches/$coachId/work-slots');
           workDays = (schedule['days'] as List? ?? const [])
               .map((row) => Map<String, dynamic>.from(row as Map))
               .toList();
-        } catch (_) {}
+        } catch (error) {
+          firstError ??= error;
+        }
       }
       try {
         blocks = await api.list('/coach-bookings/blocks');
-      } catch (_) {}
+        hasBlocksUpdate = true;
+      } catch (error) {
+        firstError ??= error;
+      }
     }
 
     final memberNames = <String, String>{
       for (final member in members) member.memberId: member.memberFullName,
     };
 
-    final mergedBookings = _mergeBookings(
-      v2Bookings: v2Bookings,
-      trainingSessions: trainingSessions,
-      memberNames: memberNames,
-    );
+    final mergedBookings = (!hasBookingsUpdate && !hasSessionsUpdate && _snapshot.bookings.isNotEmpty)
+        ? _snapshot.bookings
+        : _mergeBookings(
+            v2Bookings: hasBookingsUpdate
+                ? v2Bookings
+                : [
+                    for (final entry in _snapshot.bookings)
+                      if (entry.isV2Booking)
+                        {
+                          'id': entry.id,
+                          'memberId': entry.memberId,
+                          'memberName': entry.memberName,
+                          'startsAt': entry.startsAt.toIso8601String(),
+                          'endsAt': entry.gymEnd.subtract(const Duration(hours: 7)).toIso8601String(),
+                          'status': entry.status,
+                        },
+                  ],
+            trainingSessions: trainingSessions,
+            memberNames: memberNames,
+          );
 
     final activeWorkWeekdays = <int>{
       for (final day in workDays)
@@ -228,10 +262,12 @@ class _CoachHomePageState extends State<CoachHomePage> {
           (day['weekday'] as num).toInt(),
     };
 
-    final blockedKeys = <String>{
-      for (final block in blocks)
-        if (block['startsAt'] is String) block['startsAt'] as String,
-    };
+    final blockedKeys = hasBlocksUpdate
+        ? <String>{
+            for (final block in blocks)
+              if (block['startsAt'] is String) block['startsAt'] as String,
+          }
+        : _snapshot.blockedSlotKeys;
 
     if (!mounted) return;
     setState(() {
@@ -754,6 +790,86 @@ class _CoachHomePageState extends State<CoachHomePage> {
     );
   }
 
+  Future<void> _openBookingMemberProfile(String memberId) async {
+    final membersService =
+        _tryReadProvider<CoachMembersService>(context) ??
+        (() {
+          final api = _tryReadProvider<ApiClient>(context);
+          return api != null ? CoachMembersApi(api) : null;
+        })();
+    if (memberId.isEmpty || membersService == null) {
+      await _pushRouteAndReload('/coach/features/members');
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            CoachMemberDetailPage(memberId: memberId, service: membersService),
+      ),
+    );
+    if (mounted) await _loadCoachData();
+  }
+
+  Future<void> _openBookingMemberMessages(String memberId) async {
+    final userId = _tryReadProvider<SessionController>(context)?.user?.id ?? '';
+    final messagingService =
+        _tryReadProvider<MessagingService>(context) ??
+        (() {
+          final api = _tryReadProvider<ApiClient>(context);
+          return api != null ? MessagingApi(api) : null;
+        })();
+    if (memberId.isEmpty || userId.isEmpty || messagingService == null) {
+      _selectTab(3);
+      return;
+    }
+    try {
+      final conversation = await messagingService.startConversation(
+        memberId: memberId,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ConversationDetailPage(
+            conversation: conversation,
+            service: messagingService,
+            currentUserId: userId,
+            picker: DeviceProgressPhotoPicker(),
+            coachMode: true,
+          ),
+        ),
+      );
+      if (mounted) await _loadCoachData();
+    } on ApiException catch (error) {
+      if (mounted) showCoachingSnackBar(context, error.message);
+    } catch (_) {
+      if (mounted) {
+        showCoachingSnackBar(
+          context,
+          'Không mở được cuộc trò chuyện với hội viên.',
+        );
+      }
+    }
+  }
+
+  Future<void> _openBookingSessionsPage(String bookingId) async {
+    final coachId = _tryReadProvider<SessionController>(context)?.user?.id;
+    final api = _tryReadProvider<ApiClient>(context);
+    final membersService = _tryReadProvider<CoachMembersService>(context);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CoachSessionsPage(
+          coachId: coachId?.isNotEmpty == true ? coachId : null,
+          apiClient: api,
+          membersService: membersService,
+          initialBookingId: bookingId.isNotEmpty ? bookingId : null,
+          previewMode: widget.previewMode,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+        ),
+      ),
+    );
+    if (mounted) await _loadCoachData();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
@@ -779,6 +895,9 @@ class _CoachHomePageState extends State<CoachHomePage> {
         onOpenHistory: _openHistoryPage,
         onCompleteBooking: _completeBooking,
         onCancelBooking: _cancelBooking,
+        onOpenBookingMember: _openBookingMemberProfile,
+        onOpenBookingMessages: _openBookingMemberMessages,
+        onOpenBookingSessions: _openBookingSessionsPage,
       ),
       if (_visitedTabs.contains(1))
         CoachSessionsPage(
@@ -1145,6 +1264,9 @@ class _CoachDashboardView extends StatelessWidget {
     required this.onOpenHistory,
     required this.onCompleteBooking,
     required this.onCancelBooking,
+    required this.onOpenBookingMember,
+    required this.onOpenBookingMessages,
+    required this.onOpenBookingSessions,
   });
 
   final double bottomPadding;
@@ -1163,6 +1285,9 @@ class _CoachDashboardView extends StatelessWidget {
   final Future<void> Function() onOpenHistory;
   final Future<void> Function(_CoachBookingEntry entry) onCompleteBooking;
   final Future<void> Function(_CoachBookingEntry entry) onCancelBooking;
+  final Future<void> Function(String memberId) onOpenBookingMember;
+  final Future<void> Function(String memberId) onOpenBookingMessages;
+  final Future<void> Function(String bookingId) onOpenBookingSessions;
 
   @override
   Widget build(BuildContext context) {
@@ -2242,47 +2367,58 @@ class _CoachDashboardView extends StatelessWidget {
                 style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: CoachingSecondaryButton(
-                      label: 'Nhắn tin',
-                      onPressed: () {
-                        Navigator.pop(ctx);
-                        onNavigateTab(3);
-                      },
-                    ),
-                  ),
-                  if (entry.isUpcomingOrActive) ...[
-                    const SizedBox(width: 10),
+                Row(
+                  children: [
                     Expanded(
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: MetaGymTheme.brandOrange,
-                          foregroundColor: MetaGymTheme.onPrimary,
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: isMutating
-                            ? null
-                            : () {
-                                Navigator.pop(ctx);
-                                onCompleteBooking(entry);
-                              },
-                        child: const Text('Hoàn tất'),
+                      child: CoachingSecondaryButton(
+                        label: 'Nhắn tin',
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          onOpenBookingMessages(entry.memberId);
+                        },
                       ),
                     ),
+                    if (entry.isUpcomingOrActive) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: MetaGymTheme.brandOrange,
+                            foregroundColor: MetaGymTheme.onPrimary,
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: isMutating
+                              ? null
+                              : () {
+                                  Navigator.pop(ctx);
+                                  onCompleteBooking(entry);
+                                },
+                          child: const Text('Hoàn tất'),
+                        ),
+                      ),
+                    ],
                   ],
+                ),
+                if (entry.memberId.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  CoachingSecondaryButton(
+                    label: 'Xem hồ sơ học viên',
+                    expand: true,
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      onOpenBookingMember(entry.memberId);
+                    },
+                  ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              CoachingSecondaryButton(
-                label: 'Mở trang Lịch dạy',
-                expand: true,
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  onPushRoute('/coach/features/sessions');
-                },
-              ),
+                const SizedBox(height: 8),
+                CoachingSecondaryButton(
+                  label: 'Mở trang Lịch dạy',
+                  expand: true,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    onOpenBookingSessions(entry.id);
+                  },
+                ),
               if (entry.isUpcomingOrActive) ...[
                 const SizedBox(height: 8),
                 TextButton(
