@@ -215,21 +215,29 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
     List<CoachRecord> workDays = const [];
     List<CoachRecord> blocks = const [];
     int unread = 0;
-    Object? firstError;
+    var membersOk = false;
+    var sessionsOk = false;
+    var bookingsOk = false;
+    var workDaysOk = false;
+    var blocksOk = false;
+    var notifsOk = false;
+    Object? primaryError;
 
     if (_membersService != null) {
       try {
         members = await _membersService!.getMembers();
+        membersOk = true;
       } catch (e) {
-        firstError ??= e;
+        primaryError ??= e;
       }
     }
 
     if (_service != null) {
       try {
         sessions = await _service!.getAll();
+        sessionsOk = true;
       } catch (e) {
-        firstError ??= e;
+        primaryError ??= e;
       }
     }
 
@@ -238,8 +246,9 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
       final coachId = _effectiveCoachId();
       try {
         bookings = await api.list('/coach-bookings');
+        bookingsOk = true;
       } catch (e) {
-        firstError ??= e;
+        primaryError ??= e;
       }
       if (coachId.isNotEmpty) {
         try {
@@ -247,33 +256,34 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
           workDays = (schedule['days'] as List? ?? const [])
               .map((row) => Map<String, dynamic>.from(row as Map))
               .toList();
+          workDaysOk = true;
         } catch (_) {}
       }
       try {
         blocks = await api.list('/coach-bookings/blocks');
+        blocksOk = true;
       } catch (_) {}
       try {
         final notifs = await api.list('/coach-notifications');
         unread = notifs.where((row) => row['readAt'] == null).length;
+        notifsOk = true;
       } catch (_) {}
     }
 
     if (!mounted) return;
     setState(() {
-      _members = members;
-      _sessions = sessions;
-      _v2Bookings = bookings;
-      _workDays = workDays;
-      _blocks = blocks;
-      _unreadNotifications = unread;
+      if (membersOk) _members = members;
+      if (sessionsOk) _sessions = sessions;
+      if (bookingsOk) _v2Bookings = bookings;
+      if (workDaysOk) _workDays = workDays;
+      if (blocksOk) _blocks = blocks;
+      if (notifsOk) _unreadNotifications = unread;
       _loading = false;
-      final hasAnyData =
-          sessions.isNotEmpty || bookings.isNotEmpty || workDays.isNotEmpty;
-      if (!hasAnyData && firstError != null) {
-        _error = firstError is ApiException
-            ? firstError.message
-            : 'Không tải được lịch buổi tập.';
-      }
+      _error = primaryError == null
+          ? null
+          : primaryError is ApiException
+          ? primaryError.message
+          : 'Không tải được lịch buổi tập.';
     });
     _maybeFocusInitialBooking();
   }
@@ -866,6 +876,7 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
           ];
     final visibleItems = _itemsForTab(allItems, _currentTab);
     final canCreate =
+        !_useV2Api &&
         _service != null &&
         !_loading &&
         _members.any((m) => m.status == 'ACTIVE');
@@ -935,15 +946,16 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
                                   ),
                                 ),
                                 const SizedBox(height: 12),
-                              ] else if (allItems.isEmpty)
+                              ],
+                              if (_error == null && allItems.isEmpty)
                                 _buildEmptyCard(
                                   colors,
                                   title: 'Chưa có buổi tập nào.',
                                   subtitle: 'Các buổi hẹn 1:1 và lịch tập với học viên sẽ hiển thị tại đây.',
                                 )
-                              else if (visibleItems.isEmpty)
+                              else if (allItems.isNotEmpty && visibleItems.isEmpty)
                                 _buildTabEmptyCard(colors)
-                              else ...[
+                              else if (visibleItems.isNotEmpty) ...[
                                 _buildSectionHeading(
                                   colors,
                                   count: visibleItems.length,
