@@ -2776,12 +2776,17 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
   ) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final enableBlur = !isLight && !MetaGymTheme.isFlutterTestEnvironment;
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     final isMemberWithCoach =
         widget.conversation.memberId == widget.currentUserId;
     final bar = Container(
       decoration: BoxDecoration(
-        color: isLight ? const Color(0xEBFFFFFF) : const Color(0xC8241F1B),
+        color: isLight
+            ? const Color(0xEBFFFFFF)
+            : reduceBlur
+            ? palette.surfaceSolid
+            : const Color(0xC8241F1B),
         border: Border(
           bottom: BorderSide(
             color: isLight ? palette.borderSolid : const Color(0x52A79D92),
@@ -2922,7 +2927,7 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
   Widget _buildComposerArea() {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final enableBlur = !isLight && !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     return SafeArea(
       top: false,
       child: Padding(
@@ -3164,10 +3169,15 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
   Widget _buildCapsuleComposerBody() {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
       decoration: BoxDecoration(
-        color: isLight ? const Color(0xF5FFFFFF) : const Color(0xCC1E1A17),
+        color: isLight
+            ? const Color(0xF5FFFFFF)
+            : reduceBlur
+            ? palette.surfaceSolid
+            : const Color(0xCC1E1A17),
         borderRadius: BorderRadius.circular(28),
         border: Border.all(
           color: isLight ? palette.borderSolid : const Color(0x529C9084),

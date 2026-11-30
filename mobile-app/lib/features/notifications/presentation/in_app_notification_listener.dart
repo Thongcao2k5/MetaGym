@@ -264,9 +264,7 @@ class _NotificationOverlayBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final enableBlur =
-        !isLight && !disableAnimations && !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
 
     final inner = Container(

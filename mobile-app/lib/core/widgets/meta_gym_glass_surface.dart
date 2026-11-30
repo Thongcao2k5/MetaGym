@@ -105,8 +105,8 @@ class MetaGymHeroGlassCard extends StatelessWidget {
     final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
     final isLight = MetaGymTheme.isLightPalette(context);
     final palette = MetaGymTheme.paletteOf(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final useGlass = !useSolidFallback && !disableAnimations && !isLight;
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
+    final useGlass = !useSolidFallback && !reduceBlur && !isLight;
     final enableBlur = useGlass && !MetaGymTheme.isFlutterTestEnvironment;
 
     final cardSurface = Container(
@@ -203,13 +203,13 @@ class MetaGymGlassCard extends StatelessWidget {
         borderRadius ?? BorderRadius.circular(MetaGymTheme.radiusCard);
     final isLight = MetaGymTheme.isLightPalette(context);
     final palette = MetaGymTheme.paletteOf(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final isSolidSurface = solid && !featured;
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
+    final isSolidSurface = (solid && !featured) || reduceBlur;
     final enableBlur =
         !isSolidSurface &&
         featured &&
         !isLight &&
-        !disableAnimations &&
+        !reduceBlur &&
         !MetaGymTheme.isFlutterTestEnvironment;
 
     final Widget innerContent = padding != null
@@ -232,7 +232,7 @@ class MetaGymGlassCard extends StatelessWidget {
       resolvedBg = palette.surfaceSolid;
     } else if (isSolidSurface) {
       resolvedBg = palette.surfaceSolid;
-    } else if (disableAnimations) {
+    } else if (reduceBlur) {
       resolvedBg = const Color(0xFF1F1C1A);
     } else {
       resolvedBg = featured
@@ -386,7 +386,10 @@ class MetaGymBrandHeader extends StatelessWidget {
                   gradient: const LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [Color(0xFFFF6A42), Color(0xFFFF4520)],
+                    colors: [
+                      MetaGymTheme.brandOrangeAccessible,
+                      MetaGymTheme.lightPrimaryText,
+                    ],
                   ),
                   borderRadius: BorderRadius.circular(13),
                   border: Border.all(

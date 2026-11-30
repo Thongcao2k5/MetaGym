@@ -117,10 +117,7 @@ class WarmSmokeGlass extends StatelessWidget {
         : child;
     final routeAnimation = ModalRoute.of(context)?.animation;
     final canBlur =
-        !isLight &&
-        featured &&
-        !MediaQuery.disableAnimationsOf(context) &&
-        !MetaGymTheme.isFlutterTestEnvironment;
+        featured && MetaGymTheme.shouldEnableBlur(context);
 
     final surface = Container(
       width: double.infinity,

@@ -42,12 +42,8 @@ class _TerminationReasonDialogState extends State<TerminationReasonDialog> {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
-    final enableBlur =
-        !isLight &&
-        !disableAnimations &&
-        !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
 
     final card = Container(
       clipBehavior: Clip.antiAlias,

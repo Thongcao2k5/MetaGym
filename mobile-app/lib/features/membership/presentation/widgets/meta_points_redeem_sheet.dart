@@ -75,7 +75,7 @@ class _MetaPointsRedeemSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
 
     final maxHeight = MediaQuery.sizeOf(context).height * 0.86;
@@ -173,7 +173,7 @@ class _MetaPointsRedeemSheet extends StatelessWidget {
       ),
     );
 
-    if (disableAnimations || isLight) {
+    if (!enableBlur) {
       return ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
         child: content,

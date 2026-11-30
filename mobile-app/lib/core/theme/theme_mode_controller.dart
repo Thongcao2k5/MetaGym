@@ -10,41 +10,72 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 class ThemeModeController extends ChangeNotifier {
   ThemeModeController({
     ThemeMode initialMode = ThemeMode.dark,
+    bool initialReduceBlur = false,
     FlutterSecureStorage? storage,
     bool? persist,
   }) : _themeMode = initialMode,
+       _reduceBlur = initialReduceBlur,
        _storage = storage ?? const FlutterSecureStorage(),
        _persist = persist ?? !MetaGymTheme.isFlutterTestEnvironment;
 
   static const String storageKey = 'meta_gym.theme_mode';
+  static const String reduceBlurStorageKey = 'meta_gym.reduce_blur';
 
   final FlutterSecureStorage _storage;
   final bool _persist;
   ThemeMode _themeMode;
+  bool _reduceBlur;
 
   ThemeMode get themeMode => _themeMode;
   bool get isLightMode => _themeMode == ThemeMode.light;
   bool get isLight => isLightMode;
   bool get isDarkMode => _themeMode != ThemeMode.light;
+  bool get reduceBlur => _reduceBlur;
 
-  /// Đọc chế độ hiển thị đã lưu trước đó (nếu có).
+  /// Đọc chế độ hiển thị và tùy chọn giảm hiệu ứng mờ đã lưu trước đó (nếu có).
   Future<void> restore() async {
     if (!_persist) return;
+    var changed = false;
     try {
       final raw = await _storage.read(key: storageKey);
       if (raw == 'light' && _themeMode != ThemeMode.light) {
         _themeMode = ThemeMode.light;
-        _syncSystemUiOverlay();
-        notifyListeners();
+        changed = true;
       } else if (raw == 'dark' && _themeMode != ThemeMode.dark) {
         _themeMode = ThemeMode.dark;
-        _syncSystemUiOverlay();
-        notifyListeners();
-      } else {
-        _syncSystemUiOverlay();
+        changed = true;
+      }
+      final rawReduceBlur = await _storage.read(key: reduceBlurStorageKey);
+      if (rawReduceBlur == 'true' && !_reduceBlur) {
+        _reduceBlur = true;
+        changed = true;
+      } else if (rawReduceBlur == 'false' && _reduceBlur) {
+        _reduceBlur = false;
+        changed = true;
       }
     } catch (_) {
-      _syncSystemUiOverlay();
+      // Non-fatal: keep defaults/in-memory state.
+    }
+    _syncSystemUiOverlay();
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  /// Bật/tắt chế độ giảm hiệu ứng mờ (Pin yếu) toàn ứng dụng và lưu bền vững.
+  Future<void> setReduceBlur(bool value) async {
+    if (_reduceBlur == value) return;
+    _reduceBlur = value;
+    notifyListeners();
+
+    if (!_persist) return;
+    try {
+      await _storage.write(
+        key: reduceBlurStorageKey,
+        value: value ? 'true' : 'false',
+      );
+    } catch (_) {
+      // Non-fatal: in-memory state is already updated.
     }
   }
 

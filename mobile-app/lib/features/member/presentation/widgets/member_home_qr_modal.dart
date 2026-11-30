@@ -71,9 +71,7 @@ class _MemberQrCheckinDialogState extends State<_MemberQrCheckinDialog> {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final enableBlur =
-        !isLight && !disableAnimations && !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
 
     final content = Container(

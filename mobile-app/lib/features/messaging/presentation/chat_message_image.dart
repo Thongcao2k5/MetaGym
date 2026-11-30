@@ -196,8 +196,9 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
                 bottom: 8,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(999),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: _maybeBlur(
+                    context: context,
+                    sigma: 8,
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
@@ -354,8 +355,9 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                         Flexible(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(999),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                            child: _maybeBlur(
+                              context: context,
+                              sigma: 12,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -382,8 +384,9 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                         ),
                         const Spacer(),
                         ClipOval(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                          child: _maybeBlur(
+                            context: context,
+                            sigma: 12,
                             child: Container(
                               decoration: BoxDecoration(
                                 color: const Color(0xAA0E1117),
@@ -413,4 +416,18 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
       ),
     );
   }
+}
+
+Widget _maybeBlur({
+  required BuildContext context,
+  required double sigma,
+  required Widget child,
+}) {
+  if (!MetaGymTheme.shouldEnableBlur(context, allowInLightMode: true)) {
+    return child;
+  }
+  return BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+    child: child,
+  );
 }

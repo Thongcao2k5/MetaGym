@@ -76,11 +76,12 @@ class MetaGymBottomNav extends StatelessWidget {
     final isLight = MetaGymTheme.isLightPalette(context);
     final colors = MetaGymColors.of(context);
     final disableAnimations = mediaQuery.disableAnimations;
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
     final safeBottom = mediaQuery.padding.bottom;
     final duration = disableAnimations
         ? Duration.zero
         : MetaGymTheme.localStateDuration;
-    final useGlassSurface = !useSolidFallback && !disableAnimations;
+    final useGlassSurface = !useSolidFallback && !reduceBlur;
     final enableBlur =
         useGlassSurface && !MetaGymTheme.isFlutterTestEnvironment;
 

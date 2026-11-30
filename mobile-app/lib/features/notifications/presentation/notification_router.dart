@@ -212,9 +212,7 @@ Future<void> showNotificationDetailSheet(
 ) {
   final palette = MetaGymTheme.paletteOf(context);
   final isLight = MetaGymTheme.isLightPalette(context);
-  final disableAnimations = MediaQuery.disableAnimationsOf(context);
-  final enableBlur =
-      !isLight && !disableAnimations && !MetaGymTheme.isFlutterTestEnvironment;
+  final enableBlur = MetaGymTheme.shouldEnableBlur(context);
 
   String formattedTime = '';
   if (item.eventAt != null) {

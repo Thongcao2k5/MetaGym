@@ -1,10 +1,12 @@
 import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
@@ -42,7 +44,7 @@ void main() {
     });
 
     testWidgets(
-      'ProfilePage switches global ThemeMode and MetaGymBackground between dark and light preview assets',
+      'ProfilePage keeps theme controls in app settings and updates global backgrounds',
       (tester) async {
         tester.view.physicalSize = const Size(393, 852);
         tester.view.devicePixelRatio = 1.0;
@@ -98,8 +100,8 @@ void main() {
         await tester.pumpAndSettle();
 
         // Starts in Dark Mode using bg_app_dark.webp
-        expect(find.byKey(const Key('profile-theme-mode-switch')), findsOneWidget);
-        expect(find.text('Tối · Performance Glass'), findsOneWidget);
+        expect(find.byKey(const Key('profile-theme-mode-switch')), findsNothing);
+        expect(find.text('Giao diện hiển thị'), findsNothing);
         final darkImages = tester
             .widgetList<Image>(find.byType(Image))
             .map((w) => w.image)
@@ -107,12 +109,19 @@ void main() {
         expect(darkImages, contains(MetaGymBackground.darkAsset));
         expect(darkImages, isNot(contains(MetaGymBackground.lightAsset)));
 
-        // Tap "Sáng" directly on ProfilePage
-        await tester.tap(find.byKey(const Key('profile-theme-mode-light')));
+        // Theme controls remain available through app settings.
+        await tester.ensureVisible(find.text('Tài khoản & hỗ trợ'));
+        await tester.tap(find.text('Tài khoản & hỗ trợ'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Cài đặt ứng dụng'));
+        await tester.tap(find.text('Cài đặt ứng dụng'));
+        await tester.pumpAndSettle();
+        expect(find.text('Giao diện hiển thị'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('app-settings-theme-light')));
         await tester.pumpAndSettle();
 
         expect(themeController.themeMode, ThemeMode.light);
-        expect(find.text('Sáng · Daylight Studio'), findsOneWidget);
+        expect(find.text('Sáng · Crisp Daylight Glass'), findsOneWidget);
         final lightImages = tester
             .widgetList<Image>(find.byType(Image))
             .map((w) => w.image)
@@ -121,11 +130,151 @@ void main() {
         expect(lightImages, isNot(contains(MetaGymBackground.darkAsset)));
 
         // Tap "Tối" to switch back
-        await tester.tap(find.byKey(const Key('profile-theme-mode-dark')));
+        await tester.tap(find.byKey(const Key('app-settings-theme-dark')));
         await tester.pumpAndSettle();
 
         expect(themeController.themeMode, ThemeMode.dark);
-        expect(find.text('Tối · Performance Glass'), findsOneWidget);
+        expect(find.text('Tối · Futuristic Performance Glass'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'persists and restores reduceBlur across ThemeModeController instances',
+      () async {
+        FlutterSecureStorage.setMockInitialValues(<String, String>{});
+
+        final controller = ThemeModeController(persist: true);
+        expect(controller.reduceBlur, isFalse);
+
+        await controller.setReduceBlur(true);
+        await controller.setThemeMode(ThemeMode.light);
+        expect(controller.reduceBlur, isTrue);
+        expect(controller.themeMode, ThemeMode.light);
+        controller.dispose();
+
+        final restored = ThemeModeController(persist: true);
+        await restored.restore();
+        expect(restored.reduceBlur, isTrue);
+        expect(restored.themeMode, ThemeMode.light);
+        restored.dispose();
+      },
+    );
+
+    testWidgets(
+      'ProfilePage persists reduceBlur toggle across reopen and applies reduced-blur theme globally',
+      (tester) async {
+        tester.view.physicalSize = const Size(393, 852);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        FlutterSecureStorage.setMockInitialValues(<String, String>{});
+
+        const member = AuthUser(
+          id: 'member-blur-1',
+          email: 'blur@metagym.vn',
+          fullName: 'Nguyễn Minh Quân',
+          phone: '0909 123 456',
+          role: UserRole.member,
+          status: 'ACTIVE',
+          profile: {},
+        );
+        final session = SessionController(
+          _MemoryTokenStorage('token-1'),
+          (token) async => member,
+        );
+        await session.restore();
+        final profileController = ProfileController(
+          _FakeProfileService(member),
+          session,
+        );
+        final themeController = ThemeModeController(persist: true);
+        addTearDown(() {
+          session.dispose();
+          profileController.dispose();
+          themeController.dispose();
+        });
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<SessionController>.value(value: session),
+              ChangeNotifierProvider<ProfileController>.value(
+                value: profileController,
+              ),
+              ChangeNotifierProvider<ThemeModeController>.value(
+                value: themeController,
+              ),
+            ],
+            child: ListenableBuilder(
+              listenable: themeController,
+              builder: (context, _) => MaterialApp(
+                theme: AppTheme.lightWith(
+                  reduceBlur: themeController.reduceBlur,
+                ),
+                darkTheme: AppTheme.darkWith(
+                  reduceBlur: themeController.reduceBlur,
+                ),
+                themeMode: themeController.themeMode,
+                home: Scaffold(
+                  body: const ProfilePage(),
+                  bottomNavigationBar: MetaGymBottomNav(
+                    currentIndex: 4,
+                    onTap: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final heroContextBefore = tester.element(
+          find.byType(MetaGymHeroGlassCard),
+        );
+        final navContextBefore = tester.element(find.byType(MetaGymBottomNav));
+        expect(MetaGymTheme.isBlurReducedOf(heroContextBefore), isFalse);
+        expect(MetaGymTheme.isBlurReducedOf(navContextBefore), isFalse);
+
+        // Open Cài đặt ứng dụng
+        await tester.ensureVisible(find.text('Tài khoản & hỗ trợ'));
+        await tester.tap(find.text('Tài khoản & hỗ trợ'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Cài đặt ứng dụng'));
+        await tester.tap(find.text('Cài đặt ứng dụng'));
+        await tester.pumpAndSettle();
+
+        // Toggle Giảm hiệu ứng mờ ON
+        final blurSwitchFinder = find.byKey(
+          const Key('app-settings-reduce-blur-toggle'),
+        );
+        expect(tester.widget<Switch>(blurSwitchFinder).value, isFalse);
+        await tester.ensureVisible(blurSwitchFinder);
+        await tester.tap(blurSwitchFinder);
+        await tester.pumpAndSettle();
+
+        expect(themeController.reduceBlur, isTrue);
+        expect(tester.widget<Switch>(blurSwitchFinder).value, isTrue);
+
+        // Save and return to ProfilePage
+        await tester.tap(find.byKey(const Key('app-settings-save-btn')));
+        await tester.pumpAndSettle();
+
+        final heroContextAfter = tester.element(
+          find.byType(MetaGymHeroGlassCard),
+        );
+        final glassCardContextAfter = tester.element(
+          find.byType(MetaGymGlassCard).first,
+        );
+        final navContextAfter = tester.element(find.byType(MetaGymBottomNav));
+        expect(MetaGymTheme.isBlurReducedOf(heroContextAfter), isTrue);
+        expect(MetaGymTheme.isBlurReducedOf(glassCardContextAfter), isTrue);
+        expect(MetaGymTheme.isBlurReducedOf(navContextAfter), isTrue);
+
+        // Re-open Cài đặt ứng dụng -> still ON
+        await tester.ensureVisible(find.text('Cài đặt ứng dụng'));
+        await tester.tap(find.text('Cài đặt ứng dụng'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(blurSwitchFinder).value, isTrue);
         expect(tester.takeException(), isNull);
       },
     );

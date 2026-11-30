@@ -4,6 +4,7 @@ import 'dart:ui' show FontFeature, ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
@@ -1001,6 +1002,7 @@ class AppSettingsDetailPage extends StatefulWidget {
     required this.onSave,
     this.initialReduceBlur = false,
     this.onThemeModeChanged,
+    this.onReduceBlurChanged,
     super.key,
   });
 
@@ -1010,6 +1012,7 @@ class AppSettingsDetailPage extends StatefulWidget {
   final void Function(String unit, bool reminderEnabled, String time) onSave;
   final bool initialReduceBlur;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final ValueChanged<bool>? onReduceBlurChanged;
 
   @override
   State<AppSettingsDetailPage> createState() => _AppSettingsDetailPageState();
@@ -1027,6 +1030,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
   bool _adminBroadcastsEnabled = true;
   bool _prefsBound = false;
   bool _themeInitialized = false;
+  bool _reduceBlurInitialized = false;
   bool _isLightMode = false;
 
   static const List<String> _timeOptions = <String>[
@@ -1055,12 +1059,29 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
     }
   }
 
+  ThemeModeController? _maybeThemeModeController(BuildContext context) {
+    try {
+      return Provider.of<ThemeModeController>(context, listen: false);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_themeInitialized) {
       _themeInitialized = true;
       _isLightMode = Theme.of(context).brightness == Brightness.light;
+    }
+    if (!_reduceBlurInitialized) {
+      _reduceBlurInitialized = true;
+      final themeCtrl = _maybeThemeModeController(context);
+      final visualSettings =
+          Theme.of(context).extension<MetaGymVisualSettings>();
+      _reduceBlur =
+          widget.initialReduceBlur ||
+          (themeCtrl?.reduceBlur ?? (visualSettings?.reduceBlur ?? false));
     }
     if (!_prefsBound) {
       _prefsBound = true;
@@ -1089,6 +1110,16 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
     );
   }
 
+  void _setReduceBlur(bool nextReduceBlur) {
+    if (_reduceBlur == nextReduceBlur) return;
+    setState(() => _reduceBlur = nextReduceBlur);
+    if (widget.onReduceBlurChanged != null) {
+      widget.onReduceBlurChanged!(nextReduceBlur);
+    } else {
+      _maybeThemeModeController(context)?.setReduceBlur(nextReduceBlur);
+    }
+  }
+
   void _toggleUnitSystem() {
     setState(() {
       _unit = _isMetric ? 'inch / lbs' : 'cm / kg';
@@ -1097,7 +1128,9 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final activeTheme = _isLightMode ? MetaGymTheme.light : MetaGymTheme.dark;
+    final activeTheme = _isLightMode
+        ? MetaGymTheme.lightWith(reduceBlur: _reduceBlur)
+        : MetaGymTheme.darkWith(reduceBlur: _reduceBlur);
 
     return Theme(
       data: activeTheme,
@@ -1162,36 +1195,53 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Container(
+                            Stack(
                               key: const Key('app-settings-theme-switch'),
-                              padding: const EdgeInsets.all(3),
-                              decoration: BoxDecoration(
-                                color: colors.metricPanelBg,
-                                borderRadius: BorderRadius.circular(
-                                  MetaGymTheme.radiusFull,
-                                ),
-                                border: Border.all(
-                                  color: colors.metricPanelBorder,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _CompactThemeSegment(
-                                    key: const Key('app-settings-theme-dark'),
-                                    label: 'Tối',
-                                    selected: !_isLightMode,
-                                    onTap: () => _selectThemeMode(false),
+                              alignment: Alignment.center,
+                              children: [
+                                Positioned.fill(
+                                  top: 2,
+                                  bottom: 2,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: colors.metricPanelBg,
+                                      borderRadius: BorderRadius.circular(
+                                        MetaGymTheme.radiusFull,
+                                      ),
+                                      border: Border.all(
+                                        color: colors.metricPanelBorder,
+                                      ),
+                                    ),
                                   ),
-                                  const SizedBox(width: 3),
-                                  _CompactThemeSegment(
-                                    key: const Key('app-settings-theme-light'),
-                                    label: 'Sáng',
-                                    selected: _isLightMode,
-                                    onTap: () => _selectThemeMode(true),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 3,
                                   ),
-                                ],
-                              ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _CompactThemeSegment(
+                                        key: const Key(
+                                          'app-settings-theme-dark',
+                                        ),
+                                        label: 'Tối',
+                                        selected: !_isLightMode,
+                                        onTap: () => _selectThemeMode(false),
+                                      ),
+                                      const SizedBox(width: 2),
+                                      _CompactThemeSegment(
+                                        key: const Key(
+                                          'app-settings-theme-light',
+                                        ),
+                                        label: 'Sáng',
+                                        selected: _isLightMode,
+                                        onTap: () => _selectThemeMode(true),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -1207,57 +1257,60 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                           key: const Key('app-settings-unit-row'),
                           borderRadius: BorderRadius.circular(12),
                           onTap: _toggleUnitSystem,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                const MetaGymIcon(
-                                  MetaGymIcons.settingUnitMeasurement,
-                                  size: MetaGymIconSize.sm,
-                                  excludeFromSemantics: true,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Đơn vị đo lường',
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: colors.textPrimary,
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        _isMetric
-                                            ? 'Hệ mét chuẩn quốc tế'
-                                            : 'Hệ đo lường Anh – Mỹ',
-                                        key: const Key(
-                                          'app-settings-unit-desc',
-                                        ),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: colors.textSecondary,
-                                          fontSize: 11.5,
-                                        ),
-                                      ),
-                                    ],
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  const MetaGymIcon(
+                                    MetaGymIcons.settingUnitMeasurement,
+                                    size: MetaGymIconSize.sm,
+                                    excludeFromSemantics: true,
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                _StatusPill(
-                                  key: const Key('app-settings-unit-pill'),
-                                  label: _isMetric ? 'kg · cm' : 'lbs · in',
-                                  tabularFigures: true,
-                                ),
-                              ],
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Đơn vị đo lường',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textPrimary,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          _isMetric
+                                              ? 'Hệ mét chuẩn quốc tế'
+                                              : 'Hệ đo lường Anh – Mỹ',
+                                          key: const Key(
+                                            'app-settings-unit-desc',
+                                          ),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textSecondary,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  _StatusPill(
+                                    key: const Key('app-settings-unit-pill'),
+                                    label: _isMetric ? 'kg · cm' : 'lbs · in',
+                                    tabularFigures: true,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1290,7 +1343,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
-                                runSpacing: 8,
+                                runSpacing: 2,
                                 children: [
                                   for (final t in _timeOptions)
                                     ProfileFilterPill(
@@ -1315,7 +1368,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                         title: 'Giảm hiệu ứng mờ (Pin yếu)',
                         subtitle: 'Chuyển sang bề mặt đặc mượt hơn',
                         value: _reduceBlur,
-                        onChanged: (v) => setState(() => _reduceBlur = v),
+                        onChanged: _setReduceBlur,
                       ),
                     ],
                   ),
@@ -1336,7 +1389,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                           'Tùy chọn thông báo chi tiết',
                           style: TextStyle(
                             color: colors.textPrimary,
-                            fontSize: 13.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1352,7 +1405,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
-                        runSpacing: 8,
+                        runSpacing: 2,
                         children: [
                           for (final option in _ptLeadOptions)
                             ProfileFilterPill(
@@ -1423,7 +1476,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
               child: FilledButton(
                 key: const Key('app-settings-save-btn'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: MetaGymTheme.brandOrange,
+                  backgroundColor: MetaGymTheme.brandOrangeAccessible,
                   foregroundColor: MetaGymTheme.onPrimary,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(
@@ -1457,7 +1510,7 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
                   'Lưu cài đặt',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
             ),
@@ -1786,62 +1839,65 @@ class _SettingToggleRow extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (svgIcon != null) ...[
-              MetaGymIcon(
-                svgIcon!,
-                size: MetaGymIconSize.sm,
-                excludeFromSemantics: true,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (svgIcon != null) ...[
+                MetaGymIcon(
+                  svgIcon!,
+                  size: MetaGymIconSize.sm,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Switch(
+                key: switchKey,
+                value: value,
+                onChanged: onChanged,
+                thumbColor: const WidgetStatePropertyAll<Color>(Colors.white),
+                activeTrackColor: MetaGymTheme.brandOrange,
+                inactiveTrackColor: isLight
+                    ? const Color(0xFFCBD4DF)
+                    : const Color(0x33FFFFFF),
+                trackOutlineColor: const WidgetStatePropertyAll<Color>(
+                  Colors.transparent,
+                ),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+              ),
             ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Switch(
-              key: switchKey,
-              value: value,
-              onChanged: onChanged,
-              thumbColor: const WidgetStatePropertyAll<Color>(Colors.white),
-              activeTrackColor: MetaGymTheme.brandOrange,
-              inactiveTrackColor: isLight
-                  ? const Color(0xFFCBD4DF)
-                  : const Color(0x33FFFFFF),
-              trackOutlineColor: const WidgetStatePropertyAll<Color>(
-                Colors.transparent,
-              ),
-              materialTapTargetSize: MaterialTapTargetSize.padded,
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1868,23 +1924,37 @@ class _CompactThemeSegment extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? MetaGymTheme.brandOrange : Colors.transparent,
-        borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
-        clipBehavior: Clip.antiAlias,
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? MetaGymTheme.onPrimary : colors.textSecondary,
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                height: 1.15,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 38),
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? MetaGymTheme.brandOrangeAccessible
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+                ),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected
+                        ? MetaGymTheme.onPrimary
+                        : colors.textSecondary,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    height: 1.2,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1953,7 +2023,6 @@ Widget _wrapOverlayGlassDialog({
   required Widget child,
 }) {
   final colors = MetaGymColors.of(context);
-  final disableAnimations = MediaQuery.disableAnimationsOf(context);
   final panel = Center(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -1982,7 +2051,7 @@ Widget _wrapOverlayGlassDialog({
     ),
   );
 
-  if (disableAnimations || MetaGymTheme.isFlutterTestEnvironment) {
+  if (!MetaGymTheme.shouldEnableBlur(context, allowInLightMode: true)) {
     return panel;
   }
   return BackdropFilter(

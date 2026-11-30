@@ -714,8 +714,10 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         builder: (context, _) => MaterialApp.router(
           title: 'Meta Gym',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
+          theme: AppTheme.lightWith(reduceBlur: _themeModeController.reduceBlur),
+          darkTheme: AppTheme.darkWith(
+            reduceBlur: _themeModeController.reduceBlur,
+          ),
           themeMode: _themeModeController.themeMode,
           routerConfig: _router,
           builder: (context, child) {

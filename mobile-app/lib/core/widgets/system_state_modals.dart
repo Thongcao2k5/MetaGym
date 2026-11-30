@@ -41,11 +41,7 @@ Future<void> showMetaGymSystemModal(
       final isLight = MetaGymTheme.isLightPalette(dialogContext);
       final palette = MetaGymTheme.paletteOf(dialogContext);
       final badgeTint = _badgeTintForKind(kind, palette);
-      final disableAnimations = MediaQuery.disableAnimationsOf(dialogContext);
-      final enableBlur =
-          !isLight &&
-          !disableAnimations &&
-          !MetaGymTheme.isFlutterTestEnvironment;
+      final enableBlur = MetaGymTheme.shouldEnableBlur(dialogContext);
       final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
 
       final modalSvg = MetaGymSvgIcon(

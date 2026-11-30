@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -359,6 +361,136 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'meets >= 48dp touch targets on 375x812 portrait and 812x375 landscape without overflow',
+      (tester) async {
+        for (final size in const <Size>[Size(375, 812), Size(812, 375)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          await tester.pumpWidget(
+            wrapScreen(
+              child: AppSettingsDetailPage(
+                unitSystem: 'cm / kg',
+                workoutReminderEnabled: true,
+                reminderTime: '18:00',
+                onSave: (_, _, _) {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          for (final key in const <Key>[
+            Key('app-settings-theme-dark'),
+            Key('app-settings-theme-light'),
+            Key('app-settings-unit-row'),
+            Key('app-settings-time-06:30'),
+            Key('app-settings-time-17:30'),
+            Key('app-settings-time-18:00'),
+            Key('app-settings-time-19:30'),
+            Key('app-settings-pt-lead-0'),
+            Key('app-settings-pt-lead-15'),
+            Key('app-settings-pt-lead-30'),
+            Key('app-settings-pt-lead-60'),
+          ]) {
+            final finder = find.byKey(key);
+            await tester.ensureVisible(finder);
+            final widgetSize = tester.getSize(finder);
+            expect(
+              widgetSize.width,
+              greaterThanOrEqualTo(48),
+              reason: '$key width on $size',
+            );
+            expect(
+              widgetSize.height,
+              greaterThanOrEqualTo(48),
+              reason: '$key height on $size',
+            );
+          }
+
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'orange controls and active chips meet WCAG 4.5:1 contrast ratio',
+      (tester) async {
+        expect(
+          _contrastRatio(
+            MetaGymTheme.onPrimary,
+            MetaGymTheme.brandOrangeAccessible,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          _contrastRatio(
+            MetaGymTheme.onPrimary,
+            MetaGymTheme.lightPrimaryText,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        final darkChipBg = Color.alphaBlend(
+          MetaGymPalette.dark.chipActiveBg,
+          MetaGymPalette.dark.surfaceSolid,
+        );
+        expect(
+          _contrastRatio(MetaGymPalette.dark.chipActiveText, darkChipBg),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        final lightChipBg = Color.alphaBlend(
+          MetaGymPalette.light.chipActiveBg,
+          MetaGymPalette.light.surfaceSolid,
+        );
+        expect(
+          _contrastRatio(MetaGymPalette.light.chipActiveText, lightChipBg),
+          greaterThanOrEqualTo(4.5),
+        );
+
+        tester.view.physicalSize = const Size(393, 852);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          wrapScreen(
+            child: AppSettingsDetailPage(
+              unitSystem: 'cm / kg',
+              workoutReminderEnabled: true,
+              reminderTime: '18:00',
+              onSave: (_, _, _) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final saveBtn = tester.widget<FilledButton>(
+          find.byKey(const Key('app-settings-save-btn')),
+        );
+        expect(
+          saveBtn.style?.backgroundColor?.resolve(<WidgetState>{}),
+          MetaGymTheme.brandOrangeAccessible,
+        );
+        expect(
+          saveBtn.style?.foregroundColor?.resolve(<WidgetState>{}),
+          MetaGymTheme.onPrimary,
+        );
+
+        final selectedSegmentContainer = tester
+            .widgetList<Container>(
+              find.descendant(
+                of: find.byKey(const Key('app-settings-theme-dark')),
+                matching: find.byType(Container),
+              ),
+            )
+            .first;
+        final decoration = selectedSegmentContainer.decoration as BoxDecoration?;
+        expect(decoration?.color, MetaGymTheme.brandOrangeAccessible);
+      },
+    );
   });
 
   group('5.14 SupportInfoDetailPage preview sync & interactions', () {
@@ -619,4 +751,23 @@ void main() {
       },
     );
   });
+}
+
+double _relativeLuminance(Color color) {
+  double linearize(double channel) => channel <= 0.03928
+      ? channel / 12.92
+      : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+
+  final r = linearize(color.r);
+  final g = linearize(color.g);
+  final b = linearize(color.b);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+double _contrastRatio(Color foreground, Color background) {
+  final l1 = _relativeLuminance(foreground);
+  final l2 = _relativeLuminance(background);
+  final lighter = math.max(l1, l2);
+  final darker = math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
 }
