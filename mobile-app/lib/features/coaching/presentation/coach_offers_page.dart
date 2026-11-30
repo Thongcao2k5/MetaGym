@@ -34,6 +34,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   bool _initialized = false;
   final _keys = <String, String>{};
   List<CoachRecord> _offers = [];
+  Map<String, CoachRecord> _serverQuotes = const {};
+  CoachRecord? _quoteMeta;
   CoachRecord? _coach;
   CoachRecord? _hold;
   CoachRecord? _relationship;
@@ -74,6 +76,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     } else {
       _api = null;
       _offers = [];
+      _serverQuotes = const {};
+      _quoteMeta = null;
       _coach = null;
       _hold = null;
       _relationship = null;
@@ -91,6 +95,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       _keys.clear();
       _coach = null;
       _hold = null;
+      _serverQuotes = const {};
+      _quoteMeta = null;
       _loaded = false;
       _selectedOfferIndex = 0;
       _load();
@@ -183,6 +189,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     }
 
     final offersFuture = api.list('/coach-packages');
+    final quotesFuture = _optional(() => api.get('/coach-payment-holds/quote'));
     final holdsFuture = api.list('/coach-payment-holds');
     final coachFuture = _optional(() => api.get('/coaches/${widget.coachId}'));
     final userFuture = _optional(() => api.get('/users/me'));
@@ -197,12 +204,27 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final entitlementsFuture = _optional(() => api.list('/coach-entitlements'));
 
     final offers = await offersFuture;
+    final quoteResp = await quotesFuture;
     final holds = await holdsFuture;
     final coach = await coachFuture;
     final user = await userFuture;
     final memberships = await membershipsFuture;
     final relationship = await relationshipFuture;
     final entitlements = await entitlementsFuture;
+
+    final nextServerQuotes = <String, CoachRecord>{};
+    final rawQuotes = quoteResp?['quotes'];
+    if (rawQuotes is List) {
+      for (final item in rawQuotes) {
+        if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final code = (map['planCode'] as String?)?.trim();
+          if (code != null && code.isNotEmpty) {
+            nextServerQuotes[code] = map;
+          }
+        }
+      }
+    }
 
     final current = _hold;
     final activeHoldForCoach = holds
@@ -231,6 +253,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     setState(() {
       final wasLoaded = _loaded;
       _offers = offers;
+      _serverQuotes = nextServerQuotes;
+      _quoteMeta = quoteResp;
       if (!wasLoaded && offers.isNotEmpty) {
         _selectedOfferIndex = _popularOfferIndex(offers);
       } else if (_selectedOfferIndex >= offers.length) {
@@ -856,11 +880,26 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     final durationDays = (selectedOffer['durationDays'] as num?)?.toInt() ?? 0;
     final sessionCount = _offerSessions(selectedOffer);
     final rawPrice = _offerPrice(selectedOffer);
-    final discountPercent = tierPerk?.discountPercent ?? 0;
-    final discountedPrice = discountPercent > 0
-        ? (rawPrice * (100 - discountPercent) / 100).round()
-        : rawPrice;
-    final discountAmount = rawPrice - discountedPrice;
+    final code = (selectedOffer['code'] as String?)?.trim() ?? '';
+    final serverQuote = _serverQuotes[code];
+    final int discountPercent;
+    final num listPrice;
+    final num discountedPrice;
+    final num discountAmount;
+    if (serverQuote != null) {
+      listPrice = (serverQuote['originalAmount'] as num?) ?? rawPrice;
+      discountPercent = (serverQuote['discountPercent'] as num?)?.toInt() ?? 0;
+      discountedPrice = (serverQuote['amount'] as num?) ?? listPrice;
+      discountAmount =
+          (serverQuote['discountAmount'] as num?) ?? (listPrice - discountedPrice);
+    } else {
+      listPrice = rawPrice;
+      discountPercent = tierPerk?.discountPercent ?? 0;
+      discountedPrice = discountPercent > 0
+          ? (listPrice * (100 - discountPercent) / 100).round()
+          : listPrice;
+      discountAmount = listPrice - discountedPrice;
+    }
     final description = (selectedOffer['description'] as String?)?.trim();
 
     return MetaGymGlassCard(
@@ -900,7 +939,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
             value: '$durationDays ngày · $sessionCount buổi',
           ),
           if (discountPercent > 0 && tierPerk != null) ...[
-            _SummaryLine(label: 'Giá niêm yết', value: formatVnd(rawPrice)),
+            _SummaryLine(label: 'Giá niêm yết', value: formatVnd(listPrice)),
             _SummaryLine(
               label: 'Ưu đãi ${tierPerk.tierLabel}',
               value: '-$discountPercent% (-${formatVnd(discountAmount)})',
@@ -914,7 +953,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
           ] else
             _SummaryLine(
               label: 'Giá gói',
-              value: formatVnd(rawPrice),
+              value: formatVnd(listPrice),
               highlight: true,
             ),
           if (description != null && description.isNotEmpty) ...[
@@ -992,16 +1031,31 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       loyaltyController = null;
     }
     final loyaltySummary = loyaltyController?.summary;
-    final tierPerk = loyaltySummary != null && _activeMembership != null
-        ? _MembershipTierPerk(
-            tierLabel: loyaltySummary.tierLabel,
-            discountPercent: loyaltySummary.coachDiscountPercent,
-            pointsMultiplier:
-                '×${loyaltySummary.pointsMultiplier.toStringAsFixed(1)}',
-          )
-        : (_activeMembership != null
-            ? _MembershipTierPerk.fromMembership(_activeMembership!)
-            : null);
+    final quoteMeta = _quoteMeta;
+    final _MembershipTierPerk? tierPerk;
+    if (quoteMeta != null) {
+      if (quoteMeta['eligible'] == true) {
+        final mult = (quoteMeta['pointsMultiplier'] as num?)?.toDouble() ?? 1.0;
+        tierPerk = _MembershipTierPerk(
+          tierLabel: (quoteMeta['tierLabel'] as String?) ?? 'Hội viên',
+          discountPercent: (quoteMeta['discountPercent'] as num?)?.toInt() ?? 0,
+          pointsMultiplier: '×${mult.toStringAsFixed(1)}',
+        );
+      } else {
+        tierPerk = null;
+      }
+    } else if (loyaltySummary != null && _activeMembership != null) {
+      tierPerk = _MembershipTierPerk(
+        tierLabel: loyaltySummary.tierLabel,
+        discountPercent: loyaltySummary.coachDiscountPercent,
+        pointsMultiplier:
+            '×${loyaltySummary.pointsMultiplier.toStringAsFixed(1)}',
+      );
+    } else if (_activeMembership != null) {
+      tierPerk = _MembershipTierPerk.fromMembership(_activeMembership!);
+    } else {
+      tierPerk = null;
+    }
     final popularIdx = _offers.length > 1 ? _popularOfferIndex(_offers) : -1;
     final canCheckout =
         !_busy &&
@@ -1203,20 +1257,37 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       ],
                                     ),
                                   ),
-                                for (var i = 0; i < _offers.length; i++)
-                                  _OfferPackageCard(
-                                    offer: _offers[i],
-                                    selected: i == _selectedOfferIndex,
-                                    isPopular: i == popularIdx,
-                                    featuredGlass:
-                                        i == _selectedOfferIndex &&
-                                        hold == null,
-                                    discountPercent:
-                                        tierPerk?.discountPercent ?? 0,
-                                    enabled: !held && !_busy,
-                                    onTap: () =>
-                                        setState(() => _selectedOfferIndex = i),
-                                  ),
+                                for (var i = 0; i < _offers.length; i++) ...[
+                                  () {
+                                    final offer = _offers[i];
+                                    final code =
+                                        (offer['code'] as String?)?.trim() ??
+                                        '';
+                                    final quoteItem = _serverQuotes[code];
+                                    final itemDiscountPercent =
+                                        quoteItem != null
+                                        ? (quoteItem['discountPercent'] as num?)
+                                                  ?.toInt() ??
+                                              0
+                                        : (tierPerk?.discountPercent ?? 0);
+                                    return _OfferPackageCard(
+                                      offer: offer,
+                                      selected: i == _selectedOfferIndex,
+                                      isPopular: i == popularIdx,
+                                      featuredGlass:
+                                          i == _selectedOfferIndex &&
+                                          hold == null,
+                                      discountPercent: itemDiscountPercent,
+                                      quotedOriginalAmount:
+                                          quoteItem?['originalAmount'] as num?,
+                                      quotedAmount: quoteItem?['amount'] as num?,
+                                      enabled: !held && !_busy,
+                                      onTap: () => setState(
+                                        () => _selectedOfferIndex = i,
+                                      ),
+                                    );
+                                  }(),
+                                ],
                                 MetaGymGlassCard(
                                   solid: false,
                                   margin: const EdgeInsets.only(
@@ -1373,6 +1444,8 @@ class _OfferPackageCard extends StatelessWidget {
     required this.isPopular,
     required this.featuredGlass,
     required this.discountPercent,
+    this.quotedOriginalAmount,
+    this.quotedAmount,
     required this.enabled,
     required this.onTap,
   });
@@ -1382,6 +1455,8 @@ class _OfferPackageCard extends StatelessWidget {
   final bool isPopular;
   final bool featuredGlass;
   final int discountPercent;
+  final num? quotedOriginalAmount;
+  final num? quotedAmount;
   final bool enabled;
   final VoidCallback onTap;
 
@@ -1410,11 +1485,11 @@ class _OfferPackageCard extends StatelessWidget {
             ?.toInt() ??
         0;
     final durationDays = (offer['durationDays'] as num?)?.toInt() ?? 0;
-    final price = (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
+    final rawPrice = (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
+    final price = quotedOriginalAmount ?? rawPrice;
     final hasDiscount = discountPercent > 0 && price > 0;
-    final discountedPrice = hasDiscount
-        ? (price * (100 - discountPercent) / 100).round()
-        : price;
+    final discountedPrice = quotedAmount ??
+        (hasDiscount ? (price * (100 - discountPercent) / 100).round() : price);
 
     final borderColor = selected
         ? MetaGymTheme.primary.withValues(alpha: isLight ? 0.85 : 0.72)

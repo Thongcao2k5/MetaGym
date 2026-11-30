@@ -159,6 +159,8 @@ class MembershipController extends ChangeNotifier {
     }
   }
 
+  bool get supportsVoucherQuote => _service is MembershipVoucherQuoteService;
+
   /// Tra cứu báo giá áp dụng voucher (hỗ trợ cả promo 0040 và voucher Loyalty).
   Future<MembershipQuote?> quoteWithVoucher(
     MembershipPlan plan, {

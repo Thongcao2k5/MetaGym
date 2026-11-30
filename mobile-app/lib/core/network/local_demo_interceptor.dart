@@ -805,6 +805,41 @@ class LocalDemoInterceptor extends Interceptor {
     if (path == '/coach-packages' && method == 'GET') {
       return (store.coachPackages, 200);
     }
+    if (path == '/coach-payment-holds/quote' && method == 'GET') {
+      final summary = store.loyaltySummary();
+      final eligible = store.activeMembership['status'] == 'ACTIVE';
+      final discountPercent = eligible
+          ? ((summary['coachDiscountPercent'] as num?)?.toInt() ?? 0)
+          : 0;
+      final quotes = store.coachPackages.map((pkg) {
+        final raw = (pkg['price'] as num?)?.round() ?? 0;
+        final amount = discountPercent > 0
+            ? (raw * (100 - discountPercent) / 100).round()
+            : raw;
+        return {
+          'planCode': pkg['code'],
+          'planName': pkg['name'],
+          'sessionCount': pkg['sessionCount'],
+          'durationDays': pkg['durationDays'],
+          'eligible': eligible,
+          'tier': summary['tier'],
+          'tierLabel': summary['tierLabel'],
+          'pointsMultiplier': summary['pointsMultiplier'],
+          'discountPercent': discountPercent,
+          'originalAmount': raw,
+          'discountAmount': raw - amount,
+          'amount': amount,
+        };
+      }).toList(growable: false);
+      return ({
+        'eligible': eligible,
+        'tier': summary['tier'],
+        'tierLabel': summary['tierLabel'],
+        'pointsMultiplier': summary['pointsMultiplier'],
+        'discountPercent': discountPercent,
+        'quotes': quotes,
+      }, 200);
+    }
     if (path == '/coach-payment-holds' && method == 'GET') {
       return (const <Object?>[], 200);
     }
