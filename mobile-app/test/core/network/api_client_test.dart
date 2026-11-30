@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
+import 'package:meta_gym_app/features/profile/data/profile_api.dart';
 
 void main() {
   group('ApiClient', () {
@@ -51,6 +52,12 @@ void main() {
         () => client.resolveServerPath('https://other.test/image'),
         throwsArgumentError,
       );
+    });
+
+    test('profile avatar uses the server root path without duplicating the API prefix', () async {
+      adapter.respond(statusCode: 200, body: 'image bytes');
+      await ProfileApi(client).fetchAvatarBytes('/api/v1/users/coach/avatar');
+      expect(adapter.lastRequest!.uri.toString(), 'http://127.0.0.1:3000/api/v1/users/coach/avatar');
     });
 
     test('decodes a successful API envelope and pagination', () async {

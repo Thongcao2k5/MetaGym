@@ -221,6 +221,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('4 mục'), findsOneWidget);
 
+        final saveButton = tester.widget<FilledButton>(find.byKey(const Key('coach-pro-save-btn')));
+        expect(saveButton.style!.backgroundColor!.resolve({}), MetaGymTheme.brandOrangeAccessible);
+
         // Validation: clearing name below 2 chars blocks pop & shows error toast
         final nameField = find.descendant(
           of: find.byKey(const Key('coach-pro-name-field')),

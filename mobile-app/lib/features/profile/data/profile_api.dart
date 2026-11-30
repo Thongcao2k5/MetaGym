@@ -40,7 +40,9 @@ class ProfileApi implements ProfileService {
   @override
   Future<Uint8List?> fetchAvatarBytes(String avatarUrl) async {
     try {
-      final bytes = await _client.getBytes(avatarUrl);
+      final bytes = await _client.getBytes(
+        _client.resolveServerPath(avatarUrl).toString(),
+      );
       if (bytes != null && bytes.isNotEmpty) {
         return Uint8List.fromList(bytes);
       }

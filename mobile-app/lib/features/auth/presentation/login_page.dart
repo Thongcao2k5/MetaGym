@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -172,6 +173,9 @@ class _LoginPageState extends State<LoginPage> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
+    final demoEnabled =
+        context.watch<ApiClient?>()?.isLocalDemoMode ??
+        ApiClient.localDemoFromEnvironment;
     final palette = MetaGymTheme.paletteOf(context);
     void clearErrorsOnEdit(String _) {
       if (auth.fieldErrors.isNotEmpty || auth.errorMessage != null) {
@@ -362,135 +366,149 @@ class _LoginPageState extends State<LoginPage> {
           onPressed: auth.isSubmitting ? null : () => _submit(auth),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: _BiometricButton(
-                buttonKey: const Key('login-face-id'),
-                svgAsset: MetaGymIcons.authFaceId,
-                fallbackIcon: Icons.face_rounded,
-                label: 'Face ID',
-                onTap: auth.isSubmitting
-                    ? null
-                    : () => _openBiometricSheet(auth, isFaceId: true),
+        if (demoEnabled)
+          Row(
+            children: [
+              Expanded(
+                child: _BiometricButton(
+                  buttonKey: const Key('login-face-id'),
+                  svgAsset: MetaGymIcons.authFaceId,
+                  fallbackIcon: Icons.face_rounded,
+                  label: 'Face ID',
+                  onTap: auth.isSubmitting
+                      ? null
+                      : () => _openBiometricSheet(auth, isFaceId: true),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _BiometricButton(
-                buttonKey: const Key('login-fingerprint'),
-                svgAsset: MetaGymIcons.authFingerprint,
-                fallbackIcon: Icons.fingerprint_rounded,
-                label: 'Vân tay',
-                onTap: auth.isSubmitting
-                    ? null
-                    : () => _openBiometricSheet(auth, isFaceId: false),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _BiometricButton(
+                  buttonKey: const Key('login-fingerprint'),
+                  svgAsset: MetaGymIcons.authFingerprint,
+                  fallbackIcon: Icons.fingerprint_rounded,
+                  label: 'Vân tay',
+                  onTap: auth.isSubmitting
+                      ? null
+                      : () => _openBiometricSheet(auth, isFaceId: false),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        ExpansionTile(
-          key: const Key('login-demo-disclosure'),
-          title: Text(
-            'Tài khoản demo',
-            style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            ],
           ),
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          shape: const Border(),
-          collapsedShape: const Border(),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const Key('login-demo-member'),
-                    onPressed: auth.isSubmitting
-                        ? null
-                        : () {
-                            _emailController.text =
-                                LocalDemoAccounts.memberEmail;
-                            _passwordController.text =
-                                LocalDemoAccounts.demoPassword;
-                            _submit(auth);
-                          },
-                    icon: const MetaGymSvgIcon(MetaGymIcons.settingPersonalInfo, size: 16, fallbackIcon: Icons.person_rounded),
-                    label: const Text(
-                      'Demo Hội viên',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.textPrimary,
-                      backgroundColor: palette.metricPanelBg,
-                      side: const BorderSide(color: Color(0x66FF5E36)),
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    key: const Key('login-demo-coach'),
-                    onPressed: auth.isSubmitting
-                        ? null
-                        : () {
-                            _emailController.text =
-                                LocalDemoAccounts.coachEmail;
-                            _passwordController.text =
-                                LocalDemoAccounts.demoPassword;
-                            _submit(auth);
-                          },
-                    icon: const MetaGymSvgIcon(MetaGymIcons.equipBodyweight, size: 16, fallbackIcon: Icons.sports_gymnastics_rounded),
-                    label: const Text(
-                      'Demo HLV',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.textPrimary,
-                      backgroundColor: palette.metricPanelBg,
-                      side: BorderSide(
-                        color: palette.info.withValues(alpha: 0.45),
-                      ),
-                      minimumSize: const Size(0, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+        const SizedBox(height: 8),
+        if (demoEnabled)
+          ExpansionTile(
+            key: const Key('login-demo-disclosure'),
+            title: Text(
+              'Tài khoản demo',
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
-            if (kDebugMode)
-              TextButton.icon(
-                key: const Key('login-system-states'),
-                onPressed: () =>
-                    Navigator.of(context, rootNavigator: true).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SystemStatesPage(),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('login-demo-member'),
+                      onPressed: auth.isSubmitting
+                          ? null
+                          : () {
+                              _emailController.text =
+                                  LocalDemoAccounts.memberEmail;
+                              _passwordController.text =
+                                  LocalDemoAccounts.demoPassword;
+                              _submit(auth);
+                            },
+                      icon: const MetaGymSvgIcon(
+                        MetaGymIcons.settingPersonalInfo,
+                        size: 16,
+                        fallbackIcon: Icons.person_rounded,
+                      ),
+                      label: const Text(
+                        'Demo Hội viên',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.textPrimary,
+                        backgroundColor: palette.metricPanelBg,
+                        side: const BorderSide(color: Color(0x66FF5E36)),
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                icon: const MetaGymSvgIcon(MetaGymIcons.commonInfo, size: 18, fallbackIcon: Icons.info_outline_rounded),
-                label: const Text('Xem trạng thái hệ thống'),
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: const Key('login-demo-coach'),
+                      onPressed: auth.isSubmitting
+                          ? null
+                          : () {
+                              _emailController.text =
+                                  LocalDemoAccounts.coachEmail;
+                              _passwordController.text =
+                                  LocalDemoAccounts.demoPassword;
+                              _submit(auth);
+                            },
+                      icon: const MetaGymSvgIcon(
+                        MetaGymIcons.equipBodyweight,
+                        size: 16,
+                        fallbackIcon: Icons.sports_gymnastics_rounded,
+                      ),
+                      label: const Text(
+                        'Demo HLV',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.textPrimary,
+                        backgroundColor: palette.metricPanelBg,
+                        side: BorderSide(
+                          color: palette.info.withValues(alpha: 0.45),
+                        ),
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-          ],
-        ),
+              if (kDebugMode)
+                TextButton.icon(
+                  key: const Key('login-system-states'),
+                  onPressed: () =>
+                      Navigator.of(context, rootNavigator: true).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SystemStatesPage(),
+                        ),
+                      ),
+                  icon: const MetaGymSvgIcon(
+                    MetaGymIcons.commonInfo,
+                    size: 18,
+                    fallbackIcon: Icons.info_outline_rounded,
+                  ),
+                  label: const Text('Xem trạng thái hệ thống'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                ),
+            ],
+          ),
         const SizedBox(height: 12),
         Text.rich(
           TextSpan(
@@ -595,9 +613,7 @@ class _BiometricButton extends StatelessWidget {
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           backgroundColor: palette.metricPanelBg,
-          side: BorderSide(
-            color: palette.metricPanelBorder,
-          ),
+          side: BorderSide(color: palette.metricPanelBorder),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(13),
           ),

@@ -400,7 +400,7 @@ class CoachingPrimaryButton extends StatelessWidget {
       autoLoading: false,
       showSuccessOnCompletion: showSuccessOnCompletion,
       style: FilledButton.styleFrom(
-        backgroundColor: MetaGymTheme.primary,
+        backgroundColor: MetaGymTheme.brandOrangeAccessible,
         foregroundColor: MetaGymTheme.onPrimary,
         disabledBackgroundColor: const Color(0xFF3A2924),
         disabledForegroundColor: Colors.white60,

@@ -709,7 +709,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
         child: FilledButton(
           key: const Key('coach-pro-save-btn'),
           style: FilledButton.styleFrom(
-            backgroundColor: MetaGymTheme.brandOrange,
+            backgroundColor: MetaGymTheme.brandOrangeAccessible,
             foregroundColor: MetaGymTheme.onPrimary,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
@@ -720,7 +720,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
             _isSaving ? 'Đang lưu...' : 'Lưu hồ sơ Huấn luyện viên',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),
       ),
