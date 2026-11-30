@@ -183,6 +183,21 @@ export function createLoyaltyRouter({ database, jwtSecret }) {
         await client.query('COMMIT');
         return response.json({ data: formatLoyaltyRedemption(row) });
       }
+      const pendingPayment = await client.query(
+        `SELECT id FROM payments
+         WHERE loyalty_redemption_id = $1 AND status = 'PENDING'
+         LIMIT 1`,
+        [row.id],
+      );
+      if (pendingPayment.rows.length) {
+        await client.query('ROLLBACK');
+        return fail(
+          response,
+          409,
+          'VOUCHER_IN_USE',
+          'Mã ưu đãi đang được giữ cho một giao dịch chờ thanh toán. Hãy hoàn tất hoặc hủy giao dịch đó trước.',
+        );
+      }
       if (row.status === 'EXPIRED' || new Date(row.expires_at).getTime() < Date.now()) {
         await client.query(
           `UPDATE loyalty_redemptions SET status = 'EXPIRED' WHERE id = $1`,
@@ -198,21 +213,6 @@ export function createLoyaltyRouter({ database, jwtSecret }) {
           403,
           'STAFF_CONFIRM_REQUIRED',
           'Ưu đãi dịch vụ cần nhân viên lễ tân hoặc Huấn luyện viên xác nhận tại quầy',
-        );
-      }
-      const pendingPayment = await client.query(
-        `SELECT id FROM payments
-         WHERE loyalty_redemption_id = $1 AND status = 'PENDING'
-         LIMIT 1`,
-        [row.id],
-      );
-      if (pendingPayment.rows.length) {
-        await client.query('ROLLBACK');
-        return fail(
-          response,
-          409,
-          'VOUCHER_IN_USE',
-          'Mã ưu đãi đang được giữ cho một giao dịch chờ thanh toán. Hãy hoàn tất hoặc hủy giao dịch đó trước.',
         );
       }
       const { rows: [updated] } = await client.query(

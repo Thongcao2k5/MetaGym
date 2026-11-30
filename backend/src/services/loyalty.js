@@ -174,9 +174,16 @@ export function formatLoyaltyTransaction(row) {
 
 export async function expireOverdueRedemptions(database, memberId) {
   await database.query(
-    `UPDATE loyalty_redemptions
+    `UPDATE loyalty_redemptions lr
      SET status = 'EXPIRED'
-     WHERE member_id = $1 AND status = 'UNUSED' AND expires_at < now()`,
+     WHERE lr.member_id = $1
+       AND lr.status = 'UNUSED'
+       AND lr.expires_at < now()
+       AND NOT EXISTS (
+         SELECT 1 FROM payments p
+         WHERE p.loyalty_redemption_id = lr.id
+           AND p.status = 'PENDING'
+       )`,
     [memberId],
   );
 }

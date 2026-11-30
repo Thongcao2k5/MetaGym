@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
 import { createCoachPaymentHoldsRouter } from '../src/modules/coaching/coach-payment-holds.routes.js';
-import { createPaymentsRouter } from '../src/modules/payments/payments.routes.js';
+import { createPaymentsRouter, createVnpayCallbacksRouter } from '../src/modules/payments/payments.routes.js';
 import { executeSimulatedRefund } from '../src/modules/payments/simulated-refunds.js';
 import { createLoyaltyRouter } from '../src/routes/loyalty.routes.js';
 import { settleCoachHold } from '../src/services/coach-entitlements.js';
@@ -101,17 +101,20 @@ async function cleanupFixtures(database, { admin, createdAdmin, coach, member, p
   await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [deleteIds]);
 }
 
-function startApiServer(database) {
+function startApiServer(database, { vnpay } = {}) {
   const app = express();
   app.use(express.json());
   app.use('/api/v1', createLoyaltyRouter({ database, jwtSecret: secret }));
-  app.use('/api/v1', createPaymentsRouter({ database, jwtSecret: secret, allowMockPayments: true }));
+  if (vnpay) {
+    app.use('/api/v1/callbacks/vnpay', createVnpayCallbacksRouter({ database, vnpay }));
+  }
+  app.use('/api/v1', createPaymentsRouter({ database, jwtSecret: secret, allowMockPayments: true, vnpay }));
   app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret: secret }));
   return new Promise((resolve) => {
     const server = app.listen(0, '127.0.0.1', () => {
-      const base = `http://127.0.0.1:${server.address().port}/api/v1`;
+      const origin = `http://127.0.0.1:${server.address().port}/api/v1`;
       async function api(userId, role, path, { method = 'GET', body, key } = {}) {
-        const res = await fetch(base + path, {
+        const res = await fetch(origin + path, {
           method,
           headers: {
             authorization: `Bearer ${tokenFor(userId, role)}`,
@@ -122,7 +125,7 @@ function startApiServer(database) {
         });
         return { status: res.status, body: await res.json() };
       }
-      resolve({ server, api });
+      resolve({ server, api, origin });
     });
   });
 }
@@ -471,5 +474,194 @@ test(
         assert.equal(refundResult.data.items[0].refundAmount, 450000);
       }
     }
+  },
+);
+
+test(
+  'RR1 (Postgres): voucher crossing expiry while held by PENDING payment stays consistent across wallet reads, mock confirm, VNPay IPN, and cancel',
+  { skip: !databaseUrl },
+  async (t) => {
+    const database = new pg.Pool({ connectionString: databaseUrl });
+    const fixtures = await createIsolatedFixtures(database);
+    const mockVnpay = {
+      checkoutUrl(row) {
+        return `https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?ref=${row.transaction_code}`;
+      },
+      verifyCallback(query) {
+        if (!query?.ref) return null;
+        return {
+          reference: String(query.ref),
+          amount: String(query.amount),
+          result: 'SUCCESS',
+          transactionNo: String(query.txNo || '14890001'),
+          responseCode: '00',
+          providerStatus: '00',
+        };
+      },
+    };
+    const { server, api, origin } = await startApiServer(database, { vnpay: mockVnpay });
+    t.after(async () => {
+      try {
+        await cleanupFixtures(database, fixtures);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+        await database.end();
+      }
+    });
+
+    const { member, planId } = fixtures;
+    const reward = (await database.query("SELECT id FROM loyalty_rewards WHERE code = 'rw-voucher-100'")).rows[0];
+    assert.ok(reward);
+
+    // 1. Both branches (with and without GET /loyalty/me + /redemptions/me + /use) MUST confirm identically.
+    for (const viewWalletFirst of [false, true]) {
+      const redeem = await api(member, 'MEMBER', '/loyalty/redemptions', {
+        method: 'POST',
+        body: { rewardId: reward.id },
+        key: randomUUID(),
+      });
+      assert.equal(redeem.status, 201);
+      const voucher = redeem.body.data.redemption;
+
+      const pay = await api(member, 'MEMBER', '/payments', {
+        method: 'POST',
+        body: { planId, method: 'MOCK_QR', voucherCode: voucher.voucherCode },
+        key: randomUUID(),
+      });
+      assert.equal(pay.status, 201);
+
+      // Simulate crossing expires_at while payment is PENDING.
+      await database.query(
+        `UPDATE loyalty_redemptions
+         SET redeemed_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+         WHERE id = $1`,
+        [voucher.id],
+      );
+
+      if (viewWalletFirst) {
+        const sumRes = await api(member, 'MEMBER', '/loyalty/me');
+        assert.equal(sumRes.status, 200);
+        const listRes = await api(member, 'MEMBER', '/loyalty/redemptions/me');
+        assert.equal(listRes.status, 200);
+        // Manual /use while held must return 409 VOUCHER_IN_USE and NOT expire the row!
+        const manualUse = await api(member, 'MEMBER', `/loyalty/redemptions/${voucher.id}/use`, {
+          method: 'POST',
+          body: {},
+        });
+        assert.equal(manualUse.status, 409);
+        assert.equal(manualUse.body.error.code, 'VOUCHER_IN_USE');
+      }
+
+      const confirm = await api(member, 'MEMBER', `/payments/${pay.body.data.id}/mock-confirmations`, {
+        method: 'POST',
+        body: {},
+      });
+      assert.equal(confirm.status, 200, `viewWalletFirst=${viewWalletFirst}: ${JSON.stringify(confirm.body)}`);
+      assert.equal(confirm.body.data.payment.status, 'SUCCESS');
+
+      const { rows: [voucherRow] } = await database.query(
+        'SELECT status FROM loyalty_redemptions WHERE id = $1',
+        [voucher.id],
+      );
+      assert.equal(voucherRow.status, 'USED');
+    }
+
+    // 2. Gateway IPN settlement (VNPAY) after crossing expiry + GET /loyalty/me settles cleanly and stays idempotent.
+    const redeemGw = await api(member, 'MEMBER', '/loyalty/redemptions', {
+      method: 'POST',
+      body: { rewardId: reward.id },
+      key: randomUUID(),
+    });
+    assert.equal(redeemGw.status, 201);
+    const gwVoucher = redeemGw.body.data.redemption;
+
+    const gwPay = await api(member, 'MEMBER', '/payments', {
+      method: 'POST',
+      body: { planId, method: 'VNPAY', voucherCode: gwVoucher.voucherCode },
+      key: randomUUID(),
+    });
+    assert.equal(gwPay.status, 201);
+    assert.equal(gwPay.body.data.amount, 1400000);
+
+    await database.query(
+      `UPDATE loyalty_redemptions
+       SET redeemed_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+       WHERE id = $1`,
+      [gwVoucher.id],
+    );
+    assert.equal((await api(member, 'MEMBER', '/loyalty/me')).status, 200);
+
+    const ipnQuery = new URLSearchParams({
+      ref: gwPay.body.data.transactionCode,
+      amount: String(BigInt(gwPay.body.data.amount) * 100n),
+      txNo: '14890001',
+    }).toString();
+    const ipnRes1 = await (await fetch(`${origin}/callbacks/vnpay/ipn?${ipnQuery}`)).json();
+    assert.equal(ipnRes1.RspCode, '00', JSON.stringify(ipnRes1));
+
+    const ipnRes2 = await (await fetch(`${origin}/callbacks/vnpay/ipn?${ipnQuery}`)).json();
+    assert.equal(ipnRes2.RspCode, '02', JSON.stringify(ipnRes2));
+
+    const gwPayAfter = await api(member, 'MEMBER', `/payments/${gwPay.body.data.id}`);
+    assert.equal(gwPayAfter.status, 200);
+    assert.equal(gwPayAfter.body.data.status, 'SUCCESS');
+
+    const { rows: [gwVoucherRow] } = await database.query(
+      'SELECT status FROM loyalty_redemptions WHERE id = $1',
+      [gwVoucher.id],
+    );
+    assert.equal(gwVoucherRow.status, 'USED');
+
+    // 3. Cancellation after crossing expiry releases hold -> wallet expiry sets status = EXPIRED -> cannot reuse or /use.
+    const redeemCancel = await api(member, 'MEMBER', '/loyalty/redemptions', {
+      method: 'POST',
+      body: { rewardId: reward.id },
+      key: randomUUID(),
+    });
+    assert.equal(redeemCancel.status, 201);
+    const cancelVoucher = redeemCancel.body.data.redemption;
+
+    const cancelPay = await api(member, 'MEMBER', '/payments', {
+      method: 'POST',
+      body: { planId, method: 'MOCK_QR', voucherCode: cancelVoucher.voucherCode },
+      key: randomUUID(),
+    });
+    assert.equal(cancelPay.status, 201);
+
+    await database.query(
+      `UPDATE loyalty_redemptions
+       SET redeemed_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+       WHERE id = $1`,
+      [cancelVoucher.id],
+    );
+
+    const cancelled = await api(member, 'MEMBER', `/payments/${cancelPay.body.data.id}/cancellations`, {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(cancelled.status, 200);
+
+    // Next wallet read expires overdue unreserved voucher -> manual /use returns 409 REDEMPTION_EXPIRED and checkout returns 422 INVALID_VOUCHER
+    assert.equal((await api(member, 'MEMBER', '/loyalty/me')).status, 200);
+    const { rows: [expiredAfterCancel] } = await database.query(
+      'SELECT status FROM loyalty_redemptions WHERE id = $1',
+      [cancelVoucher.id],
+    );
+    assert.equal(expiredAfterCancel.status, 'EXPIRED');
+
+    const useExpired = await api(member, 'MEMBER', `/loyalty/redemptions/${cancelVoucher.id}/use`, {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(useExpired.status, 409);
+    assert.equal(useExpired.body.error.code, 'REDEMPTION_EXPIRED');
+
+    const reuseExpired = await api(member, 'MEMBER', '/payments', {
+      method: 'POST',
+      body: { planId, method: 'MOCK_QR', voucherCode: cancelVoucher.voucherCode },
+      key: randomUUID(),
+    });
+    assert.equal(reuseExpired.status, 422);
+    assert.equal(reuseExpired.body.error.code, 'INVALID_VOUCHER');
   },
 );

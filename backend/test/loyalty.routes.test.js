@@ -95,7 +95,7 @@ function createMemoryLoyaltyDb() {
       if (normalized.startsWith('SELECT id FROM users')) {
         return { rows: [{ id: args[0] }] };
       }
-      if (normalized.startsWith("UPDATE loyalty_redemptions SET status = 'EXPIRED'")) {
+      if (normalized.startsWith('UPDATE loyalty_redemptions') && normalized.includes("SET status = 'EXPIRED'")) {
         const now = Date.now();
         for (const r of redemptions) {
           if (r.member_id === args[0] && r.status === 'UNUSED' && new Date(r.expires_at).getTime() < now) {
