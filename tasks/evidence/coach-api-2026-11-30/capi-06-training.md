@@ -42,5 +42,14 @@
 ## 3. Automated Checks
 
 - **Backend PG17 (`test/training.postgres.test.js` + `test/capi06-training-v2.postgres.test.js`)**: `3/3` PASS (`0` fail, `0` skip).
-- **Flutter `flutter analyze` (`coach_training_page.dart`, `capi06_training_v2_test.dart`)**: `No issues found!`.
-- **Flutter focused suite (`capi06_training_v2_test`, `coach_training_page_test`, `coach_plan_publication_test`, `capi04_home_members_navigation_test`)**: `11/11` PASS (`0` fail, `0` skip).
+- **Flutter `flutter analyze` (`coach_training_page.dart`, `coach_plan_detail_page.dart`, `capi06_training_v2_test.dart`)**: `No issues found!`.
+- **Codex Repro (`C:/Users/thong/AppData/Local/MetaGym-checkpoint-B-review/paused_plan_detail_test.dart`)**: `1/1` PASS (`exit 0`).
+- **Flutter focused suite (`capi06_training_v2_test`, `coach_training_page_test`, `coach_plan_publication_test`, `capi04_home_members_navigation_test`)**: PASS (`0` fail, `0` skip).
+
+---
+
+## 4. B06-R1 Follow-up Fix (Read-Only Detail for `PAUSED`/`ENDED` Members)
+
+- **`mobile-app/lib/features/training/presentation/coach_plan_detail_page.dart`**: Added optional `readOnly` flag (`this.readOnly = false`), gated `canEditActive`, `canEditOrPublishDraft`, `_edit()`, and `_publish()` on `!widget.readOnly`.
+- **`mobile-app/lib/features/training/presentation/coach_training_page.dart`**: `_openPlan` passes `readOnly: widget.member.status != 'ACTIVE'` to `CoachPlanDetailPage`, and `_createOrUpdate` early-returns when `widget.member.status != 'ACTIVE'`.
+- **`mobile-app/test/features/training/capi06_training_v2_test.dart`**: Fixed detail mock field from `exerciseNameSnapshot` to `exerciseName` (matching `TrainingPlan.fromJson`) and added `B06-R1` widget regressions verifying fresh `PAUSED` detail (read-only), fresh `ACTIVE` detail (editable), and fresh `ARCHIVED` detail (read-only).

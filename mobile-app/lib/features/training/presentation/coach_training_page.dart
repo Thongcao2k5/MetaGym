@@ -905,6 +905,7 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
           service: widget.service!,
           memberId: widget.member.memberId,
           memberName: widget.member.memberFullName,
+          readOnly: widget.member.status != 'ACTIVE',
           useSolidGlassFallback: widget.useSolidGlassFallback,
         ),
       ),
@@ -915,6 +916,7 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
   }
 
   Future<void> _createOrUpdate([TrainingPlan? existing]) async {
+    if (widget.member.status != 'ACTIVE') return;
     if (widget.service == null) {
       showCoachingSnackBar(context, 'Soạn giáo trình cần kết nối dịch vụ.');
       return;

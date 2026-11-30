@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 
@@ -89,6 +90,109 @@ void main() {
       expect(find.byKey(const Key('member-plans-update-btn')), findsNothing);
       expect(find.byKey(const Key('member-plans-create-btn')), findsNothing);
       expect(find.byKey(const Key('member-plans-header-add')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'B06-R1: CoachPlanDetailPage is read-only for PAUSED ACTIVE plan & ARCHIVED plans, and editable only for ACTIVE member ACTIVE plan',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _Capi06MockAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final service = CoachTrainingApi(api);
+
+      // 1. Fresh PAUSED member -> open ACTIVE plan -> detail loads, edit controls MUST be hidden
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MetaGymTheme.dark,
+          home: CoachMemberPlansPage(
+            member: const CoachMemberSummary(
+              relationshipId: 'rel-pau',
+              memberId: 'member-paused',
+              memberFullName: 'Võ Thu Hạnh',
+              status: 'PAUSED',
+            ),
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Giáo án V2 Active').last,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Giáo án V2 Active').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
+      expect(find.text('Không tải được giáo trình.'), findsNothing);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
+      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+
+      // 2. Fresh ACTIVE member -> open ACTIVE plan -> detail loads & edit controls present
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: MetaGymTheme.dark,
+          home: CoachMemberPlansPage(
+            member: const CoachMemberSummary(
+              relationshipId: 'rel-act',
+              memberId: 'member-1',
+              memberFullName: 'Nguyễn Thanh Bình',
+              status: 'ACTIVE',
+            ),
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Giáo án V2 Active').last,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Giáo án V2 Active').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsOneWidget);
+      expect(find.text('Chỉnh sửa giáo trình'), findsOneWidget);
+
+      // 3. Fresh ACTIVE member -> open ARCHIVED plan -> detail is read-only
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: MetaGymTheme.dark,
+          home: CoachMemberPlansPage(
+            member: const CoachMemberSummary(
+              relationshipId: 'rel-act',
+              memberId: 'member-1',
+              memberFullName: 'Nguyễn Thanh Bình',
+              status: 'ACTIVE',
+            ),
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Giáo án V1 Archived'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Giáo án V1 Archived'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
+      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
     },
   );
 
@@ -250,11 +354,13 @@ class _Capi06MockAdapter implements HttpClientAdapter {
       ]);
     }
     if (options.path.startsWith('/training-plans/') && options.method == 'GET') {
+      final id = options.path.split('/').last;
+      final isArchived = id == 'plan-arch';
       return _ok({
-        'id': options.path.split('/').last,
-        'title': 'Giáo án V2 Active',
-        'status': 'ACTIVE',
-        'version': 2,
+        'id': id,
+        'title': isArchived ? 'Giáo án V1 Archived' : 'Giáo án V2 Active',
+        'status': isArchived ? 'ARCHIVED' : 'ACTIVE',
+        'version': isArchived ? 1 : 2,
         'days': [
           {
             'dayNumber': 1,
@@ -262,7 +368,7 @@ class _Capi06MockAdapter implements HttpClientAdapter {
             'exercises': [
               {
                 'exerciseId': 'ex-squat',
-                'exerciseNameSnapshot': 'Barbell Squat',
+                'exerciseName': 'Barbell Squat',
                 'displayOrder': 1,
                 'sets': 4,
                 'reps': '10',

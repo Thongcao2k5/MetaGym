@@ -17,6 +17,7 @@ class CoachPlanDetailPage extends StatefulWidget {
     required this.service,
     this.memberId,
     this.memberName,
+    this.readOnly = false,
     this.useSolidGlassFallback = false,
     super.key,
   });
@@ -25,6 +26,7 @@ class CoachPlanDetailPage extends StatefulWidget {
   final CoachTrainingService service;
   final String? memberId;
   final String? memberName;
+  final bool readOnly;
   final bool useSolidGlassFallback;
 
   @override
@@ -60,7 +62,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
 
   Future<void> _edit() async {
     final plan = _plan;
-    if (plan == null ||
+    if (widget.readOnly ||
+        plan == null ||
         (widget.service is CoachTrainingApi
             ? plan.status != 'ACTIVE'
             : plan.status != 'DRAFT')) {
@@ -82,7 +85,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   }
 
   Future<void> _publish() async {
-    if (_busy || _plan?.status != 'DRAFT') return;
+    if (widget.readOnly || _busy || _plan?.status != 'DRAFT') return;
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
@@ -240,10 +243,12 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     final isLight = Theme.of(context).brightness == Brightness.light;
     final plan = _plan;
     final canEditActive =
+        !widget.readOnly &&
         plan != null &&
         widget.service is CoachTrainingApi &&
         plan.status == 'ACTIVE';
     final canEditOrPublishDraft =
+        !widget.readOnly &&
         plan != null &&
         widget.service is! CoachTrainingApi &&
         plan.status == 'DRAFT';
