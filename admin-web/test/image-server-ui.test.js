@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createDomEnvironment, flush, jsonResponse } from './helpers/dom-harness.js';
-import { setCurrentUser, setToken } from '../src/services/api.js';
+import { configureApi, resolveApiDocsUrl, setCurrentUser, setToken } from '../src/services/api.js';
 import { renderShell } from '../src/components/layout.js';
 import { renderMediaLibraryPage } from '../src/pages/media-library.js';
 import { renderMediaSharingPage } from '../src/pages/media-sharing.js';
@@ -272,4 +272,61 @@ test('Image Library Kho Supabase tab loads live Supabase bucket summary and sync
   env.root.querySelector('#sb-sync-now').click();
   await flush();
   assert.equal(syncedCalled, true);
+});
+
+test('resolveApiDocsUrl and Media Sharing resolve /api-docs and share URLs from API base URL', async (t) => {
+  assert.equal(resolveApiDocsUrl('/api/v1'), '/api-docs');
+  assert.equal(
+    resolveApiDocsUrl('https://api.metagym.onrender.com/api/v1'),
+    'https://api.metagym.onrender.com/api-docs',
+  );
+  assert.equal(
+    resolveApiDocsUrl('https://api.metagym.onrender.com/api/v1/'),
+    'https://api.metagym.onrender.com/api-docs',
+  );
+
+  const env = createDomEnvironment({ hash: '#/admin/media-sharing', token: 'tok' });
+  setToken('tok');
+  setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Meta Admin', email: 'admin@metagym.vn' });
+
+  configureApi({ baseUrl: 'https://api.metagym.onrender.com/api/v1' });
+  t.after(() => configureApi({ baseUrl: '/api/v1' }));
+
+  globalThis.fetch = async (url) => {
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.origin === 'https://api.metagym.onrender.com' && parsed.pathname === '/api/v1/shares') {
+      return jsonResponse({
+        success: true,
+        data: [
+          {
+            id: 'sh-1',
+            targetType: 'image',
+            targetLabel: 'Hero Banner',
+            hasPassword: false,
+            allowDownload: true,
+            accessCount: 3,
+            shareUrl: '/api/v1/s/abc123',
+            createdAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      });
+    }
+    throw new Error(`Unexpected ${url}`);
+  };
+
+  await renderMediaSharingPage({
+    root: env.root,
+    params: new URLSearchParams(),
+    shell: makeShell(env.root),
+  });
+
+  const apiDocsLink = env.root.querySelector('a[href="https://api.metagym.onrender.com/api-docs"]');
+  assert.ok(apiDocsLink, 'Expected Tài liệu API button to point to Render backend /api-docs');
+
+  const copyBtn = env.root.querySelector('.share-copy-btn');
+  assert.ok(copyBtn);
+  assert.equal(
+    copyBtn.getAttribute('data-url'),
+    'https://api.metagym.onrender.com/api/v1/s/abc123',
+  );
 });

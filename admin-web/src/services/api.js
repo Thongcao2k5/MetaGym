@@ -50,6 +50,16 @@ export function resolveApiAssetUrl(pathOrUrl) {
   return raw;
 }
 
+/**
+ * Resolves the backend Swagger UI URL (`/api-docs`) from the configured `apiBase`
+ * (stripping a trailing `/api/v1` suffix when present).
+ */
+export function resolveApiDocsUrl(baseUrl = apiBase) {
+  const normalized = String(baseUrl || '/api/v1').trim().replace(/\/+$/, '');
+  const root = normalized.replace(/\/api\/v1$/, '');
+  return `${root}/api-docs`;
+}
+
 export function configureApi({ baseUrl, onUnauthorized } = {}) {
   if (typeof baseUrl === 'string') apiBase = baseUrl.replace(/\/$/, '');
   if (typeof onUnauthorized === 'function' || onUnauthorized === null) {
