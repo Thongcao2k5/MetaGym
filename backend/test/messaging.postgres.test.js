@@ -28,10 +28,14 @@ async function call(base, path, bearer, method = 'GET', body) {
 }
 
 test('PostgreSQL messaging enforces participants, retries, media and relationship state',
-  { skip: !databaseUrl }, async () => {
+  { skip: !databaseUrl }, async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const app = createApp({ database, jwtSecret: secret });
     const server = app.listen(0);
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await database.end();
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
     const memberId = randomUUID();
     const coachId = randomUUID();
@@ -216,10 +220,12 @@ test('PostgreSQL messaging enforces participants, retries, media and relationshi
         [imageId, foreignImageId, pendingImageId],
       );
       await database.query(
+        'DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3, $4)',
+        [memberId, coachId, outsiderId, adminId],
+      );
+      await database.query(
         'DELETE FROM users WHERE id IN ($1, $2, $3, $4)',
         [memberId, coachId, outsiderId, adminId],
       );
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
     }
   });

@@ -1,4 +1,4 @@
-import { api, getApiBaseUrl } from '../services/api.js';
+import { api, getApiBaseUrl, resolveApiDocsUrl } from '../services/api.js';
 import { esc, formatDateTimeVN, statusBadge } from '../components/format.js';
 import { icon } from '../components/icons.js';
 import { openDrawer } from '../components/drawer.js';
@@ -18,10 +18,14 @@ const ALL_SCOPES = [
 ];
 
 function resolveFullUrl(path) {
+  const raw = String(path || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
   const base = getApiBaseUrl();
-  const origin = globalThis.window?.location?.origin || '';
-  if (path.startsWith('/api/v1')) return `${origin}${base}${path.slice('/api/v1'.length)}`;
-  return `${origin}${base}${path}`;
+  const isAbsoluteBase = base.startsWith('http://') || base.startsWith('https://');
+  const prefix = isAbsoluteBase ? base : `${globalThis.window?.location?.origin || ''}${base}`;
+  if (raw.startsWith('/api/v1')) return `${prefix}${raw.slice('/api/v1'.length)}`;
+  return `${prefix}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
 
 async function copyText(text, label) {
@@ -43,7 +47,8 @@ export async function renderMediaSharingPage({ root, params, shell }) {
     <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'api-keys'}" data-share-tab="api-keys">${icon('key', 15)} Khóa API &amp; Tích hợp</button>
   </div>`;
 
-  const topbarActionsHtml = `<a class="btn btn-graphite btn-sm" href="/api-docs" target="_blank" rel="noopener">${icon('externalLink', 15)} Tài liệu API</a>
+  const apiDocsUrl = resolveApiDocsUrl();
+  const topbarActionsHtml = `<a class="btn btn-graphite btn-sm" href="${esc(apiDocsUrl)}" target="_blank" rel="noopener">${icon('externalLink', 15)} Tài liệu API</a>
     ${tab === 'api-keys' ? `<button type="button" class="btn btn-primary btn-sm" id="btn-create-apikey">${icon('plus', 15)} Tạo khóa API</button>` : ''}`;
 
   shell({

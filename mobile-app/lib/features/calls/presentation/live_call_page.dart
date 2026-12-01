@@ -443,7 +443,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
     return PopScope(
       canPop: _call.isFinished,
       child: Scaffold(
-        backgroundColor: MetaGymTheme.paletteOf(context).canvas,
+        backgroundColor: MetaGymColors.of(context).canvas,
         body: _video ? _buildVideoLayout(context) : _buildAudioLayout(context),
       ),
     );
@@ -468,7 +468,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
                   child: IntrinsicHeight(
                     child: Padding(
                       padding: EdgeInsets.symmetric(
-                        horizontal: 24,
+                        horizontal: 16,
                         vertical: compact ? 12 : 20,
                       ),
                       child: Column(
@@ -479,16 +479,23 @@ class _LiveCallPageState extends State<LiveCallPage> {
                                 IconButton(
                                   tooltip: 'Đóng',
                                   onPressed: () => Navigator.of(context).pop(),
-                                  icon: MetaGymSvgIcon(MetaGymIcons.commonBack, fallbackIcon: Icons.arrow_back_rounded),
+                                  icon: MetaGymSvgIcon(
+                                    MetaGymIcons.commonBack,
+                                    fallbackIcon: Icons.arrow_back_rounded,
+                                  ),
                                 )
                               else
                                 const SizedBox(width: 48, height: 48),
-                              const Spacer(),
-                              const _CallModeChip(
-                                icon: Icons.call_rounded,
-                                label: 'Cuộc gọi thoại',
+                              const SizedBox(width: 4),
+                              const Expanded(
+                                child: Center(
+                                  child: _CallModeChip(
+                                    icon: Icons.call_rounded,
+                                    label: 'Cuộc gọi thoại',
+                                  ),
+                                ),
                               ),
-                              const Spacer(),
+                              const SizedBox(width: 4),
                               const SizedBox(width: 48, height: 48),
                             ],
                           ),
@@ -1021,6 +1028,7 @@ class _LiveCallPageState extends State<LiveCallPage> {
   }
 }
 
+
 class _CallModeChip extends StatelessWidget {
   const _CallModeChip({required this.icon, required this.label});
 
@@ -1043,14 +1051,22 @@ class _CallModeChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MetaGymResolvedIcon(icon, size: 14, fallbackColor: palette.reflection),
+          MetaGymResolvedIcon(
+            icon,
+            size: 14,
+            fallbackColor: palette.reflection,
+          ),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

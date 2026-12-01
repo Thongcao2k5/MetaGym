@@ -1,3 +1,4 @@
+
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
@@ -294,7 +295,11 @@ class ProfileAccordionCard extends StatelessWidget {
                       turns: expanded ? 0.25 : 0.0,
                       duration: duration,
                       curve: Curves.easeOutCubic,
-                      child: MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 20, fallbackIcon: Icons.chevron_right_rounded),
+                      child: MetaGymSvgIcon(
+                        MetaGymIcons.commonChevronRight,
+                        size: 20,
+                        fallbackIcon: Icons.chevron_right_rounded,
+                      ),
                     ),
                   ],
                 ),
@@ -406,7 +411,11 @@ class ProfileAccordionRow extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 6),
-              MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 18, fallbackIcon: Icons.chevron_right_rounded),
+              MetaGymSvgIcon(
+                MetaGymIcons.commonChevronRight,
+                size: 18,
+                fallbackIcon: Icons.chevron_right_rounded,
+              ),
             ],
           ),
         ),
@@ -545,34 +554,43 @@ class ProfileFilterPill extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? colors.chipActiveBg : colors.metricPanelBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-          side: BorderSide(
-            color: selected
-                ? MetaGymTheme.brandOrange
-                : colors.metricPanelBorder,
-            width: selected ? 1.25 : 1.0,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
           splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
           highlightColor: MetaGymTheme.brandOrange.withValues(alpha: 0.08),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 11 : 14,
-              vertical: compact ? 6 : 8,
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? colors.chipActiveText : colors.textWarmMuted,
-                fontSize: compact ? 11.5 : 12.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                height: 1.2,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1,
+              child: Container(
+                constraints: BoxConstraints(minHeight: compact ? 36 : 40),
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 12 : 14,
+                  vertical: compact ? 8 : 9,
+                ),
+                decoration: BoxDecoration(
+                  color: selected ? colors.chipActiveBg : colors.metricPanelBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: selected
+                        ? MetaGymTheme.brandOrange
+                        : colors.metricPanelBorder,
+                    width: selected ? 1.25 : 1.0,
+                  ),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected
+                        ? colors.chipActiveText
+                        : colors.textWarmMuted,
+                    fontSize: compact ? 12 : 14,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    height: 1.2,
+                  ),
+                ),
               ),
             ),
           ),
@@ -642,7 +660,6 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
     barrierColor: MetaGymColors.of(context).scrim,
     builder: (ctx) {
       final colors = MetaGymColors.of(ctx);
-      final disableAnimations = MediaQuery.disableAnimationsOf(ctx);
       final isGranted =
           accessMode == PhotoAccessMode.full ||
           accessMode == PhotoAccessMode.selectedOnly;
@@ -786,7 +803,7 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
       final child = Center(
         child: Padding(padding: const EdgeInsets.all(20), child: sheet),
       );
-      if (disableAnimations || MetaGymTheme.isFlutterTestEnvironment) {
+      if (!MetaGymTheme.shouldEnableBlur(ctx, allowInLightMode: true)) {
         return child;
       }
       return BackdropFilter(
@@ -868,7 +885,11 @@ class _AvatarActionOption extends StatelessWidget {
                 ],
               ),
             ),
-            MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 18, fallbackIcon: Icons.chevron_right_rounded),
+            MetaGymSvgIcon(
+              MetaGymIcons.commonChevronRight,
+              size: 18,
+              fallbackIcon: Icons.chevron_right_rounded,
+            ),
           ],
         ),
       ),
@@ -876,19 +897,19 @@ class _AvatarActionOption extends StatelessWidget {
   }
 }
 
-/// Modal xác nhận đăng xuất (Level 3 Overlay Glass khớp preview `5.1` trong `tab5-profile.js`).
+/// Modal xác nhận đăng xuất (Level 3 Overlay Glass khớp preview `5.1` / `6.1`).
 Future<bool?> showProfileSignOutDialog(
   BuildContext context, {
   required String fullName,
   required String email,
   required String roleLabel,
+  bool isCoach = false,
 }) {
   return showDialog<bool>(
     context: context,
     barrierColor: MetaGymColors.of(context).scrim,
     builder: (ctx) {
       final colors = MetaGymColors.of(ctx);
-      final disableAnimations = MediaQuery.disableAnimationsOf(ctx);
       final sheet = ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
         child: Material(
@@ -929,7 +950,9 @@ Future<bool?> showProfileSignOutDialog(
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Đăng xuất tài khoản?',
+                  isCoach
+                      ? 'Đăng xuất tài khoản Coach?'
+                      : 'Đăng xuất tài khoản?',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textPrimary,
@@ -949,7 +972,9 @@ Future<bool?> showProfileSignOutDialog(
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Bạn sẽ cần đăng nhập lại để quẹt thẻ NFC, xem lịch Coach và đồng bộ nhật ký tập luyện.',
+                  isCoach
+                      ? 'Bạn sẽ cần đăng nhập lại để điểm danh ca dạy, cập nhật giáo án và nhận thông báo từ học viên.'
+                      : 'Bạn sẽ cần đăng nhập lại để quẹt thẻ NFC, xem lịch Coach và đồng bộ nhật ký tập luyện.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textSecondary,
@@ -1049,7 +1074,7 @@ Future<bool?> showProfileSignOutDialog(
       final child = Center(
         child: Padding(padding: const EdgeInsets.all(20), child: sheet),
       );
-      if (disableAnimations || MetaGymTheme.isFlutterTestEnvironment) {
+      if (!MetaGymTheme.shouldEnableBlur(ctx, allowInLightMode: true)) {
         return child;
       }
       return BackdropFilter(

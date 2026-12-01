@@ -1,3 +1,4 @@
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -107,7 +108,13 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MetaGymSvgIcon(MetaGymIcons.stateBrokenImage, size: 26, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.broken_image_outlined),
+          MetaGymSvgIcon(
+            MetaGymIcons.stateBrokenImage,
+            size: 26,
+            color: Colors.white,
+            adaptForLightMode: false,
+            fallbackIcon: Icons.broken_image_outlined,
+          ),
           const SizedBox(height: 6),
           Text(
             message,
@@ -196,8 +203,9 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
                 bottom: 8,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(999),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: _maybeBlur(
+                    context: context,
+                    sigma: 8,
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
@@ -207,7 +215,13 @@ class _ChatMessageImageState extends State<ChatMessageImage> {
                           color: Colors.white.withValues(alpha: 0.2),
                         ),
                       ),
-                      child: const MetaGymSvgIcon(MetaGymIcons.commonExpandCollapse, size: 15, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.zoom_out_map_rounded),
+                      child: const MetaGymSvgIcon(
+                        MetaGymIcons.commonExpandCollapse,
+                        size: 15,
+                        color: Colors.white,
+                        adaptForLightMode: false,
+                        fallbackIcon: Icons.zoom_out_map_rounded,
+                      ),
                     ),
                   ),
                 ),
@@ -317,7 +331,13 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const MetaGymSvgIcon(MetaGymIcons.stateBrokenImage, size: 40, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.broken_image_outlined),
+                                  const MetaGymSvgIcon(
+                                    MetaGymIcons.stateBrokenImage,
+                                    size: 40,
+                                    color: Colors.white,
+                                    adaptForLightMode: false,
+                                    fallbackIcon: Icons.broken_image_outlined,
+                                  ),
                                   const SizedBox(height: 10),
                                   const Text(
                                     'Không thể tải ảnh phóng to.',
@@ -354,8 +374,9 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                         Flexible(
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(999),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                            child: _maybeBlur(
+                              context: context,
+                              sigma: 12,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -382,8 +403,9 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                         ),
                         const Spacer(),
                         ClipOval(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                          child: _maybeBlur(
+                            context: context,
+                            sigma: 12,
                             child: Container(
                               decoration: BoxDecoration(
                                 color: const Color(0xAA0E1117),
@@ -397,7 +419,12 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
                                 tooltip: 'Đóng',
                                 onPressed: () =>
                                     Navigator.of(context).maybePop(),
-                                icon: const MetaGymSvgIcon(MetaGymIcons.commonClose, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.close_rounded),
+                                icon: const MetaGymSvgIcon(
+                                  MetaGymIcons.commonClose,
+                                  color: Colors.white,
+                                  adaptForLightMode: false,
+                                  fallbackIcon: Icons.close_rounded,
+                                ),
                               ),
                             ),
                           ),
@@ -413,4 +440,18 @@ class _FullscreenChatImagePageState extends State<_FullscreenChatImagePage> {
       ),
     );
   }
+}
+
+Widget _maybeBlur({
+  required BuildContext context,
+  required double sigma,
+  required Widget child,
+}) {
+  if (!MetaGymTheme.shouldEnableBlur(context, allowInLightMode: true)) {
+    return child;
+  }
+  return BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+    child: child,
+  );
 }

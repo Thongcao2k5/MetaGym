@@ -38,12 +38,17 @@ function expected(result, status = 200) {
 }
 
 test('PostgreSQL API journey from registration through coaching and termination',
-  { skip: !databaseUrl }, async () => {
+  { skip: !databaseUrl }, async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const storageDir = await mkdtemp(path.join(tmpdir(), 'metagym-journey-'));
     const app = createApp({ database, jwtSecret: secret, enableLegacyWrites: true,
       imageStorage: createLocalImageStorage(storageDir) });
     const server = app.listen(0);
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await database.end();
+      await rm(storageDir, { recursive: true, force: true });
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
     const adminId = randomUUID();
     const suffix = randomUUID();
@@ -277,11 +282,12 @@ test('PostgreSQL API journey from registration through coaching and termination'
       if (coachId) await database.query('DELETE FROM coach_profiles WHERE user_id = $1',
         [coachId]);
       await database.query(
+        'DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3)',
+        [adminId, memberId ?? adminId, coachId ?? adminId],
+      );
+      await database.query(
         'DELETE FROM users WHERE id IN ($1, $2, $3)',
         [adminId, memberId ?? adminId, coachId ?? adminId],
       );
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
-      await rm(storageDir, { recursive: true, force: true });
     }
   });

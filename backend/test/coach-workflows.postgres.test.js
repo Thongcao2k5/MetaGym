@@ -9,19 +9,19 @@ import { settleCoachHold } from '../src/services/coach-entitlements.js';
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'coach-workflow-compatibility-test-secret-2026';
 
-test('Coach compatibility restores authenticated workflows and coexists with V2 packages',
+test('Explicit legacy test mode enforces Coach ownership and coexists with V2; default writes remain retired',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const admin = randomUUID();
     const coach = randomUUID();
     const otherCoach = randomUUID();
-    const members = Array.from({ length: 3 }, randomUUID);
+    const members = Array.from({ length: 9 }, randomUUID);
     const everyone = [admin, coach, otherCoach, ...members];
     const gymPlan = randomUUID();
     const exercise = randomUUID();
     let originalPackage;
     const servers = [
-      createApp({ database, jwtSecret: secret, enableCoachWorkflows: true }).listen(0),
+      createApp({ database, jwtSecret: secret, enableLegacyWrites: true }).listen(0),
       createApp({ database, jwtSecret: secret }).listen(0),
     ];
     function token(user) {
@@ -37,7 +37,7 @@ test('Coach compatibility restores authenticated workflows and coexists with V2 
       return { status: response.status, body: await response.json() };
     }
     const day = (offset, time) => {
-      const d = new Date();
+      const d = new Date(Date.now() + 7 * 3600000);
       d.setUTCDate(d.getUTCDate() + offset);
       return `${d.toISOString().slice(0, 10)}T${time}:00+07:00`;
     };
@@ -49,7 +49,7 @@ test('Coach compatibility restores authenticated workflows and coexists with V2 
           [user, `${user}@example.com`, role]);
       }
       for (const user of [coach, otherCoach]) await database.query(
-        'INSERT INTO coach_profiles (user_id,member_limit) VALUES ($1,2)', [user]);
+        'INSERT INTO coach_profiles (user_id,member_limit) VALUES ($1,8)', [user]);
       await database.query(`INSERT INTO coach_weekly_slots (id,coach_id,weekday,start_minute)
         SELECT gen_random_uuid(),$1,d,m FROM generate_series(1,7) d CROSS JOIN generate_series(480,750,90) m`, [coach]);
       await database.query(`INSERT INTO membership_plans (id,name,price,duration_days,status,created_by)
@@ -72,7 +72,7 @@ test('Coach compatibility restores authenticated workflows and coexists with V2 
       }
       assert.equal((await call(members[0], '/coach-requests', 'POST', { coachId: coach }, { server: servers[1] })).status, 410);
       assert.equal((await call(null, '/coach-requests', 'POST', { coachId: coach })).status, 401);
-      assert.equal((await call(members[0], '/workout-logs', 'POST', {})).status, 410);
+      assert.equal((await call(members[0], '/workout-logs', 'POST', {}, { server: servers[1] })).status, 410);
       assert.equal((await call(coach, '/coach-requests', 'POST', { coachId: otherCoach })).status, 403);
 
       const submitted = await call(members[0], '/coach-requests', 'POST', { coachId: coach, message: 'Workflow fixture' });
@@ -90,6 +90,9 @@ test('Coach compatibility restores authenticated workflows and coexists with V2 
       assert.equal((await call(coach, `/coach/requests/${secondId}`, 'PATCH', { decision: 'REJECTED', reason: 'Schedule mismatch' })).status, 200);
       const again = await call(members[1], '/coach-requests', 'POST', { coachId: coach });
       assert.equal((await call(coach, `/coach/requests/${again.body.data.id}`, 'PATCH', { decision: 'ACCEPTED' })).status, 200);
+      for (const member of members.slice(3)) await database.query(
+        'INSERT INTO coach_relationships (id,member_id,coach_id) VALUES ($1,$2,$3)',
+        [randomUUID(), member, coach]);
       const third = await call(members[2], '/coach-requests', 'POST', { coachId: coach });
       assert.equal((await call(coach, `/coach/requests/${third.body.data.id}`, 'PATCH', { decision: 'ACCEPTED' })).body.error.code, 'COACH_FULL');
 
@@ -152,7 +155,10 @@ test('Coach compatibility restores authenticated workflows and coexists with V2 
       assert.equal((await database.query('SELECT count(*)::int AS n FROM coach_relationships WHERE member_id=$1', [members[0]])).rows[0].n, 1);
       assert.equal((await database.query('SELECT count(*)::int AS n FROM coach_entitlements WHERE member_id=$1', [members[0]])).rows[0].n, 1);
       assert.equal((await call(members[0], '/coach-payment-holds', 'POST', { coachId: otherCoach, planCode: 'BASIC' }, { key: randomUUID() })).body.error.code, 'RELATIONSHIP_EXISTS');
-      const date = day(5, '08:00').slice(0, 10);
+      // The published fixture trains on Monday (dayNumber 1); other days are rest days.
+      const gymWeekday = new Date(Date.now() + 7 * 3600000).getUTCDay() || 7;
+      const nextMonday = (8 - gymWeekday) % 7 || 7;
+      const date = day(nextMonday, '08:00').slice(0, 10);
       const available = await call(members[0], `/coach-bookings/available-slots?entitlementId=${entitlement.id}&date=${date}`);
       assert.equal(available.status, 200);
       assert(available.body.data.length > 0);

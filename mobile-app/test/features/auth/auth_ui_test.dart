@@ -3,6 +3,8 @@ import 'dart:typed_data' show Uint8List;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/app/app_router.dart';
+import 'package:meta_gym_app/core/config/api_config.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -20,6 +22,26 @@ import 'package:meta_gym_app/features/public/presentation/app_loading_page.dart'
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets('Live login hides demo accounts and simulated biometrics', (
+    tester,
+  ) async {
+    final session = SessionController(
+      _MemoryTokenStorage(),
+      (_) async => throw UnimplementedError(),
+      preferenceStorage: _MemoryPrefStorage(),
+    );
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: AuthController(_FakeAuthService(), session),
+        child: const MaterialApp(home: LoginPage()),
+      ),
+    );
+    expect(find.byKey(const Key('login-demo-disclosure')), findsNothing);
+    expect(find.byKey(const Key('login-face-id')), findsNothing);
+    expect(find.byKey(const Key('login-fingerprint')), findsNothing);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+  });
+
   testWidgets('Login clears stale field errors when the user edits a field', (
     tester,
   ) async {
@@ -59,7 +81,13 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: auth,
-        child: const MaterialApp(home: LoginPage()),
+        child: Provider<ApiClient>(
+          create: (_) => ApiClient(
+            config: ApiConfig.fromValues(environment: 'local'),
+            enableLocalDemoMode: true,
+          ),
+          child: const MaterialApp(home: LoginPage()),
+        ),
       ),
     );
     expect(find.byKey(const Key('login-demo-member')), findsNothing);
@@ -278,7 +306,13 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: authController,
-        child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
+        child: Provider<ApiClient>(
+          create: (_) => ApiClient(
+            config: ApiConfig.fromValues(environment: 'local'),
+            enableLocalDemoMode: true,
+          ),
+          child: MaterialApp(theme: AppTheme.dark, home: const LoginPage()),
+        ),
       ),
     );
     await tester.pumpAndSettle();

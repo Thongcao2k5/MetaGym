@@ -16,16 +16,8 @@ class SelectedProgressImage {
   final Uint8List bytes;
 }
 
-String? validateProgressImage(SelectedProgressImage image) {
-  if (image.bytes.isEmpty || image.bytes.length > 5 * 1024 * 1024) {
-    return 'Ảnh phải nhỏ hơn hoặc bằng 5 MB.';
-  }
-  final name = image.name.toLowerCase();
-  final bytes = image.bytes;
-  final png =
-      image.mimeType == 'image/png' &&
-      name.endsWith('.png') &&
-      bytes.length >= 8 &&
+String? _encodedImageMime(Uint8List bytes) {
+  if (bytes.length >= 8 &&
       bytes[0] == 137 &&
       bytes[1] == 80 &&
       bytes[2] == 78 &&
@@ -33,14 +25,32 @@ String? validateProgressImage(SelectedProgressImage image) {
       bytes[4] == 13 &&
       bytes[5] == 10 &&
       bytes[6] == 26 &&
-      bytes[7] == 10;
-  final jpeg =
-      image.mimeType == 'image/jpeg' &&
-      (name.endsWith('.jpg') || name.endsWith('.jpeg')) &&
-      bytes.length >= 3 &&
+      bytes[7] == 10) {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 &&
       bytes[0] == 255 &&
       bytes[1] == 216 &&
-      bytes[2] == 255;
+      bytes[2] == 255) {
+    return 'image/jpeg';
+  }
+  return null;
+}
+
+String? validateProgressImage(SelectedProgressImage image) {
+  if (image.bytes.isEmpty || image.bytes.length > 5 * 1024 * 1024) {
+    return 'Ảnh phải nhỏ hơn hoặc bằng 5 MB.';
+  }
+  final name = image.name.toLowerCase();
+  final encodedMime = _encodedImageMime(image.bytes);
+  final png =
+      encodedMime == 'image/png' &&
+      image.mimeType == encodedMime &&
+      name.endsWith('.png');
+  final jpeg =
+      encodedMime == 'image/jpeg' &&
+      image.mimeType == encodedMime &&
+      (name.endsWith('.jpg') || name.endsWith('.jpeg'));
   return png || jpeg ? null : 'Chỉ chọn ảnh PNG hoặc JPEG hợp lệ.';
 }
 
@@ -66,15 +76,15 @@ class DeviceProgressPhotoPicker implements ProgressPhotoPicker {
     if (await file.length() > 5 * 1024 * 1024) {
       throw const FormatException('Ảnh phải nhỏ hơn hoặc bằng 5 MB.');
     }
-    final name = file.name;
-    final mime =
-        file.mimeType ??
-        (name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg');
-    return SelectedProgressImage(
-      name: name,
-      mimeType: mime,
-      bytes: await file.readAsBytes(),
-    );
+    final bytes = await file.readAsBytes();
+    final encodedMime = _encodedImageMime(bytes);
+    // Android resizing can produce JPEG bytes while retaining a PNG filename.
+    final name = encodedMime == null
+        ? file.name
+        : '${file.name.replaceFirst(RegExp(r'\.[^.]+$'), '')}'
+              '${encodedMime == 'image/png' ? '.png' : '.jpg'}';
+    final mime = encodedMime ?? file.mimeType ?? 'application/octet-stream';
+    return SelectedProgressImage(name: name, mimeType: mime, bytes: bytes);
   }
 }
 

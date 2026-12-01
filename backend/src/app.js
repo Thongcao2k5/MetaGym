@@ -59,6 +59,7 @@ import {
   createSystemInfoRouter,
   retireLegacyWrites,
 } from './modules/system/index.js';
+import { createLoyaltyRouter } from './routes/loyalty.routes.js';
 import { createRealtimeRouter } from './config/realtime.js';
 import { createNotificationsRouter } from './routes/notifications.routes.js';
 import { createDatabaseLoginRateLimiter } from './security/login-rate-limiter.js';
@@ -116,7 +117,9 @@ export function createApp({
   nodeEnv = process.env.NODE_ENV,
   enableLegacyWrites = false,
   enableCoachWorkflows = false,
+  enableApiDocs = nodeEnv !== 'production',
   enableDatabaseUi = nodeEnv !== 'production',
+  trustProxy = nodeEnv === 'production' ? 1 : false,
   databaseUiUsername = process.env.DB_UI_USERNAME || 'admin',
   databaseUiPassword = process.env.DB_UI_PASSWORD || 'admin',
 }) {
@@ -124,6 +127,7 @@ export function createApp({
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
 
   const app = express();
+  app.set('trust proxy', trustProxy);
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: corsOrigin }));
@@ -140,7 +144,9 @@ export function createApp({
     });
   });
 
-  app.use('/api-docs', createDocsRouter());
+  if (enableApiDocs) {
+    app.use('/api-docs', createDocsRouter());
+  }
   if (enableDatabaseUi) {
     app.use(
       '/database',
@@ -175,6 +181,7 @@ export function createApp({
   app.use('/api/v1/admin', createAdminUsersRouter({ database, jwtSecret, imageStorage, realtime, fcm }));
   app.use('/api/v1', createAdminAuditRouter({ database, jwtSecret }));
   app.use('/api/v1', createMembershipPlansRouter({ database, jwtSecret, imageStorage, realtime }));
+  app.use('/api/v1', createLoyaltyRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPackagesRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachScheduleRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, fcm }));

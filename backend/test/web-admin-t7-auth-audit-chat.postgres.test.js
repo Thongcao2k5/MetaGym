@@ -33,10 +33,14 @@ async function call(base, path, bearer, method = 'GET', body) {
 }
 
 test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition audit, and disabled chat block',
-  { skip: !databaseUrl }, async () => {
+  { skip: !databaseUrl }, async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const app = createApp({ database, jwtSecret: secret });
     const server = app.listen(0);
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await database.end();
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
     const adminId = randomUUID();
     const memberId = randomUUID();
@@ -128,6 +132,9 @@ test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition 
             password_hash: '$2b$12$secret2',
             healthNotes: 'Sensitive health note',
             injury_notes: 'Knee injury',
+            gender: 'FEMALE',
+            experience_level: 'ADVANCED',
+            activityLevel: 'HIGH',
             messages: ['private dm'],
             journal: { chestCm: 90 },
             nested: {
@@ -166,7 +173,8 @@ test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition 
       const rawDetailJson = JSON.stringify(detail.body);
       for (const forbidden of [
         'temporaryPassword', 'passwordHash', 'password_hash',
-        'healthNotes', 'injury_notes', 'messages', 'journal', 'fitnessGoal', 'storageKey',
+        'healthNotes', 'injury_notes', 'gender', 'experience_level', 'activityLevel',
+        'messages', 'journal', 'fitnessGoal', 'storageKey',
       ]) {
         assert.equal(rawDetailJson.includes(forbidden), false, `Must redact ${forbidden}`);
       }
@@ -281,8 +289,7 @@ test('T7: Admin audit logs API, privacy redaction, activeAdmin locks, nutrition 
       await database.query('DELETE FROM gym_profile WHERE updated_by = $1', [adminId]);
       await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [coachId]);
       await database.query('DELETE FROM member_profiles WHERE user_id = $1', [memberId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [[adminId, memberId, coachId]]);
       await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[adminId, memberId, coachId]]);
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
     }
   });

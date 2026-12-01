@@ -49,6 +49,7 @@ import {
 } from '../src/modules/communication/index.js';
 import { createHealthRouter, createDashboardRouter, createSystemInfoRouter } from '../src/modules/system/index.js';
 import { createRealtimeRouter } from '../src/config/realtime.js';
+import { createLoyaltyRouter } from '../src/routes/loyalty.routes.js';
 import { createNotificationsRouter } from '../src/routes/notifications.routes.js';
 
 const testSecret = 'swagger-docs-test-secret-with-32-chars';
@@ -82,6 +83,7 @@ function listMountedOperations() {
     ['/admin', createAdminUsersRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['', createAdminAuditRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['', createMembershipPlansRouter({ database: mockDatabase, jwtSecret: testSecret })],
+    ['', createLoyaltyRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['', createCoachPackagesRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['', createCoachScheduleRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['', createCoachPaymentHoldsRouter({ database: mockDatabase, jwtSecret: testSecret })],

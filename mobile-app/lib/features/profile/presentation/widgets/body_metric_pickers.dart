@@ -1,3 +1,4 @@
+
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
@@ -463,7 +464,7 @@ class _HeightStadiometerDialogState extends State<_HeightStadiometerDialog> {
     final child = Center(
       child: Padding(padding: const EdgeInsets.all(16), child: sheet),
     );
-    if (disableAnimations || MetaGymTheme.isFlutterTestEnvironment) {
+    if (!MetaGymTheme.shouldEnableBlur(context, allowInLightMode: true)) {
       return child;
     }
     return BackdropFilter(
@@ -1216,7 +1217,7 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
     final child = Center(
       child: Padding(padding: const EdgeInsets.all(16), child: sheet),
     );
-    if (disableAnimations || MetaGymTheme.isFlutterTestEnvironment) {
+    if (!MetaGymTheme.shouldEnableBlur(context, allowInLightMode: true)) {
       return child;
     }
     return BackdropFilter(

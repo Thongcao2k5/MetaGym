@@ -1,3 +1,4 @@
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -42,12 +43,8 @@ class _TerminationReasonDialogState extends State<TerminationReasonDialog> {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
-    final enableBlur =
-        !isLight &&
-        !disableAnimations &&
-        !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
 
     final card = Container(
       clipBehavior: Clip.antiAlias,
@@ -75,206 +72,194 @@ class _TerminationReasonDialogState extends State<TerminationReasonDialog> {
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colors.error.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: colors.error.withValues(alpha: 0.42),
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: const MetaGymIcon(
-                        MetaGymIcons.coachingTermination,
-                        size: MetaGymIconSize.sm,
-                        excludeFromSemantics: true,
-                      ),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: colors.error.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: colors.error.withValues(alpha: 0.42),
                     ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 17.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
+                  alignment: Alignment.center,
+                  child: const MetaGymIcon(
+                    MetaGymIcons.coachingTermination,
+                    size: MetaGymIconSize.sm,
+                    excludeFromSemantics: true,
+                  ),
                 ),
-                if (widget.description != null) ...[
-                  const SizedBox(height: 11),
-                  Text(
-                    widget.description!,
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    widget.title,
                     style: TextStyle(
-                      color: colors.textWarmMuted,
-                      fontSize: 13,
-                      height: 1.5,
+                      color: colors.textPrimary,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
                     ),
                   ),
-                ],
-                const SizedBox(height: 14),
-                TextFormField(
-                  key: const Key('termination-reason'),
-                  controller: _controller,
-                  cursorColor: MetaGymTheme.brandOrange,
-                  maxLength: widget.maxLength,
-                  maxLines: 3,
-                  onChanged: (_) {
-                    if (_showValidation) {
-                      setState(() => _showValidation = false);
-                    }
-                  },
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14,
-                    height: 1.4,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: widget.label,
-                    labelStyle: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 13,
-                    ),
-                    floatingLabelStyle: TextStyle(
-                      color: _showValidation
-                          ? colors.error
-                          : colors.primaryText,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    counterStyle: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 11,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                    errorText: _showValidation ? 'Vui lòng nhập lý do.' : null,
-                    errorStyle: TextStyle(
-                      color: colors.error,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    filled: true,
-                    fillColor: colors.metricPanelBg,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                      borderSide: BorderSide(color: colors.metricPanelBorder),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                      borderSide: BorderSide(color: colors.metricPanelBorder),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                      borderSide: BorderSide(
-                        color: MetaGymTheme.primary,
-                        width: 1.4,
-                      ),
-                    ),
-                    errorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                      borderSide: BorderSide(color: colors.error),
-                    ),
-                    focusedErrorBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                      borderSide: BorderSide(color: colors.error, width: 1.4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(context),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colors.textPrimary,
-                            backgroundColor: colors.metricPanelBg,
-                            side: BorderSide(color: colors.metricPanelBorder),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                MetaGymTheme.radiusInput,
-                              ),
-                            ),
-                            textStyle: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          child: const Text(
-                            'Quay lại',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          key: const Key('termination-submit-btn'),
-                          onPressed: () {
-                            final reason = _controller.text.trim();
-                            if (reason.isEmpty) {
-                              setState(() => _showValidation = true);
-                              return;
-                            }
-                            Navigator.pop(context, reason);
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: MetaGymTheme.primary,
-                            foregroundColor: MetaGymTheme.onPrimary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                MetaGymTheme.radiusInput,
-                              ),
-                            ),
-                            textStyle: const TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          child: Text(
-                            widget.confirmLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
-          ),
+            if (widget.description != null) ...[
+              const SizedBox(height: 11),
+              Text(
+                widget.description!,
+                style: TextStyle(
+                  color: colors.textWarmMuted,
+                  fontSize: 13,
+                  height: 1.5,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            TextFormField(
+              key: const Key('termination-reason'),
+              controller: _controller,
+              cursorColor: MetaGymTheme.brandOrange,
+              maxLength: widget.maxLength,
+              maxLines: 3,
+              onChanged: (_) {
+                if (_showValidation) {
+                  setState(() => _showValidation = false);
+                }
+              },
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14,
+                height: 1.4,
+              ),
+              decoration: InputDecoration(
+                labelText: widget.label,
+                labelStyle: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 13,
+                ),
+                floatingLabelStyle: TextStyle(
+                  color: _showValidation ? colors.error : colors.primaryText,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                counterStyle: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 11,
+                  fontFeatures: MetaGymTheme.tabularFigures,
+                ),
+                errorText: _showValidation ? 'Vui lòng nhập lý do.' : null,
+                errorStyle: TextStyle(
+                  color: colors.error,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+                filled: true,
+                fillColor: colors.metricPanelBg,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  borderSide: BorderSide(color: colors.metricPanelBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  borderSide: BorderSide(color: colors.metricPanelBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  borderSide: BorderSide(
+                    color: MetaGymTheme.primary,
+                    width: 1.4,
+                  ),
+                ),
+                errorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  borderSide: BorderSide(color: colors.error),
+                ),
+                focusedErrorBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  borderSide: BorderSide(color: colors.error, width: 1.4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 46,
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        backgroundColor: colors.metricPanelBg,
+                        side: BorderSide(color: colors.metricPanelBorder),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            MetaGymTheme.radiusInput,
+                          ),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      child: const Text(
+                        'Quay lại',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SizedBox(
+                    height: 46,
+                    child: FilledButton(
+                      key: const Key('termination-submit-btn'),
+                      onPressed: () {
+                        final reason = _controller.text.trim();
+                        if (reason.isEmpty) {
+                          setState(() => _showValidation = true);
+                          return;
+                        }
+                        Navigator.pop(context, reason);
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MetaGymTheme.primary,
+                        foregroundColor: MetaGymTheme.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            MetaGymTheme.radiusInput,
+                          ),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: Text(
+                        widget.confirmLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
 
     return Dialog(

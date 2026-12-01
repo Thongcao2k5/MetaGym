@@ -78,6 +78,7 @@ test('VNPay settles membership only from a verified server result and renews onc
       await database.query('DELETE FROM member_memberships WHERE member_id IN ($1, $2)', [memberId, strangerId]);
       await database.query('DELETE FROM payments WHERE member_id IN ($1, $2)', [memberId, strangerId]);
       await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
+      await database.query('DELETE FROM coach_notifications WHERE user_id IN ($1, $2, $3)', [memberId, strangerId, fixtureAdmin]);
       await database.query('DELETE FROM users WHERE id IN ($1, $2)', [memberId, strangerId]);
       if (insertedAdmin.rowCount > 0) {
         await database.query('DELETE FROM users WHERE id = $1', [fixtureAdmin]);

@@ -76,11 +76,12 @@ class MetaGymBottomNav extends StatelessWidget {
     final isLight = MetaGymTheme.isLightPalette(context);
     final colors = MetaGymColors.of(context);
     final disableAnimations = mediaQuery.disableAnimations;
+    final reduceBlur = MetaGymTheme.isBlurReducedOf(context);
     final safeBottom = mediaQuery.padding.bottom;
     final duration = disableAnimations
         ? Duration.zero
         : MetaGymTheme.localStateDuration;
-    final useGlassSurface = !useSolidFallback && !disableAnimations;
+    final useGlassSurface = !useSolidFallback && !reduceBlur;
     final enableBlur =
         useGlassSurface && !MetaGymTheme.isFlutterTestEnvironment;
 
@@ -400,9 +401,7 @@ class _AiCenterButton extends StatelessWidget {
     final palette = MetaGymTheme.paletteOf(context);
     final isPrimarySurface = selected || warmGlass;
     final aiIconWidget = MetaGymSvgIcon(
-      isPrimarySurface
-          ? MetaGymIcons.navAiOnPrimary
-          : MetaGymIcons.navAiEmblem,
+      isPrimarySurface ? MetaGymIcons.navAiOnPrimary : MetaGymIcons.navAiEmblem,
       size: 26.0,
       adaptForLightMode: isPrimarySurface ? false : null,
       fallbackIcon: Icons.auto_awesome_rounded,

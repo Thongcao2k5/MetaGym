@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:flutter/services.dart';
 
 /// Warm smoked-glass token set aligned with `design-system/meta-gym/pages/member-home.md`
@@ -126,7 +127,7 @@ class MetaGymPalette extends ThemeExtension<MetaGymPalette> {
     textSecondary: Color(0xFF475569),
     textWarmMuted: Color(0xFF475569),
     primaryText: Color(0xFFC93B16),
-    chipActiveBg: Color(0x24FF5E36),
+    chipActiveBg: Color(0x1AFF5E36),
     chipActiveText: Color(0xFFC93B16),
     reflection: Color(0xFF1D5FA7),
     success: Color(0xFF15803D),
@@ -260,6 +261,9 @@ abstract final class MetaGymTheme {
   static const Color brandOrange = primary;
   static const Color brandOrangeHover = Color(0xFFE84E27);
   static const Color brandOrangePressed = Color(0xFFCF3A1E);
+
+  /// Accessible orange fill (`#CF3A1E`, >= 4.91:1 with `#FFFFFF`) for small white text on orange pills/buttons.
+  static const Color brandOrangeAccessible = brandOrangePressed;
   static const Color onBrandOrange = onPrimary;
   static const Color reflectionBlue = Color(0xFFA9C7E8);
   static const Color progressGreen = success;
@@ -432,13 +436,41 @@ abstract final class MetaGymTheme {
     }
   }
 
+  /// Returns `true` when the user enabled "Giảm hiệu ứng mờ (Pin yếu)" or
+  /// the OS requests reduced animations.
+  static bool isBlurReducedOf(BuildContext context) {
+    final settings = Theme.of(context).extension<MetaGymVisualSettings>();
+    return (settings?.reduceBlur ?? false) ||
+        MetaGymSurfacePreferences.reduceBlurOf(context) ||
+        MediaQuery.disableAnimationsOf(context);
+  }
+
+  /// Whether backdrop blur should be applied in the current context.
+  static bool shouldEnableBlur(
+    BuildContext context, {
+    bool allowInLightMode = false,
+  }) {
+    if (isFlutterTestEnvironment) return false;
+    if (!allowInLightMode && isLightPalette(context)) return false;
+    return !isBlurReducedOf(context);
+  }
+
   static ThemeData get light => _build(Brightness.light);
   static ThemeData get dark => _build(Brightness.dark);
 
-  static ThemeData _build(Brightness brightness) {
+  static ThemeData lightWith({bool reduceBlur = false}) =>
+      _build(Brightness.light, reduceBlur: reduceBlur);
+
+  static ThemeData darkWith({bool reduceBlur = false}) =>
+      _build(Brightness.dark, reduceBlur: reduceBlur);
+
+  static ThemeData _build(Brightness brightness, {bool reduceBlur = false}) {
     final isDark = brightness == Brightness.dark;
     final palette = isDark ? MetaGymPalette.dark : MetaGymPalette.light;
     final colors = isDark ? MetaGymColors.dark : MetaGymColors.light;
+    final visualSettings = reduceBlur
+        ? MetaGymVisualSettings.reducedBlur
+        : MetaGymVisualSettings.standard;
     final surface = isDark ? darkSurface : _lightSurface;
     final onSurface = isDark ? darkTextPrimary : _lightText;
     final outline = isDark ? cardBorder : palette.borderSolid;
@@ -539,7 +571,7 @@ abstract final class MetaGymTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: colorScheme,
-      extensions: <ThemeExtension<dynamic>>[palette, colors],
+      extensions: <ThemeExtension<dynamic>>[palette, colors, visualSettings],
       scaffoldBackgroundColor: isDark ? darkCanvas : _lightBackground,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
@@ -896,7 +928,7 @@ class MetaGymColors extends ThemeExtension<MetaGymColors> {
     navBarWarmBorder: Color(0xFFB4C2D4),
     navBarTopHighlight: Color(0xF2FFFFFF),
     navBarWarmTopHighlight: Color(0xF2FFFFFF),
-    chipActiveBg: Color(0x24FF5E36),
+    chipActiveBg: Color(0x1AFF5E36),
     chipActiveText: MetaGymTheme.lightPrimaryText,
     overlayGlass: Color(0xF5FFFFFF),
     overlayGlassBorder: MetaGymTheme.lightBorderStrong,
@@ -1128,6 +1160,34 @@ class MetaGymColors extends ThemeExtension<MetaGymColors> {
   }
 }
 
+@immutable
+class MetaGymVisualSettings extends ThemeExtension<MetaGymVisualSettings> {
+  const MetaGymVisualSettings({required this.reduceBlur});
+
+  final bool reduceBlur;
+
+  static const MetaGymVisualSettings standard = MetaGymVisualSettings(
+    reduceBlur: false,
+  );
+  static const MetaGymVisualSettings reducedBlur = MetaGymVisualSettings(
+    reduceBlur: true,
+  );
+
+  @override
+  MetaGymVisualSettings copyWith({bool? reduceBlur}) {
+    return MetaGymVisualSettings(reduceBlur: reduceBlur ?? this.reduceBlur);
+  }
+
+  @override
+  MetaGymVisualSettings lerp(
+    ThemeExtension<MetaGymVisualSettings>? other,
+    double t,
+  ) {
+    if (other is! MetaGymVisualSettings) return this;
+    return t < 0.5 ? this : other;
+  }
+}
+
 extension MetaGymThemeContextX on BuildContext {
   MetaGymColors get metaGymColors => MetaGymColors.of(this);
 }
@@ -1135,4 +1195,10 @@ extension MetaGymThemeContextX on BuildContext {
 abstract final class AppTheme {
   static ThemeData get light => MetaGymTheme.light;
   static ThemeData get dark => MetaGymTheme.dark;
+
+  static ThemeData lightWith({bool reduceBlur = false}) =>
+      MetaGymTheme.lightWith(reduceBlur: reduceBlur);
+
+  static ThemeData darkWith({bool reduceBlur = false}) =>
+      MetaGymTheme.darkWith(reduceBlur: reduceBlur);
 }

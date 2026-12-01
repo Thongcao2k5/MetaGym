@@ -1,3 +1,4 @@
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -41,11 +42,7 @@ Future<void> showMetaGymSystemModal(
       final isLight = MetaGymTheme.isLightPalette(dialogContext);
       final palette = MetaGymTheme.paletteOf(dialogContext);
       final badgeTint = _badgeTintForKind(kind, palette);
-      final disableAnimations = MediaQuery.disableAnimationsOf(dialogContext);
-      final enableBlur =
-          !isLight &&
-          !disableAnimations &&
-          !MetaGymTheme.isFlutterTestEnvironment;
+      final enableBlur = MetaGymTheme.shouldEnableBlur(dialogContext);
       final radius = BorderRadius.circular(MetaGymTheme.radiusGlassDock);
 
       final modalSvg = MetaGymSvgIcon(
@@ -94,9 +91,7 @@ Future<void> showMetaGymSystemModal(
                 decoration: BoxDecoration(
                   color: badgeTint.withValues(alpha: isLight ? 0.12 : 0.16),
                   borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: badgeTint.withValues(alpha: 0.35),
-                  ),
+                  border: Border.all(color: badgeTint.withValues(alpha: 0.35)),
                 ),
                 alignment: Alignment.center,
                 child: modalSvg,
@@ -261,21 +256,19 @@ class _SystemModalSpec {
   final String? secondaryLabel;
 }
 
-Color _badgeTintForKind(
-  MetaGymSystemModalKind kind,
-  MetaGymPalette palette,
-) => switch (kind) {
-  MetaGymSystemModalKind.empty ||
-  MetaGymSystemModalKind.offline => palette.reflection,
-  MetaGymSystemModalKind.loading ||
-  MetaGymSystemModalKind.membershipPromo => palette.primaryText,
-  MetaGymSystemModalKind.streak ||
-  MetaGymSystemModalKind.updateAvailable => palette.success,
-  MetaGymSystemModalKind.maintenance ||
-  MetaGymSystemModalKind.sessionExpired => palette.warning,
-  MetaGymSystemModalKind.comingSoon => palette.info,
-  MetaGymSystemModalKind.serverError => palette.error,
-};
+Color _badgeTintForKind(MetaGymSystemModalKind kind, MetaGymPalette palette) =>
+    switch (kind) {
+      MetaGymSystemModalKind.empty ||
+      MetaGymSystemModalKind.offline => palette.reflection,
+      MetaGymSystemModalKind.loading ||
+      MetaGymSystemModalKind.membershipPromo => palette.primaryText,
+      MetaGymSystemModalKind.streak ||
+      MetaGymSystemModalKind.updateAvailable => palette.success,
+      MetaGymSystemModalKind.maintenance ||
+      MetaGymSystemModalKind.sessionExpired => palette.warning,
+      MetaGymSystemModalKind.comingSoon => palette.info,
+      MetaGymSystemModalKind.serverError => palette.error,
+    };
 
 _SystemModalSpec _specForKind(MetaGymSystemModalKind kind) => switch (kind) {
   MetaGymSystemModalKind.empty => const _SystemModalSpec(
@@ -340,7 +333,7 @@ _SystemModalSpec _specForKind(MetaGymSystemModalKind kind) => switch (kind) {
   ),
   MetaGymSystemModalKind.updateAvailable => const _SystemModalSpec(
     title: 'Có bản cập nhật mới',
-    message: 'Có phiên bản Meta Gym mới. Xem thông tin phát hành trước khi cập nhật ứng dụng.',
+    message: 'Meta Gym v1.1.0 đã sẵn sàng. Xem thông tin phát hành trước khi cập nhật ứng dụng.',
     svgAsset: MetaGymIcons.stateUpdate,
     fallbackIcon: Icons.system_update_outlined,
     badgeTint: MetaGymTheme.success,

@@ -15,6 +15,7 @@ const secret = 'coach-hold-integration-secret-32-characters';
 test('Coach holds serialize the final seat and release it on expiry or cancellation',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
+    const originalPlan = (await database.query("SELECT status, price FROM coach_package_plans WHERE code = 'BASIC'")).rows[0];
     const server = createApp({ database, jwtSecret: secret }).listen(0);
     const [admin, coach, first, second, outsider, ...existing] =
       Array.from({ length: 12 }, randomUUID);
@@ -148,7 +149,16 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
       const settled = await Promise.all([1, 2].map(() =>
         settleCoachHold(database, lastHold.body.data.id, { paid: true, amount: 456000 })));
       assert.equal(settled[0].status, 'CONSUMED');
-      assert.deepEqual(settled[0], settled[1]);
+      assert.equal(settled[1].status, 'CONSUMED');
+      assert.equal(settled[0].entitlementId, settled[1].entitlementId);
+      assert.deepEqual(settled.map((result) => result.alreadyConsumed).sort(), [false, true]);
+      const entitlements = await database.query(
+        'SELECT id, snapshot_price FROM coach_entitlements WHERE hold_id = $1',
+        [lastHold.body.data.id],
+      );
+      assert.equal(entitlements.rowCount, 1);
+      assert.equal(entitlements.rows[0].id, settled[0].entitlementId);
+      assert.equal(Number(entitlements.rows[0].snapshot_price), 456000);
       const foodCreate = await call(admin, '/admin/nutrition-foods', 'POST', {
         name: 'Fixture food', kcalPer100g: 100, active: true,
       });
@@ -285,7 +295,8 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
         await database.query("DELETE FROM nutrition_foods WHERE name = 'Fixture food'");
         await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])',
           [[coach, ...members]]);
-        await database.query("UPDATE coach_package_plans SET status = 'INACTIVE', price = 0 WHERE code = 'BASIC'");
+        await database.query("UPDATE coach_package_plans SET status = $1, price = $2 WHERE code = 'BASIC'",
+          [originalPlan.status, originalPlan.price]);
         await database.query('DELETE FROM coach_bookings WHERE coach_id = $1', [coach]);
         await database.query('DELETE FROM coach_slot_blocks WHERE coach_id = $1', [coach]);
         await database.query('DELETE FROM coach_entitlements WHERE coach_id = $1', [coach]);

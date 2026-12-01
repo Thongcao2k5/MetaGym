@@ -467,8 +467,10 @@
 ### 3.2. Danh sách trường CẤM trong Response Web Admin & `admin_audit_logs.metadata`
 Server sử dụng **explicit allowlist** (chỉ `SELECT` và map trường định danh/vận hành). Tuyệt đối không bao giờ xuất hiện các khóa sau trong bất kỳ JSON nào trả cho `ADMIN` hoặc ghi vào `admin_audit_logs`:
 - Bí mật & xác thực: `password`, `passwordHash`, `password_hash`, `temporaryPassword` (chỉ trả 1 lần ở response `201` của `/password-resets`, **cấm** ghi vào audit/log), `codeHash`, `accessToken`, `jwt`.
-- Sức khỏe & hồ sơ nhạy cảm: `healthNotes`, `health_notes`, `injuryNotes`, `injury_notes`, `heightCm`, `weightKg`, `bodyFatPercent`, `fitnessGoal`, `dietaryPreferences`, `dateOfBirth`, `healthDeclarationCompletedAt`.
+- Sức khỏe & hồ sơ nhạy cảm: `healthNotes`, `health_notes`, `injuryNotes`, `injury_notes`, `heightCm`, `weightKg`, `bodyFatPercent`, `fitnessGoal`, `dietaryPreferences`, `dateOfBirth`, `gender`, `experienceLevel`, `activityLevel`, `healthDeclarationCompletedAt`.
 - Nội dung riêng tư: `journal`, `chestCm`, `waistCm`, `hipsCm`, `achievements`, `messages`, `messageContent`, `aiMessages`, `mealLogs`, `memberNutritionDays`, `progressPhotos`, `storageKey`.
+
+**Quyết định quyền Admin ngày 30/11/2026:** Admin chỉ quản lý thông tin liên hệ/tài khoản, gói tập, thanh toán và trạng thái vận hành. API danh sách/chi tiết/cập nhật Member không trả `profile` hoặc các trường hồ sơ riêng tư trên; PATCH từ chối cả giá trị mới và `null`, kể cả payload trộn với trường liên hệ hợp lệ. Giao diện Admin không hiển thị hoặc gửi các trường này. Audit cũ được lọc khi đọc; audit mới chỉ ghi dữ liệu vận hành. Hồ sơ chuyên môn công khai của Coach vẫn được quản lý như hiện tại. Ảnh đại diện liên kết qua PATCH phải là media `AVATAR`, `PUBLIC`, `READY`; không chuyển ảnh riêng tư thành ảnh đại diện công khai.
 
 ---
 

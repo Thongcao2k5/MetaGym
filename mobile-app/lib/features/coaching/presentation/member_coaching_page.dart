@@ -61,6 +61,7 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
   bool _openingChat = false;
   bool _submittingLockChoice = false;
   bool _submittingTermination = false;
+  bool _terminationLoadFailed = false;
 
   @override
   void dispose() {
@@ -99,15 +100,22 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
     setState(() {
       _loading = true;
       _error = null;
+      _actionError = null;
     });
     try {
       final current = await service.getCurrentRelationship();
       final history = await service.getRelationshipHistory();
-      List<CoachTerminationRequest> terminationRequests;
+      var terminationRequests = _terminationRequests;
+      var terminationLoadFailed = false;
+      String? terminationError;
       try {
         terminationRequests = await service.getEarlyTerminationRequests();
+      } on ApiException catch (error) {
+        terminationLoadFailed = true;
+        terminationError = error.message;
       } catch (_) {
-        terminationRequests = const [];
+        terminationLoadFailed = true;
+        terminationError = 'Không tải được yêu cầu kết thúc sớm.';
       }
       Map<String, String> coachNames;
       try {
@@ -138,6 +146,10 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
         _current = current;
         _history = history;
         _terminationRequests = terminationRequests;
+        _terminationLoadFailed = terminationLoadFailed;
+        if (terminationError != null) {
+          _actionError = terminationError;
+        }
         _coachNames = coachNames;
         _entitlements = entitlements;
         _holds = holds;
@@ -660,6 +672,7 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
               .firstOrNull;
     final canRequestTermination =
         current != null &&
+        !_terminationLoadFailed &&
         openTermination == null &&
         (current.status == 'ACTIVE' || current.isMembershipExpired);
     final previousRelationships = _history

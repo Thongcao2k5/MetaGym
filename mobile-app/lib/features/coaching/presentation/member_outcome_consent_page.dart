@@ -22,6 +22,7 @@ class _MemberOutcomeConsentPageState extends State<MemberOutcomeConsentPage> {
   late final _api = CoachOutcomeApi(context.read<ApiClient>());
   List<CoachOutcomeCase> _outcomes = const [];
   bool _loading = true;
+  bool _loadFailed = false;
   bool _busy = false;
   String? _error;
 
@@ -34,16 +35,30 @@ class _MemberOutcomeConsentPageState extends State<MemberOutcomeConsentPage> {
   Future<void> _load() async {
     setState(() {
       _loading = true;
+      _loadFailed = false;
       _error = null;
     });
     try {
       final outcomes = await _api.getMemberOutcomes();
-      if (mounted) setState(() => _outcomes = outcomes);
+      if (mounted) {
+        setState(() {
+          _outcomes = outcomes;
+          _loadFailed = false;
+        });
+      }
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() {
+          _error = error.message;
+          _loadFailed = true;
+        });
+      }
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Không tải được danh sách thành quả.');
+        setState(() {
+          _error = 'Không tải được danh sách thành quả.';
+          _loadFailed = true;
+        });
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -59,6 +74,7 @@ class _MemberOutcomeConsentPageState extends State<MemberOutcomeConsentPage> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _loadFailed = false;
       _error = null;
     });
     try {
@@ -196,7 +212,7 @@ class _MemberOutcomeConsentPageState extends State<MemberOutcomeConsentPage> {
                               const SizedBox(height: 14),
                               if (_error != null) ...[
                                 CoachingErrorBanner(message: _error!),
-                                if (_outcomes.isEmpty) ...[
+                                if (_loadFailed) ...[
                                   CoachingSecondaryButton(
                                     label: 'Thử lại',
                                     expand: true,
@@ -362,8 +378,11 @@ class _ConsentOutcomeItemState extends State<_ConsentOutcomeItem> {
               onChanged: widget.busy
                   ? null
                   : (next) {
+                      if (status == 'APPROVED') {
+                        widget.onToggleName(next);
+                        return;
+                      }
                       setState(() => _allowRealName = next);
-                      if (status == 'APPROVED') widget.onToggleName(next);
                     },
               title: Text(
                 'Học viên cho phép hiện tên thật',

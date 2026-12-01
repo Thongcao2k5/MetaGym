@@ -465,6 +465,7 @@ class _GymEquipmentPageState extends State<GymEquipmentPage> {
                   ],
                 ),
               ),
+
             ],
           ),
           if (hasDescription) ...[

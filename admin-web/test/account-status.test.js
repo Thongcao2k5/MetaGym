@@ -521,7 +521,7 @@ test('Member Edit Modal preserves inputs and displays inline email error on 409 
   assert.equal(env.root.innerHTML.includes('hoa.new@metagym.vn'), true);
 });
 
-test('Member Edit Modal supports Avatar removal and editing full member_profiles DB fields with T18 privacy guard', async () => {
+test('Member Edit Modal edits contact and avatar only, even if a stale response contains private fields', async () => {
   const env = createDomEnvironment({ hash: '#/admin/members', token: 'test-admin-token' });
   setToken('test-admin-token');
   setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin' });
@@ -584,31 +584,19 @@ test('Member Edit Modal supports Avatar removal and editing full member_profiles
   assert.ok(pickAvatarBtn);
   assert.equal(removeAvatarBtn.style.display !== 'none', true);
 
-  // Profile fields exist and are populated
-  const genderInput = dlg.querySelector('[name="gender"]');
-  const dobInput = dlg.querySelector('[name="dateOfBirth"]');
-  const heightInput = dlg.querySelector('[name="heightCm"]');
-  const goalInput = dlg.querySelector('[name="fitnessGoal"]');
-  const expInput = dlg.querySelector('[name="experienceLevel"]');
-  const actInput = dlg.querySelector('[name="activityLevel"]');
-  const dietInput = dlg.querySelector('[name="dietaryPreferences"]');
-
-  assert.equal(genderInput.value, 'FEMALE');
-  assert.equal(dobInput.value, '1998-12-25');
-  assert.equal(heightInput.value, '165');
-  assert.equal(goalInput.value, 'Giữ dáng và tăng thể lực');
-  assert.equal(expInput.value, 'BEGINNER');
-  assert.equal(actInput.value, 'MODERATE');
-  assert.equal(dietInput.value, 'Ăn ít tinh bột');
+  // A stale cached response must never restore private controls.
+  for (const field of ['gender', 'dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
+    assert.equal(dlg.querySelector(`[name="${field}"]`), null, field);
+  }
+  assert.equal(dlg.innerHTML.includes('Giữ dáng và tăng thể lực'), false);
 
   // Trigger avatar removal
   removeAvatarBtn.click();
   assert.equal(removeAvatarBtn.style.display, 'none');
 
-  // Mutate profile fields
-  heightInput.value = '167';
-  goalInput.value = 'Tăng cơ toàn diện và chạy 10km';
-  expInput.value = 'INTERMEDIATE';
+  // Operational contact changes remain available.
+  dlg.querySelector('[name="phone"]').value = '0901234567';
+  dlg.querySelector('[name="email"]').value = 'linh.updated@metagym.vn';
 
   // Submit modal
   dlg.querySelector('#account-form').dispatchEvent({ type: 'submit' });
@@ -616,9 +604,8 @@ test('Member Edit Modal supports Avatar removal and editing full member_profiles
 
   assert.ok(patchSent, 'PATCH request must be sent');
   assert.equal(patchSent.avatarMediaId, null, 'Must request removal of avatarMediaId');
-  assert.equal(patchSent.heightCm, 167);
-  assert.equal(patchSent.fitnessGoal, 'Tăng cơ toàn diện và chạy 10km');
-  assert.equal(patchSent.experienceLevel, 'INTERMEDIATE');
+  assert.equal(patchSent.phone, '0901234567');
+  assert.deepEqual(Object.keys(patchSent).sort(), ['avatarMediaId', 'email', 'fullName', 'phone']);
   assert.equal(env.modalOverlay.hidden, true);
 });
 

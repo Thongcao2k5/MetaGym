@@ -71,32 +71,6 @@ function validateAccountPhone(raw) {
   return { valid: true, value: trimmed, error: '' };
 }
 
-const GENDER_LABELS = Object.freeze({
-  MALE: 'Nam',
-  FEMALE: 'Nữ',
-  OTHER: 'Khác',
-  PREFER_NOT_TO_SAY: 'Không tiết lộ',
-});
-
-const EXPERIENCE_LABELS = Object.freeze({
-  BEGINNER: 'Mới bắt đầu',
-  INTERMEDIATE: 'Trung cấp',
-  ADVANCED: 'Nâng cao',
-});
-
-const ACTIVITY_LABELS = Object.freeze({
-  LOW: 'Thấp / Ít vận động',
-  MODERATE: 'Vừa phải',
-  HIGH: 'Cao / Vận động nhiều',
-});
-
-function renderSelectOptions(labelMap, selectedValue) {
-  const current = selectedValue || '';
-  return Object.entries(labelMap)
-    .map(([val, label]) => `<option value="${esc(val)}" ${current === val ? 'selected' : ''}>${esc(label)}</option>`)
-    .join('');
-}
-
 function resolveAvatarUrl(url, mediaId, { size = null } = {}) {
   const resolved = resolveApiAssetUrl(url);
   if (!resolved) return '';
@@ -363,15 +337,7 @@ function buildDetailDrawerHtml(role, detail) {
         <span class="impact-key">Quan hệ Coach hiện tại</span>
         <span class="impact-val">${rel ? `${esc(rel.coachName || 'Coach')} · ${relationshipStatusBadge(rel)}` : extractMemberCoachBadge(detail)}</span>
       </div>
-      <div class="impact-divider"></div>
-      <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:var(--meta-accent,#FF5E36); margin-bottom:8px;">Hồ sơ hội viên (CSDL)</div>
-      <div class="impact-row"><span class="impact-key">Giới tính</span><span class="impact-val">${prof.gender ? (GENDER_LABELS[prof.gender] || esc(prof.gender)) : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Ngày sinh</span><span class="impact-val tabular">${prof.dateOfBirth ? formatDateVN(prof.dateOfBirth) : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Chiều cao</span><span class="impact-val tabular">${prof.heightCm ? `${prof.heightCm} cm` : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Trình độ</span><span class="impact-val">${prof.experienceLevel ? (EXPERIENCE_LABELS[prof.experienceLevel] || esc(prof.experienceLevel)) : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Mức vận động</span><span class="impact-val">${prof.activityLevel ? (ACTIVITY_LABELS[prof.activityLevel] || esc(prof.activityLevel)) : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Mục tiêu</span><span class="impact-val">${prof.fitnessGoal ? esc(prof.fitnessGoal) : 'Chưa thiết lập'}</span></div>
-      <div class="impact-row"><span class="impact-key">Dinh dưỡng</span><span class="impact-val">${prof.dietaryPreferences ? esc(prof.dietaryPreferences) : 'Chưa thiết lập'}</span></div>
+
     </div>`;
   }
 
@@ -975,20 +941,19 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       if (!row) return;
       const isMember = activeRole === 'MEMBER';
       const prof = row.profile || row;
-      const todayIso = new Date().toISOString().slice(0, 10);
       const currentAvatarUrl = resolveAvatarUrl(row.avatarUrl, row.avatarMediaId);
       const initialSpecialtiesArr = Array.isArray(prof.specialties) ? prof.specialties : [];
 
       openModal({
-        maxWidth: '960px',
+        maxWidth: isMember ? '560px' : '960px',
         title: isMember ? `Cập nhật hội viên: ${row.fullName}` : `Cập nhật Huấn luyện viên: ${row.fullName}`,
         subtitle: isMember
-          ? 'Cập nhật ảnh đại diện, thông tin tài khoản và hồ sơ hội viên theo CSDL (Audit Log)'
+          ? 'Cập nhật ảnh đại diện, thông tin liên hệ và tài khoản hội viên'
           : 'Cập nhật ảnh đại diện, thông tin tài khoản và hồ sơ chuyên môn Coach · Trần cứng 8 suất giữ nguyên',
         bodyHtml: `<form id="account-form" novalidate>
           <div class="meta-modal-body">
-            <div class="meta-modal-horizontal-layout">
-              <!-- Cột trái: Avatar và Thông tin tài khoản -->
+            <div class="meta-modal-horizontal-layout" ${isMember ? 'style="grid-template-columns:1fr;"' : ''}>
+              <!-- Avatar và Thông tin tài khoản -->
               <div class="modal-col-left">
                 <div class="edit-avatar-horizontal">
                   <div class="edit-avatar-preview-wrap" id="avatar-preview-wrap" role="button" tabindex="0" title="${currentAvatarUrl ? 'Nhấp để xem ảnh phóng to' : ''}">
@@ -1047,72 +1012,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                 </div>
               </div>
 
-              <!-- Cột phải: Hồ sơ theo vai trò -->
-              <div class="modal-col-right">
-                ${isMember ? `
-                <div class="modal-section-card">
-                  <div class="meta-form-section-header">
-                    <span class="meta-form-section-title">Hồ sơ hội viên (CSDL)</span>
-                    <span class="meta-form-section-desc">Thông tin cá nhân, thể chất và mục tiêu từ bảng member_profiles</span>
-                  </div>
-
-                  <div class="meta-form-grid-2">
-                    <div class="field">
-                      <label class="field-label" for="edit-gender">Giới tính</label>
-                      <select id="edit-gender" class="form-control" name="gender">
-                        <option value="">-- Chưa thiết lập --</option>
-                        ${renderSelectOptions(GENDER_LABELS, prof.gender)}
-                      </select>
-                      <span class="field-error" id="edit-gender-error" aria-live="polite"></span>
-                    </div>
-
-                    <div class="field">
-                      <label class="field-label" for="edit-dateOfBirth">Ngày sinh</label>
-                      <input id="edit-dateOfBirth" class="form-control tabular" name="dateOfBirth" type="date" value="${esc(prof.dateOfBirth ? String(prof.dateOfBirth).slice(0, 10) : '')}" min="1900-01-01" max="${todayIso}" />
-                      <span class="field-error" id="edit-dateOfBirth-error" aria-live="polite"></span>
-                    </div>
-                  </div>
-
-                  <div class="meta-form-grid-2">
-                    <div class="field">
-                      <label class="field-label" for="edit-heightCm">Chiều cao (cm)</label>
-                      <input id="edit-heightCm" class="form-control tabular" name="heightCm" type="number" step="0.5" min="30" max="300" value="${prof.heightCm ?? ''}" placeholder="Ví dụ: 172.5" />
-                      <span class="field-error" id="edit-heightCm-error" aria-live="polite"></span>
-                    </div>
-
-                    <div class="field">
-                      <label class="field-label" for="edit-experienceLevel">Trình độ tập luyện</label>
-                      <select id="edit-experienceLevel" class="form-control" name="experienceLevel">
-                        <option value="">-- Chưa thiết lập --</option>
-                        ${renderSelectOptions(EXPERIENCE_LABELS, prof.experienceLevel)}
-                      </select>
-                      <span class="field-error" id="edit-experienceLevel-error" aria-live="polite"></span>
-                    </div>
-                  </div>
-
-                  <div class="meta-form-grid-2">
-                    <div class="field">
-                      <label class="field-label" for="edit-activityLevel">Mức độ vận động</label>
-                      <select id="edit-activityLevel" class="form-control" name="activityLevel">
-                        <option value="">-- Chưa thiết lập --</option>
-                        ${renderSelectOptions(ACTIVITY_LABELS, prof.activityLevel)}
-                      </select>
-                      <span class="field-error" id="edit-activityLevel-error" aria-live="polite"></span>
-                    </div>
-
-                    <div class="field">
-                      <label class="field-label" for="edit-fitnessGoal">Mục tiêu tập luyện</label>
-                      <input id="edit-fitnessGoal" class="form-control" name="fitnessGoal" value="${esc(prof.fitnessGoal || '')}" maxlength="500" placeholder="Ví dụ: Giảm mỡ, tăng cơ, cải thiện sức bền" />
-                      <span class="field-error" id="edit-fitnessGoal-error" aria-live="polite"></span>
-                    </div>
-                  </div>
-
-                  <div class="field">
-                    <label class="field-label" for="edit-dietaryPreferences">Chế độ dinh dưỡng</label>
-                    <input id="edit-dietaryPreferences" class="form-control" name="dietaryPreferences" value="${esc(prof.dietaryPreferences || '')}" maxlength="500" placeholder="Ví dụ: Eat clean, Keto, Không đường, Ăn chay..." />
-                    <span class="field-error" id="edit-dietaryPreferences-error" aria-live="polite"></span>
-                  </div>
-                </div>` : `
+              ${!isMember ? `<div class="modal-col-right">
                 <div class="modal-section-card">
                   <div class="meta-form-section-header">
                     <span class="meta-form-section-title">Hồ sơ Huấn luyện viên (CSDL)</span>
@@ -1157,8 +1057,8 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                     <textarea id="edit-biography" class="form-control" name="biography" rows="4" maxlength="2000" placeholder="Kinh nghiệm huấn luyện, thành tích thi đấu, phong cách hướng dẫn hội viên...">${esc(prof.biography || '')}</textarea>
                     <span class="field-error" id="edit-biography-error" aria-live="polite"></span>
                   </div>
-                </div>`}
-              </div>
+                </div>
+              </div>` : ''}
             </div>
           </div>
           <div class="meta-modal-footer">
@@ -1186,14 +1086,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
           const avatarErrorEl = form.querySelector('#edit-avatar-error');
           const zoomBadge = form.querySelector('#avatar-zoom-badge');
           const menuDivider = form.querySelector('#avatar-menu-divider');
-
-          const genderInput = isMember ? form.querySelector('[name="gender"]') : null;
-          const dobInput = isMember ? form.querySelector('[name="dateOfBirth"]') : null;
-          const expInput = isMember ? form.querySelector('[name="experienceLevel"]') : null;
-          const actInput = isMember ? form.querySelector('[name="activityLevel"]') : null;
-          const heightInput = isMember ? form.querySelector('[name="heightCm"]') : null;
-          const fitnessGoalInput = isMember ? form.querySelector('[name="fitnessGoal"]') : null;
-          const dietaryInput = isMember ? form.querySelector('[name="dietaryPreferences"]') : null;
 
           const expYearsInput = !isMember ? form.querySelector('[name="experienceYears"]') : null;
           const qualificationsInput = !isMember ? form.querySelector('[name="qualifications"]') : null;
@@ -1370,27 +1262,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             fullName: () => validateAccountFullName(fullNameInput?.value),
             email: () => validateAccountEmail(emailInput?.value),
             phone: () => validateAccountPhone(phoneInput?.value),
-            ...(isMember ? {
-              dateOfBirth: () => {
-                const val = dobInput?.value?.trim();
-                if (!val) return { valid: true, value: null, error: '' };
-                const d = new Date(val);
-                const now = new Date();
-                if (Number.isNaN(d.getTime()) || d > now || d.getUTCFullYear() < 1900) {
-                  return { valid: false, value: val, error: 'Ngày sinh không hợp lệ (từ 1900 đến hiện tại).' };
-                }
-                return { valid: true, value: val, error: '' };
-              },
-              heightCm: () => {
-                const val = heightInput?.value?.trim();
-                if (!val) return { valid: true, value: null, error: '' };
-                const num = Number(val);
-                if (Number.isNaN(num) || num < 30 || num > 300) {
-                  return { valid: false, value: num, error: 'Chiều cao phải từ 30 đến 300 cm.' };
-                }
-                return { valid: true, value: num, error: '' };
-              },
-            } : {
+            ...(!isMember ? {
               experienceYears: () => {
                 const val = expYearsInput?.value?.trim();
                 if (!val) return { valid: true, value: 0, error: '' };
@@ -1400,18 +1272,13 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                 }
                 return { valid: true, value: num, error: '' };
               },
-            }),
+            } : {}),
           };
 
           [
             ['fullName', fullNameInput],
             ['email', emailInput],
-            ...(isMember ? [
-              ['dateOfBirth', dobInput],
-              ['heightCm', heightInput],
-            ] : [
-              ['experienceYears', expYearsInput],
-            ]),
+            ...(!isMember ? [['experienceYears', expYearsInput]] : []),
             ['phone', phoneInput],
           ].forEach(([fieldName, input]) => {
             if (!input) return;
@@ -1432,16 +1299,11 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             const nameCheck = validators.fullName();
             const emailCheck = validators.email();
             const phoneCheck = validators.phone();
-            const dobCheck = isMember ? validators.dateOfBirth() : { valid: true, value: null, error: '' };
-            const heightCheck = isMember ? validators.heightCm() : { valid: true, value: null, error: '' };
             const expYearsCheck = !isMember ? validators.experienceYears() : { valid: true, value: 0, error: '' };
 
             setFieldError('fullName', nameCheck.valid ? '' : nameCheck.error);
             setFieldError('email', emailCheck.valid ? '' : emailCheck.error);
-            if (isMember) {
-              setFieldError('dateOfBirth', dobCheck.valid ? '' : dobCheck.error);
-              setFieldError('heightCm', heightCheck.valid ? '' : heightCheck.error);
-            } else {
+            if (!isMember) {
               setFieldError('experienceYears', expYearsCheck.valid ? '' : expYearsCheck.error);
             }
             setFieldError('phone', phoneCheck.valid ? '' : phoneCheck.error);
@@ -1449,12 +1311,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             const invalidEntry = [
               ['fullName', nameCheck, fullNameInput],
               ['email', emailCheck, emailInput],
-              ...(isMember ? [
-                ['dateOfBirth', dobCheck, dobInput],
-                ['heightCm', heightCheck, heightInput],
-              ] : [
-                ['experienceYears', expYearsCheck, expYearsInput],
-              ]),
+              ...(!isMember ? [['experienceYears', expYearsCheck, expYearsInput]] : []),
               ['phone', phoneCheck, phoneInput],
             ].find(([, check]) => !check.valid);
 
@@ -1466,27 +1323,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             const initialFullName = String(row.fullName || '').trim();
             const initialEmail = String(row.email || '').trim().toLowerCase();
             const initialPhone = String(row.phone || '').trim() || null;
-
-            const initialGender = prof.gender || null;
-            const currentGender = genderInput?.value || null;
-
-            const initialDob = (prof.dateOfBirth ? String(prof.dateOfBirth).slice(0, 10) : '') || null;
-            const currentDob = dobCheck.value;
-
-            const initialExp = prof.experienceLevel || null;
-            const currentExp = expInput?.value || null;
-
-            const initialAct = prof.activityLevel || null;
-            const currentAct = actInput?.value || null;
-
-            const initialHeight = prof.heightCm !== undefined && prof.heightCm !== null ? Number(prof.heightCm) : null;
-            const currentHeight = heightCheck.value;
-
-            const initialGoal = (prof.fitnessGoal || '').trim() || null;
-            const currentGoal = fitnessGoalInput?.value ? fitnessGoalInput.value.trim() : null;
-
-            const initialDiet = (prof.dietaryPreferences || '').trim() || null;
-            const currentDiet = dietaryInput?.value ? dietaryInput.value.trim() : null;
 
             const initialExpYears = Number(prof.experienceYears ?? 0);
             const currentExpYears = Number(expYearsCheck.value ?? 0);
@@ -1510,23 +1346,13 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
               && phoneCheck.value === initialPhone
               && emailCheck.value === initialEmail;
 
-            const profileUnchanged = isMember
-              ? (
-                currentGender === initialGender
-                && currentDob === initialDob
-                && currentExp === initialExp
-                && currentAct === initialAct
-                && currentHeight === initialHeight
-                && currentGoal === initialGoal
-                && currentDiet === initialDiet
-              )
-              : (
-                currentExpYears === initialExpYears
-                && currentQual === initialQual
-                && currentAvail === initialAvail
-                && currentBio === initialBio
-                && JSON.stringify(currentSpecsArr) === JSON.stringify(initialSpecialtiesArr)
-              );
+            const profileUnchanged = isMember || (
+              currentExpYears === initialExpYears
+              && currentQual === initialQual
+              && currentAvail === initialAvail
+              && currentBio === initialBio
+              && JSON.stringify(currentSpecsArr) === JSON.stringify(initialSpecialtiesArr)
+            );
 
             if (basicUnchanged && profileUnchanged && !avatarChanged) {
               ctrl.showError('Chưa có thay đổi nào để lưu.');
@@ -1537,15 +1363,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             if (emailCheck.value !== initialEmail) payload.email = emailCheck.value;
             if (removeAvatarFlag) payload.avatarMediaId = null;
 
-            if (isMember) {
-              if (currentGender !== initialGender) payload.gender = currentGender;
-              if (currentDob !== initialDob) payload.dateOfBirth = currentDob;
-              if (currentExp !== initialExp) payload.experienceLevel = currentExp;
-              if (currentAct !== initialAct) payload.activityLevel = currentAct;
-              if (currentHeight !== initialHeight) payload.heightCm = currentHeight;
-              if (currentGoal !== initialGoal) payload.fitnessGoal = currentGoal;
-              if (currentDiet !== initialDiet) payload.dietaryPreferences = currentDiet;
-            } else {
+            if (!isMember) {
               if (currentExpYears !== initialExpYears) payload.experienceYears = currentExpYears;
               if (currentQual !== initialQual) payload.qualifications = currentQual;
               if (currentAvail !== initialAvail) payload.availabilityNote = currentAvail;
@@ -1586,7 +1404,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
               if (fieldErrors && typeof fieldErrors === 'object') {
                 for (const fieldName of [
                   'fullName', 'email', 'phone',
-                  'dateOfBirth', 'heightCm', 'gender', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences',
                   'experienceYears', 'qualifications', 'specialties', 'availabilityNote', 'biography',
                 ]) {
                   const msgs = fieldErrors[fieldName];

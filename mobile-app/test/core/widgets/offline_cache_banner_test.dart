@@ -5,6 +5,47 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/offline_cache_banner.dart';
 
 void main() {
+  testWidgets('cached status reserves space so page header remains tappable', (
+    tester,
+  ) async {
+    final controller = ApiCacheStatusController();
+    addTearDown(controller.dispose);
+    controller.recordCacheFallback(DateTime.now());
+    var backPressed = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OfflineCacheBannerOverlay(
+          controller: controller,
+          child: Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                key: const Key('page-back'),
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => backPressed = true,
+              ),
+              title: const Text('Học viên'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const Key('page-back'))).dy,
+      greaterThanOrEqualTo(
+        tester.getBottomLeft(find.byKey(const Key('offline-cache-banner'))).dy,
+      ),
+    );
+    await tester.tap(find.byKey(const Key('page-back')));
+    expect(backPressed, isTrue);
+    await tester.tap(find.byKey(const Key('offline-cache-banner-dismiss')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.byKey(const Key('page-back'))).dy,
+      lessThan(10),
+    );
+  });
+
   group('OfflineCacheBannerOverlay', () {
     testWidgets(
       'is hidden online, appears on cached fallback with timestamp, dismisses on tap, and hides when back online',
@@ -32,12 +73,12 @@ void main() {
         expect(find.textContaining('Đang xem dữ liệu đã lưu'), findsOneWidget);
         expect(find.textContaining('Cập nhật'), findsOneWidget);
 
-        // Đạt kích thước tối thiểu vùng chạm 44x44
+        // Đạt kích thước tối thiểu vùng chạm 48x48
         final dismissSize = tester.getSize(
           find.byKey(const Key('offline-cache-banner-dismiss')),
         );
-        expect(dismissSize.width, greaterThanOrEqualTo(44));
-        expect(dismissSize.height, greaterThanOrEqualTo(44));
+        expect(dismissSize.width, greaterThanOrEqualTo(48));
+        expect(dismissSize.height, greaterThanOrEqualTo(48));
 
         // Bấm đóng banner
         await tester.tap(find.byKey(const Key('offline-cache-banner-dismiss')));

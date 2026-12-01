@@ -27,6 +27,9 @@ const FORBIDDEN_ADMIN_KEYS = new Set([
   'fitnessgoal',
   'dietarypreferences',
   'dateofbirth',
+  'gender',
+  'experiencelevel',
+  'activitylevel',
   'healthdeclarationcompletedat',
   'journal',
   'chestcm',
@@ -193,9 +196,13 @@ async function cleanupUsers(database, userIds) {
   await database.query('DELETE FROM training_plans WHERE member_id = ANY($1::uuid[]) OR coach_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM nutrition_guides WHERE member_id = ANY($1::uuid[]) OR coach_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM coach_relationships WHERE member_id = ANY($1::uuid[]) OR coach_id = ANY($1::uuid[])', [userIds]);
+  await database.query('DELETE FROM loyalty_point_transactions WHERE member_id = ANY($1::uuid[])', [userIds]);
+  await database.query('DELETE FROM loyalty_redemptions WHERE member_id = ANY($1::uuid[])', [userIds]);
+  await database.query('DELETE FROM loyalty_accounts WHERE member_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM member_memberships WHERE member_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM payments WHERE member_id = ANY($1::uuid[]) OR created_by = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM admin_audit_logs WHERE admin_id = ANY($1::uuid[])', [userIds]);
+  await database.query('UPDATE users SET avatar_media_id=NULL WHERE id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM media_assets WHERE owner_id = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM exercises WHERE created_by = ANY($1::uuid[])', [userIds]);
   await database.query('DELETE FROM equipment WHERE created_by = ANY($1::uuid[])', [userIds]);
@@ -431,6 +438,9 @@ test('T18 Group 1: Role Privacy Matrix — ADMIN blocks, zero field leakage, COA
 
       // ADMIN blocked from accessing or uploading private media
       for (const { mediaId, purpose } of privateMediaIds) {
+        const link = await api(base, `/admin/users/${memberId}`, adminToken, 'PATCH', { avatarMediaId: mediaId });
+        assert.equal(link.status, 422, `Private ${purpose} cannot become a public avatar`);
+        assert.equal((await database.query('SELECT avatar_media_id FROM users WHERE id=$1', [memberId])).rows[0].avatar_media_id, null);
         const accessUrlRes = await api(base, `/media/images/${mediaId}/access-url`, adminToken);
         assert.equal(accessUrlRes.status, 404, `ADMIN must not get signed URL for ${purpose}`);
         const publicRes = await fetch(`${base}/api/v1/media/public/${mediaId}`);
@@ -1404,18 +1414,18 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
   });
 
 // ============================================================================
-// GROUP 7: Database Schema (76 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
+// GROUP 7: Database Schema (82 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
 // ============================================================================
-test('T18 Group 7: DB schema integrity (76 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
+test('T18 Group 7: DB schema integrity (82 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
 
     try {
-      // 7A. Verify exactly 76 public tables
+      // 7A. Verify exactly 82 public tables (78 from 0046 + 4 loyalty tables from 0047)
       const { rows: [{ table_count: tableCount }] } = await database.query(
         `SELECT count(*)::int AS table_count FROM pg_tables WHERE schemaname = 'public'`,
       );
-      assert.equal(tableCount, 76, `Expected 76 public tables, found ${tableCount}`);
+      assert.equal(tableCount, 82, `Expected 82 public tables, found ${tableCount}`);
 
       // 7B. Verify all 9 indexes from 0033_web_admin_reporting_and_audit_indexes.up.sql exist
       const expectedIndexes = [
@@ -1457,6 +1467,10 @@ test('T18 Group 7: DB schema integrity (76 public tables, 0033 indexes, hard cap
         'payments',
         'simulated_refunds',
         'payment_adjustments',
+        'loyalty_accounts',
+        'loyalty_rewards',
+        'loyalty_redemptions',
+        'loyalty_point_transactions',
       ];
       for (const tbl of sensitiveTables) {
         const { rows: [priv] } = await database.query(

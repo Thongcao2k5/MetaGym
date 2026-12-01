@@ -18,7 +18,7 @@ UUID của bản ghi mẫu bắt đầu bằng `c0ac2026`, tài khoản mẫu d�
 
 ## Giới hạn hiện tại
 
-Đặt `ENABLE_COACH_WORKFLOWS=true` trong `backend/.env`, sau đó khởi động lại backend để mở gửi/duyệt yêu cầu Coach, tạo/sửa/công bố training-plan, nutrition-guide và training-session mà giao diện Coach đang gọi. Khi cờ tắt, các API này trả `410 LEGACY_WORKFLOW_RETIRED`. Các API vẫn kiểm tra đăng nhập, vai trò, quyền sở hữu, quan hệ đang hoạt động và trạng thái nháp/đã công bố. API ghi nhật ký V1 vẫn bị ngừng. Luồng V2 `training-plans/current`, `meal-plans`, `coach-bookings` hoạt động song song. Học viên được Coach nhận chưa tự có quyền PT; gói PT đầu tiên vẫn cần kết quả thanh toán được xác minh và được gắn vào quan hệ có sẵn, tránh tạo trùng hoặc bị treo trong hàng chờ.
+Ứng dụng Coach hiện dùng các luồng V2 `training-plans/current`, `meal-plans`, `coach-bookings` và early termination. Các đường ghi V1 trả `410 LEGACY_WORKFLOW_RETIRED` mặc định; `ENABLE_COACH_WORKFLOWS` không mở lại chúng trong implementation hiện tại. Các test lịch sử cần V1 tự tạo test server với `enableLegacyWrites: true`; đây không phải cấu hình cho phiên app đang kiểm thử. Học viên đã có quan hệ Coach chưa tự có quyền PT; gói PT đầu tiên vẫn cần kết quả thanh toán được xác minh và được gắn vào quan hệ có sẵn, tránh tạo trùng hoặc bị treo trong hàng chờ.
 
 Nhật ký và biểu đồ cá nhân Member vẫn là riêng tư: Coach nhận 403 khi truy cập các API đó. Seed không thay đổi phân quyền.
 

@@ -28,9 +28,13 @@ async function call(base, path, bearer, method = 'GET', body) {
 }
 
 test('Member and Coach can start one private chat without a relationship',
-  { skip: !databaseUrl }, async () => {
+  { skip: !databaseUrl }, async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
     const server = createApp({ database, jwtSecret: secret }).listen(0);
+    t.after(async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await database.end();
+    });
     const base = `http://127.0.0.1:${server.address().port}`;
     const memberId = randomUUID();
     const coachId = randomUUID();
@@ -86,9 +90,9 @@ test('Member and Coach can start one private chat without a relationship',
         await database.query('DELETE FROM conversation_participants WHERE conversation_id = $1', [conversationId]);
         await database.query('DELETE FROM conversations WHERE id = $1', [conversationId]);
       }
+      await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])',
+        [[memberId, coachId, strangerId, adminId]]);
       await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])',
         [[memberId, coachId, strangerId, adminId]]);
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
     }
   });

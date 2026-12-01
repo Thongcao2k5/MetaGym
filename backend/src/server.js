@@ -18,6 +18,29 @@ import { createImageStorageFromEnv } from './storage/image-storage.js';
 import { createLocalImageStorage } from './storage/local-image-storage.js';
 import { startNotificationScheduler } from './services/notification-scheduler.js';
 
+function parseTrustProxy(rawValue, nodeEnv) {
+  if (rawValue === undefined || rawValue.trim() === '') {
+    return nodeEnv === 'production' ? 1 : false;
+  }
+
+  const trimmed = rawValue.trim();
+  const normalized = trimmed.toLowerCase();
+
+  if (normalized === 'false' || normalized === '0') {
+    return false;
+  }
+  if (normalized === 'true') {
+    return true;
+  }
+
+  const hops = Number(trimmed);
+  if (Number.isInteger(hops) && hops > 0) {
+    return hops;
+  }
+
+  return trimmed;
+}
+
 const port = Number(process.env.PORT ?? 3000);
 const database = createDatabasePool();
 const imageStorage =
@@ -53,9 +76,13 @@ const realtime = createRealtimeFromEnv();
 const app = createApp({
   database,
   enableCoachWorkflows: process.env.ENABLE_COACH_WORKFLOWS === 'true',
+  enableApiDocs: process.env.ENABLE_API_DOCS
+    ? process.env.ENABLE_API_DOCS === 'true'
+    : process.env.NODE_ENV !== 'production',
   enableDatabaseUi: process.env.ENABLE_DB_UI
     ? process.env.ENABLE_DB_UI === 'true'
     : process.env.NODE_ENV !== 'production',
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.NODE_ENV),
   vnpay,
   momo,
   zalopay,

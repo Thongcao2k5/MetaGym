@@ -364,7 +364,9 @@ try {
       status, allow_real_name: false, submitted_at: at(-2), responded_at: status === 'PENDING_MEMBER' ? null : at(-1) });
   }
   await insert('coach_termination_requests', { id: id('termination:lose'), relationship_id: byKey.lose.relationshipId,
-    coach_id: coach.id, reason: '[COACH_TEST] Tình huống lịch sử yêu cầu kết thúc để kiểm tra trạng thái.', status: 'PENDING' });
+    coach_id: coach.id, requested_by_user_id: coach.id, requested_by_role: 'COACH',
+    counterparty_user_id: byKey.lose.id, response_deadline_at: at(3, '08:00'),
+    reason: '[COACH_TEST] Tình huống lịch sử yêu cầu kết thúc để kiểm tra trạng thái.', status: 'PENDING_COUNTERPARTY' });
   for (const status of ['FAILED', 'CANCELLED', 'EXPIRED']) {
     const p = packages.get('BASIC');
     await insert('coach_payment_holds', { id: id(`hold-history:${status}`), member_id: byKey.purchase.id,

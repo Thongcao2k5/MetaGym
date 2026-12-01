@@ -1105,8 +1105,7 @@ class _ModalSheetShell extends StatelessWidget {
     final colors = MetaGymColors.of(context);
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final enableBlur = !isLight && !disableAnimations && !MetaGymTheme.isFlutterTestEnvironment;
+    final enableBlur = MetaGymTheme.shouldEnableBlur(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
     final sheet = Container(
