@@ -23,7 +23,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 /// Trang **6.2 Chuyên môn & Bằng cấp Coach** (`CoachProfileDetailPage`)
 /// đồng bộ bản preview `workspace.js` (`coach-pro-profile`), layout & hệ thẻ của Member:
 /// - Nền [MetaGymBackground] Spatial Light Ribbons (`bg_app_dark.webp` / `bg_app_light.webp`)
-/// - Card 1 ([MetaGymHeroGlassCard] Warm Smoked Glass): Huy hiệu xác thực + tóm tắt uy tín + 3 ô chỉ số [MetaGymMetricPanel]
+/// - Card 1 ([MetaGymHeroGlassCard] Warm Smoked Glass): Tóm tắt hồ sơ chuyên môn + 3 ô chỉ số [MetaGymMetricPanel]
 /// - Card 2 ([MetaGymGlassCard] `solid: false`): Họ tên, SĐT & Giới thiệu bản thân (Bio)
 /// - Card 3 ([MetaGymGlassCard] `solid: false`): Chuyên môn nổi bật (chip `ProfileFilterPill`) & Chứng chỉ / Bằng cấp
 /// - Card 4 ([MetaGymGlassCard] `solid: false`): Kinh nghiệm (`tabularFigures` + thanh tiến độ + Slider) & Khung giờ dạy
@@ -191,16 +191,10 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
 
     setState(() => _isSaving = true);
     final parsedSpecs = _parseSpecialties(_specsCtrl.text);
-    final nextBio = _bioCtrl.text.trim().isNotEmpty
-        ? _bioCtrl.text.trim()
-        : widget.biography;
-    final nextQual = _qualCtrl.text.trim().isNotEmpty
-        ? _qualCtrl.text.trim()
-        : widget.qualifications;
-    final nextAvail = _availCtrl.text.trim().isNotEmpty
-        ? _availCtrl.text.trim()
-        : widget.availabilityNote;
-    final nextSpecs = parsedSpecs.isNotEmpty ? parsedSpecs : widget.specialties;
+    final nextBio = _bioCtrl.text.trim();
+    final nextQual = _qualCtrl.text.trim();
+    final nextAvail = _availCtrl.text.trim();
+    final nextSpecs = parsedSpecs;
 
     bool ok;
     if (widget.onSaveProfilePatch != null) {
@@ -232,7 +226,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     final activeSpecs = _parseSpecialties(_specsCtrl.text);
     final qualSummary = _qualCtrl.text.trim().isNotEmpty
         ? _qualCtrl.text.trim()
-        : 'Chứng chỉ Huấn luyện viên cá nhân';
+        : 'Chưa cập nhật chứng chỉ';
     final yearRatio = (_years / 10).clamp(0.06, 1.0).toDouble();
 
     return ProfileSubPageScaffold(
@@ -272,14 +266,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                flex: 0,
-                                child: _StatusPill(
-                                  label: '● Đã xác thực',
-                                  accentColor: colors.success,
                                 ),
                               ),
                             ],

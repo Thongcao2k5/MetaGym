@@ -166,7 +166,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(CoachProfileDetailPage), findsOneWidget);
         expect(find.text('Hồ sơ công khai với Hội viên'), findsOneWidget);
-        expect(find.text('● Đã xác thực'), findsOneWidget);
+        expect(find.text('● Đã xác thực'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
