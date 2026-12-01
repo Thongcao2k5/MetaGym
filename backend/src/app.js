@@ -117,7 +117,9 @@ export function createApp({
   nodeEnv = process.env.NODE_ENV,
   enableLegacyWrites = false,
   enableCoachWorkflows = false,
+  enableApiDocs = nodeEnv !== 'production',
   enableDatabaseUi = nodeEnv !== 'production',
+  trustProxy = nodeEnv === 'production' ? 1 : false,
   databaseUiUsername = process.env.DB_UI_USERNAME || 'admin',
   databaseUiPassword = process.env.DB_UI_PASSWORD || 'admin',
 }) {
@@ -125,6 +127,7 @@ export function createApp({
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
 
   const app = express();
+  app.set('trust proxy', trustProxy);
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: corsOrigin }));
@@ -141,7 +144,9 @@ export function createApp({
     });
   });
 
-  app.use('/api-docs', createDocsRouter());
+  if (enableApiDocs) {
+    app.use('/api-docs', createDocsRouter());
+  }
   if (enableDatabaseUi) {
     app.use(
       '/database',
