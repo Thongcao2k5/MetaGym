@@ -188,17 +188,26 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       return;
     }
 
+    if (_isCoachViewer) {
+      final coachFuture = _optional(
+        () => api.get('/coaches/${widget.coachId}'),
+      );
+      final offers = await api.list('/coach-packages');
+      final coach = await coachFuture;
+      if (!mounted) return;
+      setState(() {
+        _offers = offers;
+        _coach = coach ?? _coach;
+        _selectedOfferIndex = _popularOfferIndex(offers);
+        _loaded = true;
+      });
+      return;
+    }
+
     Future<
       ({Map<String, CoachRecord> quotes, CoachRecord? meta, String? error})
     >
     loadQuotes() async {
-      if (_isCoachViewer) {
-        return (
-          quotes: const <String, CoachRecord>{},
-          meta: null,
-          error: null,
-        );
-      }
       try {
         final resp = await api.get('/coach-payment-holds/quote');
         final rawEligible = resp['eligible'];
@@ -207,8 +216,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
           return (
             quotes: const <String, CoachRecord>{},
             meta: null,
-            error:
-                'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
+            error: 'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
           );
         }
         final parsed = <String, CoachRecord>{};
@@ -469,7 +477,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   }) {
     final canPop = Navigator.of(context).canPop();
     final isCoachViewer = _isCoachViewer;
-    final title = resolvedCoachName != null && resolvedCoachName.isNotEmpty
+    final title = isCoachViewer
+        ? 'Gói PT & Bảng giá'
+        : resolvedCoachName != null && resolvedCoachName.isNotEmpty
         ? 'Gói của $resolvedCoachName'
         : 'Xem gói Coach';
 
@@ -950,7 +960,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       discountPercent = (serverQuote['discountPercent'] as num?)?.toInt() ?? 0;
       discountedPrice = (serverQuote['amount'] as num?) ?? listPrice;
       discountAmount =
-          (serverQuote['discountAmount'] as num?) ?? (listPrice - discountedPrice);
+          (serverQuote['discountAmount'] as num?) ??
+          (listPrice - discountedPrice);
     } else {
       listPrice = rawPrice;
       discountPercent = 0;
@@ -1079,7 +1090,11 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
         relCoachId != null && relCoachId != widget.coachId;
     final assignedHere = relCoachId != null && relCoachId == widget.coachId;
     final noGym = _hasActiveGym == false;
-    final full = availableSlots != null && availableSlots <= 0 && !assignedHere;
+    final full =
+        !_isCoachViewer &&
+        availableSlots != null &&
+        availableSlots <= 0 &&
+        !assignedHere;
     final selectedOffer = _offers.isNotEmpty
         ? _offers[_selectedOfferIndex]
         : null;
@@ -1178,7 +1193,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     coachAvatar: coachAvatar,
                                     availableSlots: availableSlots,
                                   ),
-                                if (_loaded && _api != null)
+                                if (_loaded && _api != null && !_isCoachViewer)
                                   _buildHealthStatusCard(colors),
                                 if (noGym)
                                   _buildNoticeCard(
@@ -1207,10 +1222,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       context,
                                       colors,
                                       svgAsset: MetaGymIcons.stateWarning,
-                                      title: 'Chưa xác nhận được giá từ máy chủ',
-                                      description:
-                                          _quoteError ??
-                                          'Không tìm thấy báo giá hợp lệ cho gói đã chọn. Giá hiển thị chỉ là giá niêm yết tham khảo.',
+                                      title:
+                                          'Chưa xác nhận được giá từ máy chủ',
+                                      description: _quoteError ?? 'Không tìm thấy báo giá hợp lệ cho gói đã chọn. Giá hiển thị chỉ là giá niêm yết tham khảo.',
                                       isWarning: true,
                                       actionLabel: 'Thử tải lại giá',
                                       onAction: _busy ? null : _load,
@@ -1346,8 +1360,10 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       discountPercent: itemDiscountPercent,
                                       quotedOriginalAmount:
                                           quoteItem?['originalAmount'] as num?,
-                                      quotedAmount: quoteItem?['amount'] as num?,
-                                      enabled: !held && !_busy,
+                                      quotedAmount:
+                                          quoteItem?['amount'] as num?,
+                                      enabled:
+                                          !_isCoachViewer && !held && !_busy,
                                       onTap: () => setState(
                                         () => _selectedOfferIndex = i,
                                       ),
@@ -1373,7 +1389,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
-                                          'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
+                                          _isCoachViewer
+                                              ? 'Giá niêm yết và quyền lợi gói dành cho học viên. Việc mua gói được thực hiện bằng tài khoản Hội viên.'
+                                              : 'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
                                           style: TextStyle(
                                             color: colors.textWarmMuted,
                                             fontSize: 12.5,
@@ -1384,7 +1402,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     ],
                                   ),
                                 ),
-                                if (selectedOffer != null)
+                                if (selectedOffer != null && !_isCoachViewer)
                                   _buildCheckoutSummaryCard(
                                     colors,
                                     selectedOffer: selectedOffer,
@@ -1482,10 +1500,12 @@ class _OfferPackageCard extends StatelessWidget {
             ?.toInt() ??
         0;
     final durationDays = (offer['durationDays'] as num?)?.toInt() ?? 0;
-    final rawPrice = (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
+    final rawPrice =
+        (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
     final price = quotedOriginalAmount ?? rawPrice;
     final hasDiscount = discountPercent > 0 && price > 0;
-    final discountedPrice = quotedAmount ??
+    final discountedPrice =
+        quotedAmount ??
         (hasDiscount ? (price * (100 - discountPercent) / 100).round() : price);
 
     final borderColor = selected
