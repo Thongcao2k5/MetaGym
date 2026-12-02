@@ -40,3 +40,7 @@ Không thay đổi backend/DB/migration, không mở thêm quyền Coach và kh�
 Card Coach, ba card gói và card ghi chú của role Coach dùng cùng `surfaceSolid` / `borderSolid` từ theme thay cho kính trong. Màu nền không còn bị ảnh phía sau làm lệch tông; giữ accent cam và badge Phổ biến. Luồng Member giữ nguyên cách hiển thị/chọn gói.
 
 Đã chạy 10/10 test catalog/checkout/quote hiện có, build APK online/demo=false thành công, cài và xem trực tiếp trên emulator. [Ảnh sau đồng bộ](evidence/coach-ui-fixes-2026-12-02/29-pt-card-colors.png).
+
+**Đính chính theo phản hồi của chủ dự án:** bản graphite ở trên không đúng tông app mong muốn. Đã khôi phục cùng token Warm Smoked Glass của app cho card Coach, các gói PT và ghi chú. Không dùng nền graphite đen cho trang này. Ảnh graphite ở trên chỉ là lịch sử phương án đã bị từ chối, không phải phương án cuối.
+
+Đã chạy lại 2 test catalog Coach, build/cài APK online thành công và kiểm tra màu trên emulator. [Ảnh cuối — kính ấm đã khôi phục](evidence/coach-ui-fixes-2026-12-02/31-pt-warm-restored.png).

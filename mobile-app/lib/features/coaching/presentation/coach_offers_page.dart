@@ -548,7 +548,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     required int? availableSlots,
   }) {
     return MetaGymGlassCard(
-      solid: _isCoachViewer,
+      solid: false,
       key: const Key('offers-coach-strip'),
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1375,7 +1375,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                   }(),
                                 ],
                                 MetaGymGlassCard(
-                                  solid: _isCoachViewer,
+                                  solid: false,
                                   margin: const EdgeInsets.only(
                                     top: 2,
                                     bottom: 12,
@@ -1519,7 +1519,7 @@ class _OfferPackageCard extends StatelessWidget {
         : null;
 
     return MetaGymGlassCard(
-      solid: readOnly,
+      solid: false,
       key: ValueKey('offer-card-${code.isNotEmpty ? code : displayName}'),
       margin: const EdgeInsets.only(bottom: 11),
       padding: EdgeInsets.all(selected ? 15 : 14),
