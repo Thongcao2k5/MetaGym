@@ -53,6 +53,7 @@ const specialtiesSchema = z.union([
 ]).optional();
 
 const accountPatch = z.strictObject({
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']).nullable().optional(),
   fullName: z.string().trim().min(2, 'Họ và tên phải có từ 2 đến 120 ký tự').max(120, 'Họ và tên phải có từ 2 đến 120 ký tự').optional(),
   email: z.string().trim().toLowerCase().email('Email đăng nhập không hợp lệ').max(255, 'Email không được vượt quá 255 ký tự').optional(),
   phone: phonePatchSchema,
@@ -99,6 +100,9 @@ function escapeLike(value) {
 function publicAccount(row) {
   const base = {
     id: row.id,
+    accountCode: row.account_number == null ? null
+      : `${row.role === 'COACH' ? 'HLV' : 'HV'}-${String(row.account_number).padStart(6, '0')}`,
+    gender: row.gender ?? null,
     email: row.email,
     fullName: row.full_name,
     phone: row.phone ?? null,
@@ -157,10 +161,12 @@ async function fetchAccount(database, id, lock = false) {
   const result = await database.query(
     `SELECT u.id, u.email::text, u.full_name, u.phone, u.avatar_media_id, u.role,
             u.status, u.disabled_at, u.disabled_reason, u.last_login_at,
-            u.created_at, c.member_limit,
+            u.created_at, u.account_number, c.member_limit,
+            CASE WHEN u.role = 'MEMBER' THEN mp.gender ELSE c.gender END AS gender,
             c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note
      FROM users u
      LEFT JOIN coach_profiles c ON c.user_id = u.id
+     LEFT JOIN member_profiles mp ON mp.user_id = u.id
      WHERE u.id = $1 AND u.role IN ('MEMBER', 'COACH')
      ${lock ? 'FOR UPDATE OF u' : ''}`,
     [id],
@@ -297,7 +303,9 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       values.push(`%${escapeLike(search)}%`);
       const p = `$${values.length}`;
       filters.push(
-        `(u.email::text ILIKE ${p} ESCAPE '\\' OR u.full_name ILIKE ${p} ESCAPE '\\' OR COALESCE(u.phone, '') ILIKE ${p} ESCAPE '\\')`,
+        `(u.email::text ILIKE ${p} ESCAPE '\\' OR u.full_name ILIKE ${p} ESCAPE '\\' OR COALESCE(u.phone, '') ILIKE ${p} ESCAPE '\\'
+          OR ((CASE WHEN u.role = 'COACH' THEN 'HLV-' ELSE 'HV-' END) ||
+              CASE WHEN length(u.account_number::text) < 6 THEN lpad(u.account_number::text, 6, '0') ELSE u.account_number::text END) ILIKE ${p} ESCAPE '\\')`,
       );
     }
     if (from) {
@@ -328,7 +336,8 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       );
       const rows = await database.query(
         `SELECT u.id, u.email::text, u.full_name, u.phone, u.avatar_media_id, u.role, u.status,
-                u.disabled_at, u.disabled_reason, u.last_login_at, u.created_at,
+                u.disabled_at, u.disabled_reason, u.last_login_at, u.created_at, u.account_number,
+                CASE WHEN u.role = 'MEMBER' THEN mp.gender ELSE c.gender END AS gender,
                 c.member_limit,
                 c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note,
                 CASE WHEN u.role = 'COACH' THEN coach_occupied_seats(u.id) ELSE NULL END AS used_slots,
@@ -346,6 +355,7 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
                 rel.pause_reason AS coach_pause_reason
          FROM users u
          LEFT JOIN coach_profiles c ON c.user_id = u.id
+         LEFT JOIN member_profiles mp ON mp.user_id = u.id
          LEFT JOIN LATERAL (
            SELECT r.status, r.pause_reason
            FROM coach_relationships r
@@ -926,8 +936,16 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         await oldCleanup.deleteDbRow();
       }
 
+      if (before.role === 'MEMBER' && parsed.data.gender !== undefined) {
+        await client.query(
+          `INSERT INTO member_profiles (user_id, gender) VALUES ($1, $2)
+           ON CONFLICT (user_id) DO UPDATE SET gender = EXCLUDED.gender, updated_at = now()`,
+          [before.id, parsed.data.gender],
+        );
+      }
       if (before.role === 'COACH') {
         const coachUpdates = [
+          ['gender', 'gender', (v) => v],
           ['biography', 'biography', (v) => v],
           ['specialties', 'specialties', (v) => (Array.isArray(v) ? v : [])],
           ['qualifications', 'qualifications', (v) => v],
@@ -961,6 +979,7 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       if (before.full_name !== after.full_name) changedFields.push('fullName');
       if (String(before.email || '').toLowerCase() !== String(after.email || '').toLowerCase()) changedFields.push('email');
       if ((before.phone ?? null) !== (after.phone ?? null)) changedFields.push('phone');
+      if ((before.gender ?? null) !== (after.gender ?? null)) changedFields.push('gender');
       if ((before.avatar_media_id ?? null) !== (after.avatar_media_id ?? null)) changedFields.push('avatarMediaId');
       if ((before.biography ?? null) !== (after.biography ?? null)) changedFields.push('biography');
       if (JSON.stringify(before.specialties || []) !== JSON.stringify(after.specialties || [])) changedFields.push('specialties');

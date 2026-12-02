@@ -107,6 +107,17 @@ function collectObjectKeys(value, out = []) {
 }
 
 function assertNoForbiddenAdminLeak(label, payload, secretStrings = []) {
+  // Gender alone became an approved account field on 02/12/2026. Only exempt
+  // the account allowlist position, never arbitrary nested/audit/profile data.
+  payload = structuredClone(payload);
+  const accounts = Array.isArray(payload?.data) ? payload.data
+    : payload?.data?.user ? [payload.data.user] : [payload?.data];
+  for (const account of accounts) {
+    if (account && 'accountCode' in account && ['MEMBER', 'COACH'].includes(account.role)) {
+      assert.ok([null, 'MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY'].includes(account.gender));
+      delete account.gender;
+    }
+  }
   const keys = collectObjectKeys(payload);
   for (const key of keys) {
     const normalized = key.toLowerCase().replaceAll('_', '');

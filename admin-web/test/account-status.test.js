@@ -45,6 +45,8 @@ async function setupAccounts({
           fullName: role === 'COACH' ? 'Coach Một' : 'Member Test',
           email: role === 'COACH' ? 'coach@test.local' : 'member@test.local',
           phone: '0900000000',
+          accountCode: role === 'COACH' ? 'HLV-000002' : 'HV-000001',
+          gender: 'FEMALE',
           role,
           status,
           memberLimit: role === 'COACH' ? 8 : null,
@@ -65,6 +67,10 @@ async function setupAccounts({
           fullName: role === 'COACH' ? 'Coach Một' : 'Member Test',
           email: role === 'COACH' ? 'coach@test.local' : 'member@test.local',
           phone: '0900000000',
+          accountCode: role === 'COACH' ? 'HLV-000002' : 'HV-000001',
+          gender: 'FEMALE',
+          createdAt: '2026-11-20T09:00:00.000Z',
+          lastLoginAt: null,
           role,
           status,
           memberLimit: role === 'COACH' ? 8 : null,
@@ -337,9 +343,36 @@ test('T9 Operational Detail Drawer shows operating metrics + audit history and Z
   assert.equal(drawerHtml.includes('Gói Gym 90 ngày'), true);
   assert.equal(drawerHtml.includes('Lê Hoàng Nam'), true);
   assert.equal(drawerHtml.includes('Khóa tài khoản do vi phạm'), true);
+  assert.equal(drawerHtml.includes('Vi phạm nội quy'), true, 'Lock history retains the reason after unlock');
   assert.equal(drawerHtml.includes('SECRET_HEALTH_NOTE'), false, 'Private healthNotes MUST NEVER render');
   assert.equal(drawerHtml.includes('SECRET_INJURY_NOTE'), false, 'Private injuryNotes MUST NEVER render');
 });
+
+for (const role of ['MEMBER', 'COACH']) {
+  test(`Admin sees ${role} account identity and changes only public gender`, async () => {
+    const { env, requests } = await setupAccounts({ role });
+    const code = role === 'COACH' ? 'HLV-000002' : 'HV-000001';
+    assert.ok(env.root.querySelector('table').innerHTML.includes(code));
+    env.root.querySelector('.detail').click();
+    await flush();
+    const detail = env.drawerPanel.innerHTML;
+    assert.ok(detail.includes(code));
+    assert.ok(detail.includes('Nữ'));
+    assert.ok(detail.includes('Ngày tạo'));
+    assert.ok(detail.includes('Chưa ghi nhận đăng nhập'));
+    env.root.querySelector('.edit').click();
+    await flush();
+    const gender = env.modalDialog.querySelector('[name="gender"]');
+    assert.ok(gender);
+    gender.value = 'MALE';
+    env.modalDialog.querySelector('#account-form').dispatchEvent({ type: 'submit' });
+    await flush();
+    const patch = requests.find((r) => r.method === 'PATCH');
+    assert.equal(patch.body.gender, 'MALE');
+    assert.equal(patch.body.accountCode, undefined);
+    assert.equal(patch.body.createdAt, undefined);
+  });
+}
 
 test('Admin resets Coach password through shared account API and sees one-time password', async () => {
   const { env, requests } = await setupAccounts({ role: 'COACH', initialStatus: 'ACTIVE' });
@@ -623,7 +656,8 @@ test('Member Edit Modal edits contact and avatar only, even if a stale response 
   assert.equal(removeAvatarBtn.style.display !== 'none', true);
 
   // A stale cached response must never restore private controls.
-  for (const field of ['gender', 'dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
+  assert.ok(dlg.querySelector('[name="gender"]')); // Approved public account field.
+  for (const field of ['dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
     assert.equal(dlg.querySelector(`[name="${field}"]`), null, field);
   }
   assert.equal(dlg.innerHTML.includes('Giữ dáng và tăng thể lực'), false);

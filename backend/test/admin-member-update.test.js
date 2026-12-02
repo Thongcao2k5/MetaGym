@@ -21,7 +21,7 @@ const FORBIDDEN_PRIVACY_KEYS = new Set([
   'healthnotes',
   'injurynotes',
   'healthdeclarationcompletedat',
-  'dateofbirth', 'gender', 'heightcm', 'fitnessgoal', 'experiencelevel', 'activitylevel', 'dietarypreferences',
+  'dateofbirth', 'heightcm', 'fitnessgoal', 'experiencelevel', 'activitylevel', 'dietarypreferences',
 ]);
 
 function createMockDb() {
@@ -489,7 +489,8 @@ test('Admin updates operational contact fields without exposing or changing Memb
     assert.equal(res.body.data.profile, undefined);
     const serialized = JSON.stringify({response: res.body, audit: db.auditLogs}).toLowerCase().replaceAll('_', '');
     for (const key of FORBIDDEN_PRIVACY_KEYS) assert.equal(serialized.includes(`"${key}":`), false, key);
-    for (const key of ['dateOfBirth', 'gender', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
+    assert.equal(res.body.data.gender, 'MALE'); // Explicit account-field approval, 02/12/2026.
+    for (const key of ['dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
       assert.equal(key in res.body.data, false, key);
       assert.equal(JSON.stringify(db.auditLogs).includes('"' + key + '"'), false, key + ' in audit');
     }
@@ -502,7 +503,7 @@ test('Admin updates operational contact fields without exposing or changing Memb
 });
 
 for (const [field, value] of Object.entries({
-  dateOfBirth: '1996-08-20', gender: 'FEMALE', heightCm: 168.5,
+  dateOfBirth: '1996-08-20', heightCm: 168.5,
   fitnessGoal: 'Private goal', experienceLevel: 'INTERMEDIATE', activityLevel: 'HIGH', dietaryPreferences: 'Private diet',
 })) {
   test(`Admin cannot write or clear private Member field ${field}, including mixed payloads`, async () => {

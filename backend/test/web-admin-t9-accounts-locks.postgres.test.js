@@ -275,9 +275,9 @@ test('T9: Hard cap 8, operational detail privacy allowlist, password reset, D1 C
       const originalProfile = (await database.query('SELECT * FROM member_profiles WHERE user_id=$1', [m1Id])).rows[0];
       const originalName = (await database.query('SELECT full_name FROM users WHERE id=$1', [m1Id])).rows[0].full_name;
       for (const fields of [
-        { dateOfBirth: '1996-08-20', gender: 'FEMALE', heightCm: 180,
+        { dateOfBirth: '1996-08-20', heightCm: 180,
           fitnessGoal: 'Private goal', experienceLevel: 'ADVANCED', activityLevel: 'HIGH', dietaryPreferences: 'Private diet' },
-        { dateOfBirth: null, gender: null, heightCm: null, fitnessGoal: null,
+        { dateOfBirth: null, heightCm: null, fitnessGoal: null,
           experienceLevel: null, activityLevel: null, dietaryPreferences: null },
       ]) {
         const denied = await call(base, `/admin/users/${m1Id}`, adminToken, 'PATCH', { fullName: 'Must not apply', ...fields });

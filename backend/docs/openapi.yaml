@@ -4,7 +4,7 @@ info:
   version: 1.1.0
   description: >
     Tài liệu OpenAPI 3.0 (Swagger) cho toàn bộ hệ thống **Meta Gym**, đối chiếu trực tiếp với PostgreSQL schema
-    (`database/migrations/0001`–`0047`) và 316 route Express trên `/api/v1`.
+    (`database/migrations/0001`–`0048`) và các route Express trên `/api/v1`.
 
 
     ### Quy ước chung cho Dev
@@ -691,6 +691,10 @@ paths:
       tags:
         - 18. Admin Operations, Dashboard & Audit
       summary: Danh sách Member/Coach (Admin)
+      description: >
+        Trả accountCode chỉ đọc (HV-/HLV- và số tự cấp tối thiểu 6 chữ số),
+        gender tùy chọn, createdAt, lastLoginAt (null khi chưa ghi nhận), disabledAt và disabledReason.
+        Không trả hồ sơ sức khỏe Member. Tìm kiếm gồm mã tài khoản, tên, email và SĐT.
       parameters:
         - $ref: "#/components/parameters/PageParam"
         - $ref: "#/components/parameters/PageSizeParam"
@@ -717,6 +721,9 @@ paths:
       tags:
         - 18. Admin Operations, Dashboard & Audit
       summary: Chi tiết tài khoản (Admin)
+      description: >
+        Có accountCode, gender, createdAt, lastLoginAt, disabledAt, disabledReason và recentLockHistory.
+        Mã và mốc thời gian chỉ đọc; lý do khóa hiện tại được xóa khi mở khóa nhưng giữ trong lịch sử.
       parameters:
         - name: userId
           in: path
@@ -732,7 +739,7 @@ paths:
         - 18. Admin Operations, Dashboard & Audit
       summary: Cập nhật tài khoản vận hành và hồ sơ chuyên môn Coach (Admin)
       description: >
-        Admin chỉ sửa thông tin liên hệ/tài khoản của Member; các trường hồ sơ cá nhân,
+        Admin sửa thông tin liên hệ/tài khoản và giới tính tùy chọn của Member/Coach; các trường hồ sơ cá nhân khác,
         thể trạng, mục tiêu và dinh dưỡng bị từ chối, kể cả giá trị null.
         biography, specialties, qualifications, experienceYears và availabilityNote chỉ dành cho Coach.
       parameters:
@@ -760,6 +767,10 @@ paths:
                 phone:
                   type: string
                   nullable: true
+                gender:
+                  type: string
+                  nullable: true
+                  enum: [MALE, FEMALE, OTHER, PREFER_NOT_TO_SAY]
                 avatarMediaId:
                   type: string
                   format: uuid

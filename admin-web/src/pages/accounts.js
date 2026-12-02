@@ -33,6 +33,8 @@ import { notice, toast } from '../components/toast.js';
 import { buildHash, updateQuery } from '../state/router.js';
 
 const DEFAULT_TEMP_PW_REMINDER = 'Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập.';
+const GENDERS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', PREFER_NOT_TO_SAY: 'Không muốn tiết lộ' };
+const genderLabel = (value) => GENDERS[value] || 'Chưa cập nhật';
 const ACCOUNT_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ACCOUNT_PHONE_PATTERN = /^[+]?[0-9][0-9\s.-]{7,19}$/;
 
@@ -288,13 +290,15 @@ function buildDetailDrawerHtml(role, detail) {
         <span class="meta-avatar ${role === 'COACH' ? 'meta-avatar-coach' : ''} ${directAvatarUrl ? 'clickable-avatar' : ''}" style="width:40px; height:40px;" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(detail.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
       </span>
     </div>
+    <div class="impact-row"><span class="impact-key">${role === 'COACH' ? 'Mã Coach' : 'Mã hội viên'}</span><span class="impact-val tabular">${esc(detail.accountCode || 'Chưa cấp mã')}</span></div>
     <div class="impact-row"><span class="impact-key">UUID kỹ thuật</span><span class="impact-val tabular" style="font-size:12px">${esc(detail.id)}</span></div>
     <div class="impact-row"><span class="impact-key">Họ và tên</span><span class="impact-val">${esc(detail.fullName)}</span></div>
     <div class="impact-row"><span class="impact-key">Email</span><span class="impact-val">${esc(detail.email)}</span></div>
     <div class="impact-row"><span class="impact-key">Số điện thoại</span><span class="impact-val tabular">${esc(detail.phone || 'Chưa cập nhật')}</span></div>
+    <div class="impact-row"><span class="impact-key">Giới tính</span><span class="impact-val">${esc(genderLabel(detail.gender))}</span></div>
     <div class="impact-row"><span class="impact-key">Trạng thái</span><span class="impact-val">${statusBadge(detail.status)}</span></div>
     <div class="impact-row"><span class="impact-key">Ngày tạo</span><span class="impact-val tabular">${formatDateTimeVN(detail.createdAt)}</span></div>
-    ${detail.lastLoginAt ? `<div class="impact-row"><span class="impact-key">Đăng nhập gần nhất</span><span class="impact-val tabular">${formatDateTimeVN(detail.lastLoginAt)}</span></div>` : ''}
+    <div class="impact-row"><span class="impact-key">Đăng nhập gần nhất</span><span class="impact-val tabular">${detail.lastLoginAt ? formatDateTimeVN(detail.lastLoginAt) : 'Chưa ghi nhận đăng nhập'}</span></div>
     ${detail.disabledAt ? `<div class="impact-row"><span class="impact-key">Thời điểm khóa</span><span class="impact-val tabular">${formatDateTimeVN(detail.disabledAt)}</span></div>` : ''}
     ${detail.disabledReason ? `<div class="impact-row"><span class="impact-key">Lý do khóa</span><span class="impact-val">${esc(detail.disabledReason)}</span></div>` : ''}
   `;
@@ -361,6 +365,7 @@ function buildDetailDrawerHtml(role, detail) {
           <span class="field-hint tabular">${formatDateTimeVN(entry.createdAt)}</span>
         </div>
         <div class="field-hint">${esc(entry.summary || entry.reason || entry.metadata?.reason || '—')}</div>
+        ${entry.reason || entry.metadata?.reason ? `<div class="field-hint">Lý do: ${esc(entry.reason || entry.metadata.reason)}</div>` : ''}
       </div>`).join('')}</div>`}
   </div>`;
 
@@ -415,7 +420,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
   const mobileExtraCount = [state.statusFilter, state.hasGym, state.hasCoach, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
 
   const filterHtml = `<form class="filter-bar" id="acc-filter-form">
-    <input type="search" id="acc-search" class="form-control filter-grow" placeholder="Tìm theo họ tên, email hoặc số điện thoại…" value="${esc(state.search)}" aria-label="Tìm kiếm tài khoản" />
+    <input type="search" id="acc-search" class="form-control filter-grow" placeholder="Tìm theo mã, họ tên, email hoặc số điện thoại…" value="${esc(state.search)}" aria-label="Tìm kiếm tài khoản" />
     <div class="desktop-filters" style="display:contents">
       <select id="acc-status" class="form-select filter-fixed" aria-label="Lọc trạng thái tài khoản">
         <option value="" ${!state.statusFilter ? 'selected' : ''}>Tất cả trạng thái</option>
@@ -471,6 +476,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       <span class="meta-avatar ${isCoach ? 'meta-avatar-coach' : ''} ${directAvatarUrl ? 'clickable-avatar' : ''}" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(row.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
       <div>
         <span class="person-name">${esc(row.fullName)}</span>
+        <span class="person-sub tabular">${esc(row.accountCode || 'Chưa cấp mã')}</span>
         <span class="person-sub">${esc(row.email)}</span>
       </div>
     </div>`;
@@ -491,7 +497,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       },
       {
         label: 'Trạng thái',
-        render: (row) => renderStatusSwitch(row),
+        render: (row) => `${renderStatusSwitch(row)}${row.status === 'DISABLED' && row.disabledReason ? `<div class="field-hint">Lý do: ${esc(row.disabledReason)}</div>` : ''}`,
       },
       {
         label: 'Thao tác',
@@ -521,7 +527,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       },
       {
         label: 'Trạng thái',
-        render: (row) => renderStatusSwitch(row),
+        render: (row) => `${renderStatusSwitch(row)}${row.status === 'DISABLED' && row.disabledReason ? `<div class="field-hint">Lý do: ${esc(row.disabledReason)}</div>` : ''}`,
       },
       {
         label: 'Thao tác',
@@ -992,6 +998,18 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                   <div class="field-error" id="edit-avatar-error" aria-live="polite"></div>
                 </div>
 
+                <div class="impact-box">
+                  <div class="impact-row"><span class="impact-key">${isMember ? 'Mã hội viên' : 'Mã Coach'}</span><span class="impact-val tabular">${esc(row.accountCode || 'Chưa cấp mã')}</span></div>
+                  <span class="field-hint">Mã do hệ thống cấp và không thể chỉnh sửa.</span>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="edit-gender">Giới tính</label>
+                  <select id="edit-gender" class="form-select" name="gender">
+                    <option value="" ${!row.gender ? 'selected' : ''}>Chưa cập nhật</option>
+                    ${Object.entries(GENDERS).map(([value, label]) => `<option value="${value}" ${row.gender === value ? 'selected' : ''}>${label}</option>`).join('')}
+                  </select>
+                  <span class="field-error" id="edit-gender-error" aria-live="polite"></span>
+                </div>
                 <div class="field">
                   <label class="field-label" for="edit-fullName">Họ và tên <span class="text-danger">*</span></label>
                   <input id="edit-fullName" class="form-control" name="fullName" value="${esc(row.fullName || '')}" required minlength="2" maxlength="120" />
@@ -1343,9 +1361,11 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
               .filter(Boolean);
 
             const avatarChanged = Boolean(pendingAvatarFile) || removeAvatarFlag;
+            const currentGender = form.querySelector('[name="gender"]')?.value || null;
+            const genderChanged = currentGender !== (row.gender || null);
             const basicUnchanged = nameCheck.value === initialFullName
               && phoneCheck.value === initialPhone
-              && emailCheck.value === initialEmail;
+              && emailCheck.value === initialEmail && !genderChanged;
 
             const profileUnchanged = isMember || (
               currentExpYears === initialExpYears
@@ -1361,6 +1381,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             }
 
             const payload = { fullName: nameCheck.value, phone: phoneCheck.value };
+            if (genderChanged) payload.gender = currentGender;
             if (emailCheck.value !== initialEmail) payload.email = emailCheck.value;
             if (removeAvatarFlag) payload.avatarMediaId = null;
 

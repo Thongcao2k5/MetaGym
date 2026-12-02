@@ -8,6 +8,8 @@
 
 ## 1. Quy ước chung của API (`/api/v1`)
 
+**Bổ sung đã chốt 02/12/2026:** tài khoản Member/Coach có `accountCode` tự cấp, chỉ đọc (`HV-000001` / `HLV-000002`, tìm kiếm được), `gender` tùy chọn (`MALE`, `FEMALE`, `OTHER`, `PREFER_NOT_TO_SAY`, hoặc null), `createdAt`, `lastLoginAt`, `disabledAt`, `disabledReason`. Admin được sửa riêng giới tính qua PATCH tài khoản; các trường hồ sơ sức khỏe còn lại tiếp tục bị chặn. Khóa/mở dùng route `/admin/users/:userId/status` hiện có; khóa bắt buộc lý do 1–500 ký tự và thu hồi phiên. Xem tác động qua `/lock-preview` trước xác nhận. Migration `0048` thêm số tài khoản unique/identity và giới tính Coach; không sửa migration đã phát hành.
+
 ### 1.1. Xác thực, phân trang, lỗi & múi giờ
 - **Prefix:** `/api/v1`
 - **Auth Header:** `Authorization: Bearer <jwt>` (HS256, `iss = meta-gym-api`, `aud = meta-gym-clients`, TTL 3600s). Mọi request đi qua `createAuthentication()` kiểm tra `users.status = 'ACTIVE'`, `role`, `session_version` và chạy `reconcileMembershipLifecycles(database)`.
@@ -466,6 +468,7 @@
 | Dữ liệu vận hành Admin (`/api/v1/admin/*`) | **`403 FORBIDDEN`** | **`403 FORBIDDEN`** | Đọc/Ghi theo contract | Mọi endpoint `/admin/*` đều qua middleware xác thực `role === 'ADMIN'`. |
 
 ### 3.2. Danh sách trường CẤM trong Response Web Admin & `admin_audit_logs.metadata`
+**Ngoại lệ tài khoản đã được chủ dự án chốt ngày 02/12/2026:** `gender` được trả/sửa ở cấp tài khoản Member/Coach qua `/admin/users` và PATCH tài khoản. Không trả toàn bộ `member_profiles`. Bộ lọc đọc audit vẫn che `gender` trong metadata cũ/mới; ngoại lệ này không mở các trường y tế, thể trạng hay nhật ký.
 Server sử dụng **explicit allowlist** (chỉ `SELECT` và map trường định danh/vận hành). Tuyệt đối không bao giờ xuất hiện các khóa sau trong bất kỳ JSON nào trả cho `ADMIN` hoặc ghi vào `admin_audit_logs`:
 - Bí mật & xác thực: `password`, `passwordHash`, `password_hash`, `temporaryPassword` (chỉ trả 1 lần ở response `201` của `/password-resets`, **cấm** ghi vào audit/log), `codeHash`, `accessToken`, `jwt`.
 - Sức khỏe & hồ sơ nhạy cảm: `healthNotes`, `health_notes`, `injuryNotes`, `injury_notes`, `heightCm`, `weightKg`, `bodyFatPercent`, `fitnessGoal`, `dietaryPreferences`, `dateOfBirth`, `gender`, `experienceLevel`, `activityLevel`, `healthDeclarationCompletedAt`.

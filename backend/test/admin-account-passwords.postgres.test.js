@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
+import { createDatabaseLoginRateLimiter } from '../src/security/login-rate-limiter.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'local-admin-account-regression-secret-32-chars';
@@ -15,7 +16,12 @@ test('PostgreSQL: Admin manages Member/Coach credentials without exposing privat
     const ids = { ADMIN: randomUUID(), MEMBER: randomUUID(), COACH: randomUUID() };
     const oldPassword = 'PreviousPassword123!';
     const initialHash = await bcrypt.hash(oldPassword, 12);
-    const server = createApp({ database, jwtSecret: secret }).listen(0, '127.0.0.1');
+    // Keep the real limiter, with an isolated bucket for this fixture run.
+    const fixtureIp = `account-regression-${ids.ADMIN}`;
+    const limiter = createDatabaseLoginRateLimiter({ database });
+    const server = createApp({ database, jwtSecret: secret,
+      loginRateLimiter: { run: (context, handler) => limiter.run({ ...context, ip: fixtureIp }, handler) },
+    }).listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
     const base = `http://127.0.0.1:${server.address().port}/api/v1`;
     const tokens = Object.fromEntries(Object.entries(ids).map(([role, id]) => [role,
@@ -48,14 +54,28 @@ test('PostgreSQL: Admin manages Member/Coach credentials without exposing privat
 
       for (const role of ['MEMBER', 'COACH']) {
         const id = ids[role];
+        const initial = await call(`/admin/users/${id}`);
+        assert.match(initial.body.data.accountCode, role === 'MEMBER' ? /^HV-\d{6,}$/ : /^HLV-\d{6,}$/);
+        assert.equal(initial.body.data.gender, null);
+        assert.ok(initial.body.data.createdAt);
+        assert.equal(initial.body.data.lastLoginAt, null);
         const email = `updated-${id}@example.com`;
         const update = await call(`/admin/users/${id}`, tokens.ADMIN, 'PATCH', {
-          fullName: `Updated ${role}`, email, phone: '+84901234567',
+          fullName: `Updated ${role}`, email, phone: '+84901234567', gender: 'FEMALE',
         });
         assert.equal(update.status, 200);
         assert.equal(update.body.data.email, email);
         assert.equal(update.body.data.phone, '+84901234567');
         assert.equal(update.body.data.fullName, `Updated ${role}`);
+        assert.equal(update.body.data.gender, 'FEMALE');
+        assert.equal(update.body.data.accountCode, initial.body.data.accountCode);
+        const search = await call(`/admin/users?role=${role}&search=${initial.body.data.accountCode}`);
+        assert.equal(search.body.data.length, 1);
+        assert.equal(search.body.data[0].id, id);
+        for (const invalid of [{ gender: 'INVALID' }, { accountCode: 'HV-123456' }, { createdAt: '2020-01-01' }, { lastLoginAt: null }]) {
+          assert.equal((await call(`/admin/users/${id}`, tokens.ADMIN, 'PATCH', invalid)).status, 422);
+        }
+        assert.equal((await call(`/admin/users/${id}`, tokens.ADMIN, 'PATCH', { gender: null })).body.data.gender, null);
         assert.equal(update.body.data.passwordHash, undefined);
         assert.equal(update.body.data.healthNotes, undefined);
         const password = `Assigned${role}123!`;
@@ -71,6 +91,7 @@ test('PostgreSQL: Admin manages Member/Coach credentials without exposing privat
         const login = await call('/auth/sessions', null, 'POST', { email, password });
         assert.equal(login.status, 200);
         assert.equal((await call('/users/me', login.body.data.accessToken)).status, 200);
+        assert.ok((await call(`/admin/users/${id}`)).body.data.lastLoginAt);
         const audit = (await database.query(`SELECT action, metadata FROM admin_audit_logs
           WHERE entity_id = $1 AND action = $2`, [id, `${role}_PASSWORD_RESET`])).rows;
         assert.equal(audit.length, 1);
@@ -91,13 +112,17 @@ test('PostgreSQL: Admin manages Member/Coach credentials without exposing privat
       assert.equal(detail.status, 200);
       assert.equal(detail.body.data.profile, undefined);
       assert.equal(JSON.stringify(detail.body).includes('PRIVATE TEST'), false);
-      assert.deepEqual((await database.query('SELECT * FROM member_profiles WHERE user_id = $1', [ids.MEMBER])).rows[0], profileBefore);
+      const profileAfter = (await database.query('SELECT * FROM member_profiles WHERE user_id = $1', [ids.MEMBER])).rows[0];
+      assert.ok(profileAfter.updated_at >= profileBefore.updated_at);
+      assert.deepEqual({ ...profileAfter, updated_at: profileBefore.updated_at }, profileBefore);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [ids.ADMIN]);
       await database.query('DELETE FROM member_profiles WHERE user_id = $1', [ids.MEMBER]);
       await database.query('DELETE FROM coach_profiles WHERE user_id = $1', [ids.COACH]);
       await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [Object.values(ids)]);
+      await database.query('DELETE FROM auth_login_rate_limits WHERE key_hash = $1',
+        [createHash('sha256').update(`IP:${fixtureIp}`).digest('hex')]);
       await database.end();
     }
   });

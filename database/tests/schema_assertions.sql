@@ -247,4 +247,20 @@ BEGIN
 END
 $$;
 
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'users' AND column_name = 'account_number'
+      AND is_identity = 'YES' AND identity_generation = 'ALWAYS'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'uq_users_account_number'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'coach_profiles' AND column_name = 'gender'
+  ) THEN
+    RAISE EXCEPTION 'Missing 0048 account identity / Coach gender';
+  END IF;
+END $$;
+
 SELECT 'schema assertions passed' AS result;
