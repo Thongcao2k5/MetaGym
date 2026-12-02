@@ -499,7 +499,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         render: (row) => `<div class="cell-actions">
           ${renderActionButton({ iconName: 'eye', label: 'Chi tiết', className: 'detail', permission: 'users:read', attrs: `data-id="${esc(row.id)}"` })}
           ${renderActionButton({ iconName: 'edit', label: 'Sửa', className: 'edit', permission: 'users:update', attrs: `data-id="${esc(row.id)}"` })}
-          ${renderActionButton({ iconName: 'key', label: 'Cấp mật khẩu tạm', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
+          ${renderActionButton({ iconName: 'key', label: 'Đặt lại mật khẩu', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
         </div>`,
       },
     ] : [
@@ -529,6 +529,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         render: (row) => `<div class="cell-actions">
           ${renderActionButton({ iconName: 'eye', label: 'Chi tiết', className: 'detail', permission: 'users:read', attrs: `data-id="${esc(row.id)}"` })}
           ${renderActionButton({ iconName: 'edit', label: 'Sửa', className: 'edit', permission: 'users:update', attrs: `data-id="${esc(row.id)}"` })}
+          ${renderActionButton({ iconName: 'key', label: 'Đặt lại mật khẩu', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
         </div>`,
       },
     ];
@@ -1495,30 +1496,40 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       btn.onclick = () => openEditModal(rows.find((r) => r.id === btn.dataset.id));
     });
 
-    // 4. Temporary Password Modal (POST /admin/coaches/:id/password-resets)
+    // 4. Admin account password reset for Members and Coaches.
     root.querySelectorAll('.reset').forEach((btn) => {
       btn.onclick = () => {
         const target = rows.find((r) => r.id === btn.dataset.id);
         openConfirmModal({
-          title: `Cấp mật khẩu tạm cho Coach: ${target?.fullName || ''}`,
-          subtitle: 'Thu hồi toàn bộ phiên cũ và cấp mật khẩu tạm hiển thị một lần duy nhất',
+          title: `Đặt lại mật khẩu ${activeRole === 'COACH' ? 'Coach' : 'Hội viên'}: ${target?.fullName || ''}`,
+          subtitle: 'Thu hồi toàn bộ phiên cũ và hiển thị mật khẩu cấp lại một lần',
+          impactHtml: `<div class="field">
+            <label class="field-label" for="reset-account-password">Mật khẩu mới (tùy chọn)</label>
+            <input id="reset-account-password" class="form-control" type="password" autocomplete="new-password" minlength="8" aria-describedby="reset-account-password-hint" />
+            <p id="reset-account-password-hint" class="field-hint">Ít nhất 8 ký tự, gồm chữ hoa, chữ thường và số; tối đa 72 byte. Để trống để hệ thống sinh mật khẩu tạm.</p>
+          </div>`,
           bannerHtml: renderBanner({
             kind: 'warn',
             iconName: 'key',
             title: 'Thu hồi phiên ngay lập tức (S5)',
-            text: 'Coach đăng nhập bằng mật khẩu tạm và sẽ được nhắc đổi mật khẩu trong ứng dụng. Mật khẩu tạm không được ghi vào Audit Log.',
+            text: 'Tài khoản dùng mật khẩu cấp lại để đăng nhập. Hãy nhắc người dùng đổi mật khẩu sau khi nhận bàn giao. Mật khẩu không được ghi vào Audit Log.',
           }),
-          confirmLabel: 'Cấp mật khẩu tạm',
+          confirmLabel: 'Đặt lại mật khẩu',
           confirmVariant: 'primary',
           confirmIcon: 'key',
-          onConfirm: async () => {
-            const res = await api(`/admin/coaches/${encodeURIComponent(btn.dataset.id)}/password-resets`, 'POST', {});
+          onConfirm: async ({ controller }) => {
+            const password = controller.dialog.querySelector('#reset-account-password')?.value || '';
+            if (password && (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password)
+              || !/[0-9]/.test(password) || new TextEncoder().encode(password).length > 72)) {
+              throw new Error('Mật khẩu cần ít nhất 8 ký tự gồm chữ hoa, chữ thường và số, tối đa 72 byte.');
+            }
+            const res = await api(`/admin/users/${encodeURIComponent(btn.dataset.id)}/password-resets`, 'POST', password ? { password } : {});
             const tempPw = res?.data?.temporaryPassword || '';
             const reminder = res?.data?.reminder || DEFAULT_TEMP_PW_REMINDER;
 
             // Replace modal contents with one-time password reveal modal
             openModal({
-              title: `Mật khẩu tạm (1 lần) · ${target?.fullName || ''}`,
+              title: `Mật khẩu cấp lại (1 lần) · ${target?.fullName || ''}`,
               subtitle: 'Chỉ hiển thị một lần duy nhất — vui lòng bàn giao qua kênh nội bộ',
               bodyHtml: `<div class="meta-modal-body">
                 ${renderBanner({
@@ -1529,7 +1540,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                 })}
                 <div class="impact-box" style="flex-direction:row;align-items:center;justify-content:space-between;gap:12px">
                   <div>
-                    <div class="field-hint">Mật khẩu tạm (1 lần)</div>
+                    <div class="field-hint">Mật khẩu cấp lại (1 lần)</div>
                     <code id="temp-pw-value" class="tabular" style="font-size:20px;font-weight:800;letter-spacing:0.04em;color:var(--meta-text-strong)">${esc(tempPw)}</code>
                   </div>
                   <button type="button" class="btn btn-primary btn-sm" id="copy-temp-pw">${icon('copy', 15)} Sao chép</button>

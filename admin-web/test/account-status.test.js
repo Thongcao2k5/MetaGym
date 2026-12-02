@@ -15,6 +15,7 @@ async function setupAccounts({
   detailPayload = null,
   statusEffects = null,
   createCoachError = null,
+  passwordResetError = null,
 } = {}) {
   const env = createDomEnvironment({
     hash: `#/admin/${role === 'COACH' ? 'coaches' : 'members'}`,
@@ -138,10 +139,13 @@ async function setupAccounts({
       return jsonResponse({ data: { id: userId, ...body } });
     }
 
-    if (path === `/api/v1/admin/coaches/${userId}/password-resets` && options.method === 'POST') {
+    if (path === `/api/v1/admin/users/${userId}/password-resets` && options.method === 'POST') {
+      if (passwordResetError) {
+        return jsonResponse({ error: { code: 'RESET_UNAVAILABLE', message: passwordResetError } }, 503);
+      }
       return jsonResponse({
         data: {
-          temporaryPassword: 'TempPass99A!',
+          temporaryPassword: body?.password || 'TempPass99A!',
           reminder: 'Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập.',
         },
       }, 201);
@@ -337,7 +341,7 @@ test('T9 Operational Detail Drawer shows operating metrics + audit history and Z
   assert.equal(drawerHtml.includes('SECRET_INJURY_NOTE'), false, 'Private injuryNotes MUST NEVER render');
 });
 
-test('T9 Temporary Password modal calls POST /admin/coaches/:id/password-resets and shows one-time password + reminder', async () => {
+test('Admin resets Coach password through shared account API and sees one-time password', async () => {
   const { env, requests } = await setupAccounts({ role: 'COACH', initialStatus: 'ACTIVE' });
 
   env.root.querySelector('.reset').click();
@@ -345,11 +349,45 @@ test('T9 Temporary Password modal calls POST /admin/coaches/:id/password-resets 
   env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
   await flush();
 
-  assert.equal(requests.some((r) => r.path === '/api/v1/admin/coaches/coach-1/password-resets' && r.method === 'POST'), true);
+  assert.equal(requests.some((r) => r.path === '/api/v1/admin/users/coach-1/password-resets' && r.method === 'POST'), true);
   assert.equal(env.modalOverlay.hidden, false, 'One-time password reveal modal remains open');
   assert.equal(env.modalDialog.innerHTML.includes('TempPass99A!'), true);
   assert.equal(env.modalDialog.innerHTML.includes('Sao chép'), true);
   assert.equal(env.modalDialog.innerHTML.includes('đổi mật khẩu'), true);
+});
+
+test('Admin can assign Member password and weak input never sends a request', async () => {
+  const { env, requests } = await setupAccounts({ role: 'MEMBER' });
+  assert.ok(env.root.querySelector('.reset'), 'Member has a password action');
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  assert.ok(input);
+  input.value = 'weak';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
+  assert.equal(env.modalOverlay.hidden, false);
+  input.value = 'MemberNew123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const sent = requests.find((r) => r.path === '/api/v1/admin/users/member-test-id/password-resets');
+  assert.deepEqual(sent?.body, { password: 'MemberNew123!' });
+  assert.equal(env.modalDialog.innerHTML.includes('MemberNew123!'), true);
+});
+
+test('Password reset API failure preserves entered value and does not reveal a false successful password', async () => {
+  const { env } = await setupAccounts({ role: 'MEMBER', passwordResetError: 'Không đặt lại được mật khẩu tài khoản' });
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  input.value = 'RetryPassword123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(env.modalOverlay.hidden, false);
+  assert.equal(input.value, 'RetryPassword123!');
+  assert.equal(env.modalDialog.querySelector('#temp-pw-value'), null);
+  assert.equal(env.modalDialog.querySelector('#meta-modal-inline-error').innerHTML.includes('Không đặt lại được mật khẩu tài khoản'), true);
 });
 
 test('T9 Search & status filter update hash URL and trigger filtered GET /admin/users request', async () => {
