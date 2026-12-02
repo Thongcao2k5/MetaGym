@@ -732,8 +732,13 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                           widget.previewMode ||
                           (_activeMembership != null && _hasCoach)) ...[
                         _buildTodaySection(context),
-                        const SizedBox(height: 10),
-                        _buildBentoSection(context),
+                        if (widget.previewMode ||
+                            (!_isLoading &&
+                                _activeMembership != null &&
+                                _hasCoach)) ...[
+                          const SizedBox(height: 10),
+                          _buildBentoSection(context),
+                        ],
                         if (!_isLoading && _activeMembership != null) ...[
                           const SizedBox(height: 10),
                           _buildMascotActivityBanner(context),

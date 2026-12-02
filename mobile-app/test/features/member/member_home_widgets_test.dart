@@ -789,6 +789,118 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'MemberDashboardView hides Nutrition and Progress bento cards during loading skeleton and when Member has no package or Coach',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-1',
+          email: 'member@metagym.test',
+          fullName: 'Thong',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      final slowCoachingGate = Completer<MemberCoachRelationship?>();
+      final membershipService = _FakeDashboardMembershipService(
+        plans: const [],
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
+            Provider<MembershipService>.value(value: membershipService),
+            Provider<MemberCoachingService>.value(
+              value: _SlowCoachingService(slowCoachingGate),
+            ),
+            Provider<MemberJournalService?>.value(value: null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Scaffold(
+              body: MemberDashboardView(
+                useSolidGlassFallback: true,
+                onNavigateTab: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // Loading skeleton renders the loading indicators without leaking Bento cards.
+      expect(find.byType(CircularProgressIndicator), findsNWidgets(2));
+      expect(find.text('Thực đơn tăng cơ'), findsNothing);
+      expect(find.text('Đạm: 140 / 160g'), findsNothing);
+      expect(find.text('Tiến độ'), findsNothing);
+      expect(find.text('Chuỗi: 5 ngày'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      slowCoachingGate.complete(null);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Chưa có gói tập · Chạm để khám phá gói'),
+        findsOneWidget,
+      );
+      expect(find.text('Thực đơn tăng cơ'), findsNothing);
+      expect(find.text('Tiến độ'), findsNothing);
+      expect(find.text('Chuỗi: 5 ngày'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'MemberDashboardView still renders Nutrition and Progress bento cards in previewMode',
+    (tester) async {
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-1',
+          email: 'member@metagym.test',
+          fullName: 'Minh Quân',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
+            Provider<MemberJournalService?>.value(value: null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: Scaffold(
+              body: MemberDashboardView(
+                previewMode: true,
+                useSolidGlassFallback: true,
+                onNavigateTab: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Thực đơn tăng cơ'), findsOneWidget);
+      expect(find.text('Tiến độ'), findsOneWidget);
+      expect(find.text('Chuỗi: 5 ngày'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _FakeTokenStorage implements TokenStorage {
