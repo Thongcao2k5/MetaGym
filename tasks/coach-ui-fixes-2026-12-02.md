@@ -34,3 +34,9 @@ Test modal đã cập nhật để chặn badge/SLA và thông báo thành công
 - CSKH đã kiểm tra trên APK cuối: modal không có badge trực tuyến/SLA; bấm mục chat hiện đúng hướng dẫn chưa khả dụng, không còn thông báo đã mở chat. Ảnh: [Modal](evidence/coach-ui-fixes-2026-12-02/24-final-support-modal.png), [Phản hồi thực tế](evidence/coach-ui-fixes-2026-12-02/25-final-support-message.png).
 
 Không thay đổi backend/DB/migration, không mở thêm quyền Coach và không bật local demo. Các file local có trước được giữ nguyên. Hai commit sửa hiện ở local; chưa push/merge/deploy trong lượt này.
+
+## Đồng bộ màu card Gói PT theo yêu cầu tiếp theo
+
+Card Coach, ba card gói và card ghi chú của role Coach dùng cùng `surfaceSolid` / `borderSolid` từ theme thay cho kính trong. Màu nền không còn bị ảnh phía sau làm lệch tông; giữ accent cam và badge Phổ biến. Luồng Member giữ nguyên cách hiển thị/chọn gói.
+
+Đã chạy 10/10 test catalog/checkout/quote hiện có, build APK online/demo=false thành công, cài và xem trực tiếp trên emulator. [Ảnh sau đồng bộ](evidence/coach-ui-fixes-2026-12-02/29-pt-card-colors.png).
