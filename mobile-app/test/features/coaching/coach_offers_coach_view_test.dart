@@ -68,6 +68,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Thanh toán'), findsNothing);
     expect(find.text('Chọn gói & Thanh toán'), findsNothing);
+    expect(find.text('Chọn gói'), findsNothing);
+    expect(find.text('Đã chọn'), findsNothing);
     expect(find.textContaining('Khai báo thể trạng'), findsNothing);
     expect(tester.takeException(), isNull);
   });

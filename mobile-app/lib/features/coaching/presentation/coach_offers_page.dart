@@ -1352,9 +1352,13 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                         : 0;
                                     return _OfferPackageCard(
                                       offer: offer,
-                                      selected: i == _selectedOfferIndex,
+                                      readOnly: _isCoachViewer,
+                                      selected:
+                                          !_isCoachViewer &&
+                                          i == _selectedOfferIndex,
                                       isPopular: i == popularIdx,
                                       featuredGlass:
+                                          !_isCoachViewer &&
                                           i == _selectedOfferIndex &&
                                           hold == null,
                                       discountPercent: itemDiscountPercent,
@@ -1455,6 +1459,7 @@ class _MembershipTierPerk {
 class _OfferPackageCard extends StatelessWidget {
   const _OfferPackageCard({
     required this.offer,
+    required this.readOnly,
     required this.selected,
     required this.isPopular,
     required this.featuredGlass,
@@ -1466,6 +1471,7 @@ class _OfferPackageCard extends StatelessWidget {
   });
 
   final CoachRecord offer;
+  final bool readOnly;
   final bool selected;
   final bool isPopular;
   final bool featuredGlass;
@@ -1624,14 +1630,14 @@ class _OfferPackageCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (selected)
+              if (!readOnly) const SizedBox(width: 8),
+              if (!readOnly && selected)
                 const CoachingPill(
                   label: 'Đã chọn',
                   tone: CoachingPillTone.coral,
                   icon: Icons.check_rounded,
                 )
-              else
+              else if (!readOnly)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 11,
