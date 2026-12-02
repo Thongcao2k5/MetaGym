@@ -170,20 +170,9 @@ class ProfileSubPageScaffold extends StatelessWidget {
                 ),
                 if (bottomBar != null)
                   Container(
+                    key: const Key('profile-subpage-bottom-dock'),
                     width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).brightness == Brightness.light
-                          ? colors.overlayGlass
-                          : const Color(0xF0181513),
-                      border: Border(
-                        top: BorderSide(
-                          color: colors.metricPanelBorder.withValues(
-                            alpha: 0.65,
-                          ),
-                          width: 1,
-                        ),
-                      ),
-                    ),
+                    color: Colors.transparent,
                     child: SafeArea(
                       top: false,
                       child: Padding(

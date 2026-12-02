@@ -1109,20 +1109,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                 // BOTTOM CHECKOUT BAR: CTA toàn chiều rộng khớp 1.2c (chỉ VNPay thật)
                 if (reviewing)
                   Container(
+                    width: double.infinity,
+                    color: Colors.transparent,
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                    decoration: BoxDecoration(
-                      color: isLight
-                          ? palette.surfaceSolid.withValues(alpha: 0.96)
-                          : const Color(0xF215181F),
-                      border: Border(
-                        top: BorderSide(
-                          color: isLight
-                              ? palette.borderSolid
-                              : const Color(0x2EFFF6EA),
-                          width: 1,
-                        ),
-                      ),
-                    ),
                     child: SizedBox(
                       width: double.infinity,
                       height: 48,

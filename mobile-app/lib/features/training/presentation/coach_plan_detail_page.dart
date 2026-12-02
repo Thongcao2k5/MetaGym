@@ -316,16 +316,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                               ),
                               if (showBottomBar)
                                 Container(
-                                  decoration: BoxDecoration(
-                                    color: isLight
-                                        ? colors.surface
-                                        : colors.overlayGlass,
-                                    border: Border(
-                                      top: BorderSide(
-                                        color: colors.overlayGlassBorder,
-                                      ),
-                                    ),
-                                  ),
+                                  width: double.infinity,
+                                  color: Colors.transparent,
                                   child: SafeArea(
                                     top: false,
                                     child: Padding(

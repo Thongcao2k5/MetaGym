@@ -517,7 +517,6 @@ class _MemberMeasurementPageState extends State<MemberMeasurementPage> {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Scaffold(
       backgroundColor: colors.canvas,
       body: Stack(
@@ -667,16 +666,7 @@ class _MemberMeasurementPageState extends State<MemberMeasurementPage> {
                 ),
                 Container(
                   width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: isLight
-                        ? colors.overlayGlass
-                        : const Color(0xF0181513),
-                    border: Border(
-                      top: BorderSide(
-                        color: colors.metricPanelBorder.withValues(alpha: 0.65),
-                      ),
-                    ),
-                  ),
+                  color: Colors.transparent,
                   child: SafeArea(
                     top: false,
                     child: Padding(
@@ -1001,7 +991,6 @@ class _MeasurementFormPageState extends State<_MeasurementFormPage> {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Scaffold(
       backgroundColor: colors.canvas,
       body: Stack(
@@ -1159,16 +1148,7 @@ class _MeasurementFormPageState extends State<_MeasurementFormPage> {
                 ),
                 Container(
                   width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: isLight
-                        ? colors.overlayGlass
-                        : const Color(0xF0181513),
-                    border: Border(
-                      top: BorderSide(
-                        color: colors.metricPanelBorder.withValues(alpha: 0.65),
-                      ),
-                    ),
-                  ),
+                  color: Colors.transparent,
                   child: SafeArea(
                     top: false,
                     child: Padding(

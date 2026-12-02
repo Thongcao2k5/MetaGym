@@ -583,16 +583,9 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
   }
 
   Widget _buildBottomCtaDock(BuildContext context, MetaGymColors colors) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
-      decoration: BoxDecoration(
-        color: isLight ? colors.overlayGlass : const Color(0xF0181513),
-        border: Border(
-          top: BorderSide(
-            color: colors.liquidGlassBorder.withValues(alpha: 0.65),
-          ),
-        ),
-      ),
+      width: double.infinity,
+      color: Colors.transparent,
       child: SafeArea(
         top: false,
         child: Padding(

@@ -589,7 +589,6 @@ class _MemberHealthDeclarationPageState
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Scaffold(
       backgroundColor: colors.canvas,
       body: Stack(
@@ -931,18 +930,7 @@ class _MemberHealthDeclarationPageState
                 if (!_loading)
                   Container(
                     width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: isLight
-                          ? colors.overlayGlass
-                          : const Color(0xF0181513),
-                      border: Border(
-                        top: BorderSide(
-                          color: colors.liquidGlassBorder.withValues(
-                            alpha: 0.65,
-                          ),
-                        ),
-                      ),
-                    ),
+                    color: Colors.transparent,
                     child: SafeArea(
                       top: false,
                       child: Padding(

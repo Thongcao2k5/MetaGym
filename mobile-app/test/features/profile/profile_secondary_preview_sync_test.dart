@@ -489,6 +489,40 @@ void main() {
         expect(decoration?.color, MetaGymTheme.brandOrangeAccessible);
       },
     );
+
+    testWidgets(
+      'keeps pinned bottom CTA dock transparent over background in Light and Dark themes',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          await tester.pumpWidget(
+            wrapScreen(
+              brightness: brightness,
+              child: AppSettingsDetailPage(
+                unitSystem: 'cm / kg',
+                workoutReminderEnabled: true,
+                reminderTime: '18:00',
+                onSave: (_, _, _) {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final dockFinder = find.byKey(
+            const Key('profile-subpage-bottom-dock'),
+          );
+          expect(dockFinder, findsOneWidget);
+          final dockContainer = tester.widget<Container>(dockFinder);
+          expect(dockContainer.decoration, isNull);
+          expect(dockContainer.color, Colors.transparent);
+          expect(find.byKey(const Key('app-settings-save-btn')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 
   group('5.14 SupportInfoDetailPage preview sync & interactions', () {

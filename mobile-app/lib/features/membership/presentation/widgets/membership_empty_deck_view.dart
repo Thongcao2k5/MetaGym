@@ -727,18 +727,9 @@ class _MembershipEmptyDeckViewState extends State<MembershipEmptyDeckView> {
 
         // Bottom CTA Dock cố định
         Container(
+          width: double.infinity,
+          color: Colors.transparent,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-          decoration: BoxDecoration(
-            color: isLight
-                ? palette.surfaceSolid.withValues(alpha: 0.96)
-                : const Color(0xE615181F),
-            border: Border(
-              top: BorderSide(
-                color: isLight ? palette.borderSolid : const Color(0x26FFF6EA),
-                width: 1,
-              ),
-            ),
-          ),
           child: SizedBox(
             width: double.infinity,
             height: 50,
