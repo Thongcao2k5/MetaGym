@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcryptjs';
 
 import { createAdminUsersRouter } from '../src/routes/admin-users.routes.js';
 import { createUsersRouter } from '../src/routes/users.routes.js';
@@ -201,6 +202,17 @@ function createMockDb() {
       const prof = profiles.get(params[0]);
       return { rows: prof ? [{ user_id: prof.user_id }] : [] };
     }
+    if (text.startsWith('SELECT id, full_name, role FROM users')) {
+      const user = users.get(params[0]);
+      const allowed = user && ['MEMBER', 'COACH'].includes(user.role)
+        && (!text.includes("AND role = 'COACH'") || user.role === 'COACH');
+      return { rows: allowed ? [{ ...user }] : [] };
+    }
+    if (text.startsWith('UPDATE users SET password_hash = $1, session_version = session_version + 1')) {
+      const user = users.get(params[1]);
+      users.set(params[1], { ...user, password_hash: params[0], session_version: user.session_version + 1 });
+      return { rows: [] };
+    }
     if (text.startsWith('UPDATE users SET ')) {
       const targetId = params[params.length - 1];
       const user = users.get(targetId);
@@ -390,6 +402,78 @@ async function patchUser(baseUrl, token, userId, body) {
   });
   return { status: res.status, body: await res.json() };
 }
+
+async function resetAccount(baseUrl, token, userId, body = {}) {
+  const res = await fetch(`${baseUrl}/admin/users/${userId}/password-resets`, {
+    method: 'POST',
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json(), cacheControl: res.headers.get('cache-control') };
+}
+
+for (const [role, userId] of [['MEMBER', MEMBER_ID], ['COACH', COACH_ID]]) {
+  test(`Admin sets ${role} password, revokes old session and excludes credentials from audit`, async () => {
+    const db = createMockDb();
+    const beforeProfile = structuredClone(db.profiles.get(MEMBER_ID));
+    const password = 'AdminAssigned123!';
+    const oldToken = jwt.sign({ role, sessionVersion: 0 }, JWT_SECRET, {
+      algorithm: 'HS256', audience: 'meta-gym-clients', issuer: 'meta-gym-api', subject: userId,
+    });
+    await withServer(db, async ({ baseUrl, token }) => {
+      const result = await resetAccount(baseUrl, token, userId, { password });
+      assert.equal(result.status, 201);
+      assert.equal(result.cacheControl, 'no-store');
+      assert.equal(result.body.data.temporaryPassword, password);
+      const stored = db.users.get(userId);
+      assert.notEqual(stored.password_hash, password);
+      assert.equal(await bcrypt.compare(password, stored.password_hash), true);
+      assert.equal(stored.session_version, 1);
+      const oldSession = await fetch(`${baseUrl}/users/me`, { headers: { authorization: `Bearer ${oldToken}` } });
+      assert.equal(oldSession.status, 401);
+      assert.equal(db.auditLogs.at(-1).action, `${role}_PASSWORD_RESET`);
+      assert.deepEqual(db.auditLogs.at(-1).metadata, { sessionRevoked: true });
+      const serialized = JSON.stringify(db.auditLogs);
+      for (const secret of [password, stored.password_hash, 'temporaryPassword', 'passwordHash']) {
+        assert.equal(serialized.includes(secret), false);
+      }
+      assert.deepEqual(db.profiles.get(MEMBER_ID), beforeProfile);
+    });
+  });
+}
+
+test('Admin can generate a Member temporary password and cannot reset Admin or unknown targets', async () => {
+  const db = createMockDb();
+  await withServer(db, async ({ baseUrl, token }) => {
+    const result = await resetAccount(baseUrl, token, MEMBER_ID);
+    assert.equal(result.status, 201);
+    assert.ok(result.body.data.temporaryPassword.length >= 20);
+    assert.equal(await bcrypt.compare(result.body.data.temporaryPassword, db.users.get(MEMBER_ID).password_hash), true);
+    assert.equal((await resetAccount(baseUrl, token, ADMIN_ID)).status, 404);
+    assert.equal((await resetAccount(baseUrl, token, '55555555-5555-4555-8555-555555555555')).status, 404);
+    assert.equal((await resetAccount(baseUrl, token, 'not-uuid')).status, 422);
+  });
+});
+
+test('Password reset validates inputs and remains Admin-only', async () => {
+  const db = createMockDb();
+  await withServer(db, async ({ baseUrl, token }) => {
+    assert.equal((await resetAccount(baseUrl, null, MEMBER_ID)).status, 401);
+    for (const [role, id] of [['MEMBER', MEMBER_ID], ['COACH', COACH_ID], ['STAFF', OTHER_USER_ID]]) {
+      db.users.get(id).role = role;
+      const deniedToken = jwt.sign({ role, sessionVersion: 0 }, JWT_SECRET, {
+        algorithm: 'HS256', audience: 'meta-gym-clients', issuer: 'meta-gym-api', subject: id,
+      });
+      assert.equal((await resetAccount(baseUrl, deniedToken, MEMBER_ID)).status, 403, role);
+    }
+    for (const body of [{ password: '' }, { password: 'weak' }, { password: 'NoDigitsHere' },
+      { password: `Aa1${'é'.repeat(35)}` }, { password: 'ValidPass123!', role: 'ADMIN' }]) {
+      assert.equal((await resetAccount(baseUrl, token, MEMBER_ID, body)).status, 422);
+    }
+    assert.equal(db.users.get(MEMBER_ID).session_version, 0);
+    assert.equal(db.auditLogs.length, 0);
+  });
+});
 
 test('Admin updates operational contact fields without exposing or changing Member profile', async () => {
   const db = createMockDb();

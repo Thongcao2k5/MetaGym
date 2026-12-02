@@ -69,6 +69,10 @@ const statusPatch = z.strictObject({
   reason: z.string().trim().min(1).max(500).optional(),
 });
 
+const accountPasswordReset = z.strictObject({
+  password: coachCreate.shape.password.optional(),
+});
+
 function fail(response, status, code, message, details = {}) {
   return response.status(status).json({ error: { code, details, message } });
 }
@@ -658,12 +662,13 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
     } finally { client.release(); }
   });
 
-  router.post('/coaches/:coachId/password-resets', async (request, response) => {
-    if (!uuid.safeParse(request.params.coachId).success ||
-      !z.strictObject({}).safeParse(request.body ?? {}).success) {
+  async function resetAccountPassword(request, response, { coachOnly = false } = {}) {
+    const userId = request.params.userId ?? request.params.coachId;
+    const parsed = (coachOnly ? z.strictObject({}) : accountPasswordReset).safeParse(request.body ?? {});
+    if (!uuid.safeParse(userId).success || !parsed.success) {
       return fail(response, 422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ');
     }
-    const temporaryPassword = `A1a${randomBytes(18).toString('base64url')}`;
+    const temporaryPassword = parsed.data.password ?? `A1a${randomBytes(18).toString('base64url')}`;
     const hash = await bcrypt.hash(temporaryPassword, 12);
     const client = await database.connect().catch(() => null);
     if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
@@ -673,39 +678,48 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         await client.query('ROLLBACK');
         return fail(response, 401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hiệu lực');
       }
-      const coach = await client.query(
-        `SELECT id, full_name FROM users WHERE id = $1 AND role = 'COACH' FOR UPDATE`,
-        [request.params.coachId],
+      const account = await client.query(
+        `SELECT id, full_name, role FROM users WHERE id = $1
+         AND role IN ('MEMBER', 'COACH') ${coachOnly ? "AND role = 'COACH'" : ''} FOR UPDATE`,
+        [userId],
       );
-      if (!coach.rows.length) {
+      if (!account.rows.length) {
         await client.query('ROLLBACK');
-        return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy Coach');
+        return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy tài khoản');
       }
+      const target = account.rows[0];
+      const roleLabel = target.role === 'COACH' ? 'Coach' : 'Hội viên';
       await client.query(
         `UPDATE users SET password_hash = $1, session_version = session_version + 1
          WHERE id = $2`,
-        [hash, request.params.coachId],
+        [hash, userId],
       );
       await audit(
         client,
         request.authUser.id,
-        'COACH_PASSWORD_RESET',
-        request.params.coachId,
-        `Đặt lại mật khẩu tạm cho Coach: ${coach.rows[0].full_name}`,
+        `${target.role}_PASSWORD_RESET`,
+        userId,
+        `Đặt lại mật khẩu cho ${roleLabel}: ${target.full_name}`,
         { sessionRevoked: true },
       );
       await client.query('COMMIT');
-      return response.status(201).json({
+      return response.status(201).set('Cache-Control', 'no-store').json({
         data: {
           temporaryPassword,
-          reminder: PASSWORD_RESET_REMINDER,
+          reminder: target.role === 'COACH' ? PASSWORD_RESET_REMINDER
+            : 'Hãy gửi mật khẩu cho Hội viên qua kênh nội bộ và nhắc Hội viên đổi mật khẩu sau khi đăng nhập.',
         },
       });
     } catch {
       await client.query('ROLLBACK').catch(() => {});
-      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không đặt lại được mật khẩu Coach');
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không đặt lại được mật khẩu tài khoản');
     } finally { client.release(); }
-  });
+  }
+
+  router.post('/users/:userId/password-resets', (request, response) =>
+    resetAccountPassword(request, response));
+  router.post('/coaches/:coachId/password-resets', (request, response) =>
+    resetAccountPassword(request, response, { coachOnly: true }));
 
   router.post('/users/:userId/avatar',
     raw({ type: ['image/png', 'image/jpeg', 'image/webp', 'application/octet-stream'], limit: 5 * 1024 * 1024 }),

@@ -104,6 +104,7 @@
 | `PATCH /api/v1/admin/users/:userId` | `ADMIN` | Sửa `fullName`, `phone`. **Từ chối `memberLimit`** (`422 VALIDATION_ERROR` vì `z.strictObject` không cho phép sửa trần cứng 8). | `USER_UPDATED` |
 | `PATCH /api/v1/admin/users/:userId/status` | `ADMIN` | Khóa (`DISABLED`, bắt buộc `reason` 1–500 ký tự) hoặc Mở khóa (`ACTIVE`). Thực thi nguyên tử toàn bộ hiệu ứng **D1** (Coach) hoặc **D4** (Member) theo thứ tự lock chuẩn T2 §4. | `USER_DISABLED` / `USER_ENABLED` |
 | `POST /api/v1/admin/coaches/:coachId/password-resets` | `ADMIN` | Sinh mật khẩu tạm 1 lần, tăng `session_version + 1` thu hồi phiên cũ. Trả `{ temporaryPassword, reminder: "Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập." }`. Không lưu `temporaryPassword` vào audit log. | `COACH_PASSWORD_RESET` |
+| `POST /api/v1/admin/users/:userId/password-resets` | `ADMIN` | Quản lý mật khẩu tài khoản Member/Coach. Body `{}` để sinh mật khẩu tạm hoặc `{ password }` để đặt mật khẩu do Admin nhập (ít nhất 8 ký tự, hoa/thường/số, tối đa 72 byte UTF-8). Trả `201 { data: { temporaryPassword, reminder } }`, `Cache-Control: no-store`; tăng `session_version` thu hồi phiên cũ. Không đổi role/trạng thái, không ghi mật khẩu hoặc hash vào audit. Route Coach cũ tiếp tục hỗ trợ body rỗng. | `MEMBER_PASSWORD_RESET` / `COACH_PASSWORD_RESET` |
 
 #### Ví dụ Request/Response `PATCH /api/v1/admin/users/:coachId/status` (Khóa Coach — D1)
 - **Request:**

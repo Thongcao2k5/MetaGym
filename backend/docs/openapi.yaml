@@ -854,8 +854,63 @@ paths:
             type: string
             format: uuid
       responses:
-        "200":
+        "201":
           description: Đã đặt lại mật khẩu tạm thời
+  /admin/users/{userId}/password-resets:
+    post:
+      tags:
+        - 18. Admin Operations, Dashboard & Audit
+      summary: Admin đặt lại mật khẩu tài khoản Member hoặc Coach
+      description: >-
+        Chỉ ADMIN. Body rỗng sinh mật khẩu tạm; password tùy chọn cho phép Admin nhập mật khẩu mới.
+        Mật khẩu có ít nhất 8 ký tự, chữ hoa, chữ thường và chữ số, tối đa 72 byte UTF-8.
+        Thu hồi toàn bộ phiên cũ bằng session_version. Mật khẩu chỉ trả trong response này,
+        Cache-Control no-store; audit chỉ lưu sessionRevoked, không lưu mật khẩu/hash.
+        Không đổi trạng thái tài khoản hoặc cấp quyền truy cập hồ sơ thể trạng riêng tư.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                password:
+                  type: string
+                  minLength: 8
+                  format: password
+                  writeOnly: true
+      responses:
+        "201":
+          description: Đã đổi mật khẩu và thu hồi phiên cũ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      temporaryPassword:
+                        type: string
+                        description: Mật khẩu cấp lại, chỉ được trả tại thao tác này
+                      reminder:
+                        type: string
+        "401":
+          description: Phiên đăng nhập không hợp lệ
+        "403":
+          description: Người dùng không phải Admin
+        "404":
+          description: Không tìm thấy Member hoặc Coach
+        "422":
+          description: Dữ liệu hoặc mật khẩu không hợp lệ
   /admin/dashboard:
     get:
       tags:
