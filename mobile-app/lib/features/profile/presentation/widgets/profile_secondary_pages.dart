@@ -2179,7 +2179,9 @@ class SupportInfoDetailPage extends StatelessWidget {
     if (action == null) return;
     switch (action) {
       case _SupportContactChannel.chat:
-        onShowToast('Đã mở phòng chat Hỗ trợ Meta Gym');
+        onShowToast(
+          'Chat CSKH chưa khả dụng. Vui lòng gọi hotline hoặc gửi email.',
+        );
       case _SupportContactChannel.call:
         onShowToast('Đang kết nối tổng đài Meta Gym 1900 6868...');
         if (!MetaGymTheme.isFlutterTestEnvironment) {
@@ -2955,14 +2957,6 @@ Future<_SupportContactChannel?> _showSupportContactDialog(
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  flex: 0,
-                  child: _StatusPill(
-                    label: '● Trực tuyến',
-                    accentColor: colors.success,
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 4),
@@ -2975,9 +2969,9 @@ Future<_SupportContactChannel?> _showSupportContactDialog(
               key: const Key('support-channel-chat'),
               svgAsset: MetaGymIcons.commChat,
               accentColor: MetaGymTheme.brandOrange,
-              highlighted: true,
-              title: 'Chat trực tuyến với CSKH',
-              subtitle: 'Phản hồi nhanh trong ~2 phút',
+              highlighted: false,
+              title: 'Chat CSKH · Chưa khả dụng',
+              subtitle: 'Vui lòng gọi hotline hoặc gửi email',
               onTap: () => Navigator.of(ctx).pop(_SupportContactChannel.chat),
             ),
             const SizedBox(height: 8),

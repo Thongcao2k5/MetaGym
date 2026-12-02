@@ -426,10 +426,7 @@ void main() {
           greaterThanOrEqualTo(4.5),
         );
         expect(
-          _contrastRatio(
-            MetaGymTheme.onPrimary,
-            MetaGymTheme.lightPrimaryText,
-          ),
+          _contrastRatio(MetaGymTheme.onPrimary, MetaGymTheme.lightPrimaryText),
           greaterThanOrEqualTo(4.5),
         );
 
@@ -487,7 +484,8 @@ void main() {
               ),
             )
             .first;
-        final decoration = selectedSegmentContainer.decoration as BoxDecoration?;
+        final decoration =
+            selectedSegmentContainer.decoration as BoxDecoration?;
         expect(decoration?.color, MetaGymTheme.brandOrangeAccessible);
       },
     );
@@ -537,14 +535,19 @@ void main() {
         await tester.tap(find.byKey(const Key('support-contact-btn')));
         await tester.pumpAndSettle();
         expect(find.text('Liên hệ Hỗ trợ Meta Gym'), findsOneWidget);
-        expect(find.text('● Trực tuyến'), findsOneWidget);
-        expect(find.text('Chat trực tuyến với CSKH'), findsOneWidget);
+        expect(find.text('● Trực tuyến'), findsNothing);
+        expect(find.text('Chat CSKH · Chưa khả dụng'), findsOneWidget);
+        expect(find.text('Phản hồi nhanh trong ~2 phút'), findsNothing);
         expect(find.text('Gọi Hotline 1900 6868'), findsOneWidget);
         expect(find.text('Gửi Email CSKH'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('support-channel-chat')));
         await tester.pumpAndSettle();
-        expect(toasts.last, 'Đã mở phòng chat Hỗ trợ Meta Gym');
+        expect(
+          toasts.last,
+          'Chat CSKH chưa khả dụng. Vui lòng gọi hotline hoặc gửi email.',
+        );
+        expect(toasts, isNot(contains('Đã mở phòng chat Hỗ trợ Meta Gym')));
 
         // Re-open and test Hotline channel
         await tester.tap(find.byKey(const Key('support-contact-btn')));
