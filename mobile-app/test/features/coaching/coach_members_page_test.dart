@@ -36,6 +36,16 @@ void main() {
     expect(find.text('Chờ đối tác phản hồi (72h)'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại'));
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('members-pending-termination-banner')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('members-termination-badge')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('members-termination-requests-btn')));
+    await tester.pumpAndSettle();
     expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
     expect(find.text('Chờ đối tác phản hồi (72h)'), findsOneWidget);
   });

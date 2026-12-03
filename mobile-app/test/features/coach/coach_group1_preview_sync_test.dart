@@ -173,9 +173,17 @@ void main() {
               expect(find.text('META GYM · COACH'), findsOneWidget);
               expect(find.text('Hội viên của tôi'), findsOneWidget);
               expect(find.text('Công suất phụ trách 1:1'), findsOneWidget);
-              expect(find.text('Hiệu lực'), findsOneWidget);
-              expect(find.text('Chờ xử lý'), findsOneWidget);
-              expect(find.text('Suất trống'), findsOneWidget);
+              expect(find.text('Đang dạy'), findsOneWidget);
+              expect(find.text('Còn trống'), findsOneWidget);
+              expect(
+                find.byKey(const Key('members-termination-requests-btn')),
+                findsOneWidget,
+              );
+              expect(
+                find.byKey(const Key('members-pending-termination-banner')),
+                findsOneWidget,
+              );
+              expect(find.text('Chờ xử lý'), findsNothing);
 
               await tester.scrollUntilVisible(
                 find.text('Nguyễn Minh Quân'),
@@ -208,7 +216,7 @@ void main() {
             },
           );
 
-          // Filter interactions
+          // Filter interactions & dedicated CoachTerminationRequestsPage
           tester.view.physicalSize = const Size(390, 844);
           tester.view.devicePixelRatio = 1.0;
           addTearDown(tester.view.reset);
@@ -227,16 +235,30 @@ void main() {
           expect(find.text('Nguyễn Minh Quân'), findsNothing);
           expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
 
-          await tester.tap(find.byKey(const Key('members-filter-pending')));
+          await tester.tap(find.byKey(const Key('members-filter-active')));
           await tester.pumpAndSettle();
+          expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Phạm Quốc Bảo'), findsNothing);
-          expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
-          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
 
           await tester.tap(find.byKey(const Key('members-filter-all')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const Key('members-termination-requests-btn')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
+          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
+
+          await tester.tap(find.byKey(const Key('termination-filter-resolved')));
+          await tester.pumpAndSettle();
+          expect(find.text('Đỗ Khánh Linh'), findsNothing);
+
+          await tester.tap(find.byKey(const Key('termination-filter-pending')));
+          await tester.pumpAndSettle();
+          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
         },
       );
 
