@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_action_button.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:provider/provider.dart';
@@ -83,6 +84,25 @@ class CoachingProtectedImage extends StatefulWidget {
     _cacheVersion.value++;
   }
 
+  /// Tải sẵn ảnh vào RAM cache ngay từ pha Splash để hiển thị tức thì.
+  static Future<void> prewarm(ApiClient client, String? url) async {
+    final trimmed = url?.trim();
+    if (trimmed == null || trimmed.isEmpty) return;
+    final resolved = trimmed.startsWith('/')
+        ? client.resolveServerPath(trimmed).toString()
+        : trimmed;
+    if (_CoachingProtectedImageState._imageCache.containsKey(resolved)) {
+      return;
+    }
+    try {
+      final bytes = await client.getBytes(resolved);
+      if (bytes == null || bytes.isEmpty) return;
+      _CoachingProtectedImageState._storeCachedBytes(resolved, bytes);
+    } catch (_) {
+      // Lỗi tải trước ảnh không chặn luồng chính.
+    }
+  }
+
   final String? url;
   final Widget fallback;
   final double? width;
@@ -136,6 +156,15 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
     }
   }
 
+  static Uint8List _storeCachedBytes(String resolved, List<int> bytes) {
+    final data = Uint8List.fromList(bytes);
+    if (_imageCache.length >= _maxCachedImages) {
+      _imageCache.remove(_imageCache.keys.first);
+    }
+    _imageCache[resolved] = data;
+    return data;
+  }
+
   void _syncFuture() {
     final url = widget.url;
     if (url == null || url.isEmpty || _bytesFuture != null) return;
@@ -153,12 +182,7 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
         .getBytes(resolved)
         .then((bytes) {
           if (bytes == null || bytes.isEmpty) return null;
-          final data = Uint8List.fromList(bytes);
-          if (_imageCache.length >= _maxCachedImages) {
-            _imageCache.remove(_imageCache.keys.first);
-          }
-          _imageCache[resolved] = data;
-          return data;
+          return _storeCachedBytes(resolved, bytes);
         })
         .catchError((_) => null);
   }
@@ -170,6 +194,17 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
     return FutureBuilder<Uint8List?>(
       future: future,
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            widget.width != null &&
+            widget.height != null) {
+          return MetaGymSkeletonScope(
+            child: MetaGymSkeletonBox(
+              width: widget.width,
+              height: widget.height!,
+              borderRadius: widget.borderRadius ?? BorderRadius.zero,
+            ),
+          );
+        }
         final bytes = snapshot.data;
         if (bytes == null || bytes.isEmpty) return widget.fallback;
         final image = Image.memory(

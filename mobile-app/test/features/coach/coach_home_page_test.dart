@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,11 +16,17 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/coach/data/coach_home_preload_store.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_home_page.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_requests_service.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   for (final width in [375.0, 768.0]) {
@@ -428,6 +435,283 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'shows full-page loading skeletons without default fallback text while APIs are pending',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gate = Completer<void>();
+      final adapter = _CoachHomeAdapter(gate: gate);
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+
+      await tester.pumpWidget(
+        MetaGymApp(sessionController: controller, apiClient: api),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-bento-skeleton')), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-today-skeleton')), findsOneWidget);
+      expect(
+        find.byKey(const Key('coach-home-management-skeleton')),
+        findsOneWidget,
+      );
+
+      expect(find.text('0 ngày dạy'), findsNothing);
+      expect(find.text('Gói tập PT 1:1'), findsNothing);
+      expect(find.text('Hôm nay chưa có ca dạy nào được đặt.'), findsNothing);
+      expect(find.text('Đang mở 0/7 ngày · Khung 90 phút'), findsNothing);
+      expect(find.text('Chưa chặn khung giờ nào'), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.byKey(const Key('coach-home-bento-skeleton')), findsNothing);
+      expect(find.byKey(const Key('coach-home-today-skeleton')), findsNothing);
+      expect(
+        find.byKey(const Key('coach-home-management-skeleton')),
+        findsNothing,
+      );
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('1 ngày dạy'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'consumes ready CoachHomePreloadStore snapshot immediately with 0 skeletons and 0 HTTP calls',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _CoachHomeAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+      await tester.runAsync(() => controller.restore());
+
+      final preloadStore = CoachHomePreloadStore()
+        ..save(
+          CoachHomePreloadSnapshot(
+            userId: 'coach-1',
+            profile: const CoachProfile(
+              id: 'coach-1',
+              fullName: 'Lê Hoàng Nam',
+              memberLimit: 8,
+              usedSlots: 6,
+              availableSlots: 2,
+              specialties: ['Tăng cơ'],
+            ),
+            members: const [],
+            trainingSessions: const [],
+            hasSessionsUpdate: true,
+            v2Bookings: const [],
+            hasBookingsUpdate: true,
+            notifications: const [],
+            offers: const [
+              {
+                'code': 'BASIC',
+                'name': 'Gói PT Cơ bản',
+                'sessionCount': 8,
+                'durationDays': 30,
+                'price': 3200000,
+                'status': 'ACTIVE',
+              },
+            ],
+            workDays: const [],
+            blocks: const [],
+            hasBlocksUpdate: true,
+            hasLiveApi: true,
+            loadedAt: DateTime.now(),
+          ),
+        );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+            Provider<CoachHomePreloadStore>.value(value: preloadStore),
+            Provider<CoachRequestsService>.value(value: CoachRequestsApi(api)),
+            Provider<CoachMembersService>.value(value: CoachMembersApi(api)),
+            Provider<CoachSessionsService>.value(value: CoachSessionsApi(api)),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'joins in-flight CoachHomePreloadStore load without duplicate HTTP requests',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _CoachHomeAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+      await tester.runAsync(() => controller.restore());
+
+      final completer = Completer<CoachHomePreloadSnapshot>();
+      final preloadStore = CoachHomePreloadStore();
+      unawaited(preloadStore.runOrJoin('coach-1', () => completer.future));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+            Provider<CoachHomePreloadStore>.value(value: preloadStore),
+            Provider<CoachRequestsService>.value(value: CoachRequestsApi(api)),
+            Provider<CoachMembersService>.value(value: CoachMembersApi(api)),
+            Provider<CoachSessionsService>.value(value: CoachSessionsApi(api)),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+
+      completer.complete(
+        CoachHomePreloadSnapshot(
+          userId: 'coach-1',
+          profile: const CoachProfile(
+            id: 'coach-1',
+            fullName: 'Lê Hoàng Nam',
+            memberLimit: 8,
+            usedSlots: 6,
+            availableSlots: 2,
+            specialties: ['Tăng cơ'],
+          ),
+          members: const [],
+          trainingSessions: const [],
+          hasSessionsUpdate: true,
+          v2Bookings: const [],
+          hasBookingsUpdate: true,
+          notifications: const [],
+          offers: const [
+            {
+              'code': 'BASIC',
+              'name': 'Gói PT Cơ bản',
+              'sessionCount': 8,
+              'durationDays': 30,
+              'price': 3200000,
+              'status': 'ACTIVE',
+            },
+          ],
+          workDays: const [],
+          blocks: const [],
+          hasBlocksUpdate: true,
+          hasLiveApi: true,
+          loadedAt: DateTime.now(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CoachingProtectedImage.prewarm populates RAM cache so Coach header renders avatar immediately',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      CoachingProtectedImage.evict();
+      final adapter = _CoachHomeAdapter(serveAvatarBytes: true);
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      const userWithAvatar = AuthUser(
+        id: 'coach-1',
+        email: 'coach@metagym.test',
+        fullName: 'Lê Hoàng Nam',
+        role: UserRole.coach,
+        status: 'ACTIVE',
+        avatarUrl: '/api/v1/users/coach-1/avatar',
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => userWithAvatar,
+      );
+      await tester.runAsync(() async {
+        await controller.restore();
+        await CoachingProtectedImage.prewarm(api, userWithAvatar.avatarUrl);
+      });
+      expect(adapter.avatarFetches, 1);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(previewMode: true, useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('coach-home-avatar-btn')),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+      expect(adapter.avatarFetches, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _MemoryTokenStorage implements TokenStorage {
@@ -451,6 +735,7 @@ class _CoachHomeAdapter implements HttpClientAdapter {
     this.usedSlots = 6,
     this.availableSlots = 2,
     this.serveAvatarBytes = false,
+    this.gate,
   });
 
   static final Uint8List _transparentPng = base64Decode(
@@ -461,7 +746,9 @@ class _CoachHomeAdapter implements HttpClientAdapter {
   final int usedSlots;
   final int availableSlots;
   final bool serveAvatarBytes;
+  final Completer<void>? gate;
   int avatarFetches = 0;
+  int nonAvatarCalls = 0;
 
   @override
   Future<ResponseBody> fetch(
@@ -478,6 +765,10 @@ class _CoachHomeAdapter implements HttpClientAdapter {
           Headers.contentTypeHeader: ['image/png'],
         },
       );
+    }
+    nonAvatarCalls++;
+    if (gate != null && !gate!.isCompleted) {
+      await gate!.future;
     }
     final nowUtc = DateTime.now().toUtc();
     final gymNow = nowUtc.add(const Duration(hours: 7));

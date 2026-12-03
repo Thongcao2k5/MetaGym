@@ -6,6 +6,7 @@ import 'package:meta_gym_app/app/app_router.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_cache_interceptor.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/network/metagym_realtime.dart';
 import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/storage/offline_mutation_queue.dart';
@@ -22,12 +23,16 @@ import 'package:meta_gym_app/features/auth/presentation/auth_controller.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/catalog/data/catalog_api.dart';
 import 'package:meta_gym_app/features/catalog/data/catalog_service.dart';
+import 'package:meta_gym_app/features/coach/data/coach_home_preload_store.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_requests_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/member/data/member_home_preload_store.dart';
 import 'package:meta_gym_app/features/membership/data/loyalty_api.dart';
 import 'package:meta_gym_app/features/membership/data/loyalty_service.dart';
@@ -143,6 +148,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   late final OfflineSyncManager _offlineSyncManager;
   late final ApiClient _apiClient;
   late final MemberHomePreloadStore _memberHomePreloadStore;
+  late final CoachHomePreloadStore _coachHomePreloadStore;
   String? _prewarmedUserId;
   bool _isAppForeground = true;
   Timer? _plansSyncTimer;
@@ -189,6 +195,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     _themeModeController.restore();
     _apiCacheStatus = ApiCacheStatusController();
     _memberHomePreloadStore = MemberHomePreloadStore();
+    _coachHomePreloadStore = CoachHomePreloadStore();
     if (widget.sessionController case final injected?) {
       _sessionController = injected;
       _apiClient =
@@ -215,6 +222,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         authApi.loadCurrentUser,
         onClearCache: () async {
           _memberHomePreloadStore.clear();
+          _coachHomePreloadStore.clear();
           await _apiClient.clearCache();
         },
         onOfflineSessionRestored: _apiCacheStatus.recordCacheFallback,
@@ -418,10 +426,143 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   }
 
   void _handleUserPreloadedDuringSplash(AuthUser user) {
-    if (MetaGymTheme.isFlutterTestEnvironment || user.role != UserRole.member) {
-      return;
+    if (MetaGymTheme.isFlutterTestEnvironment) return;
+    if (user.role == UserRole.member) {
+      unawaited(_preloadMemberHomeDuringSplash(user.id));
+    } else if (user.role == UserRole.coach) {
+      unawaited(_preloadCoachHomeDuringSplash(user));
     }
-    unawaited(_preloadMemberHomeDuringSplash(user.id));
+  }
+
+  Future<void> _preloadCoachHomeDuringSplash(AuthUser user) async {
+    await _coachHomePreloadStore.runOrJoin(user.id, () async {
+      final coachId = user.id;
+      final useV2Api =
+          _coachSessionsService is CoachSessionsApi &&
+          _coachRequestsService is CoachRequestsApi &&
+          _coachMembersService is CoachMembersApi;
+
+      CoachProfile? profile;
+      List<CoachMemberSummary> members = const [];
+      List<TrainingSession> trainingSessions = const [];
+      var hasSessionsUpdate = false;
+      List<CoachRecord> v2Bookings = const [];
+      var hasBookingsUpdate = false;
+      List<CoachRecord> notifications = const [];
+      List<CoachRecord> offers = const [];
+      List<CoachRecord> workDays = const [];
+      List<CoachRecord> blocks = const [];
+      var hasBlocksUpdate = false;
+      Object? firstError;
+
+      final api = useV2Api ? CoachV2Api(_apiClient) : null;
+
+      await Future.wait<void>([
+        if (coachId.isNotEmpty)
+          () async {
+            try {
+              profile = await _coachRequestsService.getCoach(coachId);
+            } catch (error) {
+              if (error is ApiException || useV2Api) {
+                firstError ??= error;
+              }
+            }
+          }(),
+        () async {
+          try {
+            members = await _coachMembersService.getMembers();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            trainingSessions = await _coachSessionsService.getAll();
+            hasSessionsUpdate = true;
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        if (api != null) ...[
+          () async {
+            try {
+              v2Bookings = await api.list('/coach-bookings');
+              hasBookingsUpdate = true;
+            } catch (error) {
+              firstError ??= error;
+            }
+          }(),
+          () async {
+            try {
+              notifications = await api.list('/coach-notifications');
+            } catch (error) {
+              firstError ??= error;
+            }
+          }(),
+          () async {
+            try {
+              offers = await api.list('/coach-packages');
+            } catch (error) {
+              firstError ??= error;
+            }
+          }(),
+          if (coachId.isNotEmpty)
+            () async {
+              try {
+                final schedule = await api.get('/coaches/$coachId/work-slots');
+                workDays = (schedule['days'] as List? ?? const [])
+                    .map((row) => Map<String, dynamic>.from(row as Map))
+                    .toList();
+              } catch (error) {
+                firstError ??= error;
+              }
+            }(),
+          () async {
+            try {
+              blocks = await api.list('/coach-bookings/blocks');
+              hasBlocksUpdate = true;
+            } catch (error) {
+              firstError ??= error;
+            }
+          }(),
+        ],
+        CoachingProtectedImage.prewarm(_apiClient, user.avatarUrl),
+        _notificationsController.refresh(initial: false).catchError((_) {}),
+      ]);
+
+      if (mounted &&
+          (user.avatarUrl == null || user.avatarUrl!.isEmpty) &&
+          profile?.avatarUrl != null) {
+        unawaited(CoachingProtectedImage.prewarm(_apiClient, profile!.avatarUrl));
+      }
+      if (hasBookingsUpdate && mounted) {
+        unawaited(
+          _notificationsController
+              .syncUpcomingBookings(v2Bookings)
+              .catchError((_) {}),
+        );
+      }
+
+      return CoachHomePreloadSnapshot(
+        userId: coachId,
+        profile: profile,
+        members: members,
+        trainingSessions: trainingSessions,
+        hasSessionsUpdate: hasSessionsUpdate,
+        v2Bookings: v2Bookings,
+        hasBookingsUpdate: hasBookingsUpdate,
+        notifications: notifications,
+        offers: offers,
+        workDays: workDays,
+        blocks: blocks,
+        hasBlocksUpdate: hasBlocksUpdate,
+        hasLiveApi: useV2Api,
+        loadedAt: DateTime.now(),
+        loadError: firstError == null
+            ? null
+            : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.',
+      );
+    });
   }
 
   Future<void> _preloadMemberHomeDuringSplash(String userId) async {
@@ -600,6 +741,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         user == null) {
       _prewarmedUserId = null;
       _memberHomePreloadStore.clear();
+      _coachHomePreloadStore.clear();
       return;
     }
     if (_prewarmedUserId == user.id) return;
@@ -681,6 +823,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       providers: [
         Provider<ApiClient>.value(value: _apiClient),
         Provider<MemberHomePreloadStore>.value(value: _memberHomePreloadStore),
+        Provider<CoachHomePreloadStore>.value(value: _coachHomePreloadStore),
         ChangeNotifierProvider<ApiCacheStatusController>.value(
           value: _apiCacheStatus,
         ),
