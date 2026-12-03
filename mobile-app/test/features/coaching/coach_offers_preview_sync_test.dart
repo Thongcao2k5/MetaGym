@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
@@ -146,6 +147,14 @@ void main() {
         expect(find.text('Đặc quyền Thẻ Vàng đang áp dụng'), findsOneWidget);
         expect(find.text('-5%'), findsOneWidget);
         expect(find.text('Gói Chuyên Sâu 24 buổi'), findsWidgets);
+        expect(find.text('HẠNG ĐẶC QUYỀN · VIP'), findsOneWidget);
+        expect(find.text('HẠNG KHỞI ĐẦU'), findsOneWidget);
+        final iconAssets = tester
+            .widgetList<MetaGymIcon>(find.byType(MetaGymIcon))
+            .map((e) => e.asset)
+            .toList();
+        expect(iconAssets, contains(MetaGymIcons.premiumCrown));
+        expect(iconAssets, contains(MetaGymIcons.coachPkgStandard));
         expect(find.text('Phổ biến'), findsOneWidget);
         expect(find.text('8.455.000 ₫'), findsWidgets);
         expect(find.text('8.900.000 ₫'), findsWidgets);

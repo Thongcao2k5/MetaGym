@@ -398,6 +398,8 @@ class CoachSpecialtyGrid extends StatelessWidget {
     this.compact = true,
     this.accentColor,
     this.leadingIcon,
+    this.tileBackgroundColor,
+    this.tileBorderColor,
     super.key,
   });
 
@@ -407,6 +409,8 @@ class CoachSpecialtyGrid extends StatelessWidget {
   final bool compact;
   final Color? accentColor;
   final IconData? leadingIcon;
+  final Color? tileBackgroundColor;
+  final Color? tileBorderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -550,9 +554,9 @@ class CoachSpecialtyGrid extends StatelessWidget {
         vertical: compact ? 8 : 10,
       ),
       decoration: BoxDecoration(
-        color: colors.metricPanelBg,
+        color: tileBackgroundColor ?? colors.metricPanelBg,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: colors.metricPanelBorder),
+        border: Border.all(color: tileBorderColor ?? colors.metricPanelBorder),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
