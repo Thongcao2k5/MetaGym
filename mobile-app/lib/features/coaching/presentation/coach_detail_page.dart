@@ -395,14 +395,7 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
           ),
           if (hasSpecialties) ...[
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final spec in coach.specialties)
-                  CoachingPill(label: spec, tone: CoachingPillTone.neutral),
-              ],
-            ),
+            CoachSpecialtyGrid(items: coach.specialties),
           ],
           if (hasBio) ...[
             if (hasSpecialties) ...[

@@ -388,6 +388,206 @@ class CoachingPill extends StatelessWidget {
   }
 }
 
+/// Lưới chuyên môn / quyền lợi 2 cột cân đối (3 cột trên tablet >= 560px),
+/// hỗ trợ cả chế độ hiển thị tĩnh lẫn chế độ chọn nhiều (tối thiểu 44dp touch target).
+class CoachSpecialtyGrid extends StatelessWidget {
+  const CoachSpecialtyGrid({
+    required this.items,
+    this.isSelected,
+    this.onToggle,
+    this.compact = true,
+    this.accentColor,
+    this.leadingIcon,
+    super.key,
+  });
+
+  final List<String> items;
+  final bool Function(String item)? isSelected;
+  final ValueChanged<String>? onToggle;
+  final bool compact;
+  final Color? accentColor;
+  final IconData? leadingIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 560 ? 3 : 2;
+        final rowCount = (items.length + columns - 1) ~/ columns;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var r = 0; r < rowCount; r++) ...[
+              if (r > 0) const SizedBox(height: 8),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < columns; c++) ...[
+                      if (c > 0) const SizedBox(width: 8),
+                      if (r * columns + c < items.length)
+                        Expanded(
+                          child: _buildTile(
+                            context,
+                            colors,
+                            isLight,
+                            items[r * columns + c],
+                          ),
+                        )
+                      else
+                        const Expanded(child: SizedBox.shrink()),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTile(
+    BuildContext context,
+    MetaGymColors colors,
+    bool isLight,
+    String item,
+  ) {
+    if (onToggle != null) {
+      final selected = isSelected?.call(item) ?? false;
+      final borderColor = selected
+          ? MetaGymTheme.brandOrange
+          : colors.metricPanelBorder;
+
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: item,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => onToggle!(item),
+            borderRadius: BorderRadius.circular(12),
+            splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+            highlightColor: MetaGymTheme.brandOrange.withValues(alpha: 0.08),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: selected ? colors.chipActiveBg : colors.metricPanelBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: borderColor,
+                    width: selected ? 1.25 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (selected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 16,
+                        color: isLight
+                            ? colors.primaryText
+                            : MetaGymTheme.brandOrange,
+                      )
+                    else
+                      Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: colors.textSecondary.withValues(alpha: 0.45),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? colors.chipActiveText
+                              : colors.textWarmMuted,
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dotColor = accentColor ?? MetaGymTheme.brandOrange;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: compact ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (leadingIcon != null)
+            Icon(leadingIcon, size: 14, color: dotColor)
+          else
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dotColor.withValues(alpha: isLight ? 0.85 : 0.9),
+              ),
+            ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              item,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Thẻ Warm Smoked Liquid Glass dùng chung cho hệ Coaching, tự thích ứng Dark + Light.
 class CoachingGraphiteCard extends StatelessWidget {
   const CoachingGraphiteCard({

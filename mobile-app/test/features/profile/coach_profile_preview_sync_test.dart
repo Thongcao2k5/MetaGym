@@ -336,6 +336,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(CoachProfileDetailPage), findsOneWidget);
+        expect(find.byType(CoachSpecialtyGrid), findsOneWidget);
         expect(find.text('Chuyên môn'), findsWidgets);
         expect(find.text('Chuyên môn & Lịch dạy'), findsNothing);
         expect(find.byKey(const Key('coach-pro-name-field')), findsNothing);

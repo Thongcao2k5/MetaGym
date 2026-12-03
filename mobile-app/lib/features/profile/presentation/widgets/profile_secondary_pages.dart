@@ -752,20 +752,12 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tag in _allSpecialtyChips)
-                      ProfileFilterPill(
-                        label: tag,
-                        compact: true,
-                        selected: _hasSpecialty(tag),
-                        onTap: () => _toggleSpecialty(tag),
-                      ),
-                  ],
+                CoachSpecialtyGrid(
+                  items: _allSpecialtyChips,
+                  isSelected: _hasSpecialty,
+                  onToggle: _toggleSpecialty,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [

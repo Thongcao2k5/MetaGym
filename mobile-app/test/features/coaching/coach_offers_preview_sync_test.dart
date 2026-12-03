@@ -10,6 +10,7 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -124,6 +125,7 @@ void main() {
         expect(find.text('6/8'), findsOneWidget);
         expect(find.text('90 phút'), findsOneWidget);
         expect(find.text('CHUYÊN MÔN'), findsOneWidget);
+        expect(find.byType(CoachSpecialtyGrid), findsWidgets);
         expect(find.text('Hypertrophy'), findsOneWidget);
         expect(find.text('Sức mạnh'), findsOneWidget);
         expect(find.text('Tái cấu trúc cơ thể'), findsOneWidget);

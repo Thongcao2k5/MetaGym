@@ -801,44 +801,36 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
           ),
           if (specialties.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(
-              'CHUYÊN MÔN',
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
+            Row(
               children: [
-                for (final item in specialties)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.metricPanelBg,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: colors.metricPanelBorder),
-                    ),
-                    child: Text(
-                      item,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+                Expanded(
+                  child: Text(
+                    'CHUYÊN MÔN',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
                     ),
                   ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${specialties.length} lĩnh vực',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
+                ),
               ],
             ),
+            const SizedBox(height: 8),
+            CoachSpecialtyGrid(items: specialties),
           ],
           if (hasBio || hasSchedule) ...[
             Divider(
@@ -2279,48 +2271,10 @@ class _OfferPackageCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final perk in perks)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.metricPanelBg.withValues(alpha: 0.75),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: colors.metricPanelBorder.withValues(alpha: 0.75),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 13,
-                          color: colors.success,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            perk,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+            CoachSpecialtyGrid(
+              items: perks,
+              leadingIcon: Icons.check_circle_rounded,
+              accentColor: colors.success,
             ),
             if (!readOnly) ...[
               Divider(
