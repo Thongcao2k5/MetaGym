@@ -340,6 +340,15 @@ void main() {
         expect(find.byKey(const Key('coach-pro-name-field')), findsNothing);
         expect(find.byKey(const Key('coach-pro-phone-field')), findsNothing);
         expect(find.byKey(const Key('coach-pro-bio-field')), findsNothing);
+        expect(
+          find.byKey(const Key('coach-pro-specialties-field')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('coach-pro-avail-field')), findsNothing);
+        expect(
+          find.byKey(const Key('coach-pro-fixed-schedule-card')),
+          findsOneWidget,
+        );
         expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
         expect(find.byType(MetaGymMetricPanel), findsNWidgets(3));
         expect(find.text('6 năm'), findsNWidgets(2));
@@ -359,8 +368,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('4 mục'), findsOneWidget);
 
-        final saveButton = tester.widget<FilledButton>(find.byKey(const Key('coach-pro-save-btn')));
-        expect(saveButton.style!.backgroundColor!.resolve({}), MetaGymTheme.brandOrangeAccessible);
+        // Compact inline custom specialty input adds Kettlebell -> 5 mục
+        final specInput = find.byKey(const Key('coach-pro-specialty-input'));
+        final specAddBtn = find.byKey(
+          const Key('coach-pro-specialty-add-btn'),
+        );
+        await tester.ensureVisible(specAddBtn);
+        await tester.enterText(specInput, 'Kettlebell');
+        await tester.pumpAndSettle();
+        await tester.tap(specAddBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('5 mục'), findsOneWidget);
+        expect(find.text('Kettlebell'), findsOneWidget);
+        expect(tester.widget<TextField>(specInput).controller?.text, isEmpty);
+
+        final saveButton = tester.widget<FilledButton>(
+          find.byKey(const Key('coach-pro-save-btn')),
+        );
+        expect(
+          saveButton.style!.backgroundColor!.resolve({}),
+          MetaGymTheme.brandOrangeAccessible,
+        );
 
         // Structured Certificates card: shows 2 parsed certificates, supports add & remove
         expect(find.text('NASM-CPT'), findsOneWidget);
@@ -393,11 +421,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Precision Nutrition Level 1'), findsNothing);
 
-        await tester.ensureVisible(
-          find.text('Thứ 2 – Thứ 6 · 14:00 – 21:00'),
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('coach-pro-fixed-schedule-card')),
+          200,
+          scrollable: find.byType(Scrollable).first,
         );
-        await tester.tap(find.text('Thứ 2 – Thứ 6 · 14:00 – 21:00'));
-        await tester.pumpAndSettle();
+        expect(find.text('Thứ 2 – Thứ 7 · 06:00 – 20:00'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('coach-pro-save-btn')));
         await tester.pumpAndSettle();
@@ -412,12 +441,67 @@ void main() {
         );
         expect(
           service.lastUpdate?['availabilityNote'],
-          'Thứ 2 – Thứ 6 · 14:00 – 21:00',
+          'Thứ 2 – Thứ 7 · 06:00 – 20:00',
         );
         expect(
           service.lastUpdate?['specialties'],
-          contains('Powerbuilding'),
+          allOf(contains('Powerbuilding'), contains('Kettlebell')),
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '6.2 CoachProfileDetailPage syncs fixed teaching hours from loadWorkSchedule (weekly work schedule)',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        String? savedAvailability;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MetaGymTheme.dark,
+            home: CoachProfileDetailPage(
+              coachId: 'coach-1',
+              biography: 'Bio',
+              specialties: const ['Hypertrophy'],
+              qualifications: 'NASM-CPT',
+              experienceYears: 5,
+              availabilityNote: 'Ghi chú cũ',
+              initialPublicOutcomes: const <CoachOutcomeCase>[],
+              loadWorkSchedule: () async => [
+                for (var wd = 1; wd <= 6; wd++)
+                  {
+                    'weekday': wd,
+                    'starts': const ['06:00', '07:30', '09:00', '10:30'],
+                  },
+              ],
+              onSave: (_, _, _, _, avail) async {
+                savedAvailability = avail;
+                return true;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('coach-pro-fixed-schedule-card')),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Khung giờ dạy cố định'), findsOneWidget);
+        expect(find.text('Theo lịch tuần'), findsOneWidget);
+        expect(find.text('Thứ 2 – Thứ 7'), findsOneWidget);
+        expect(find.text('06:00 – 12:00'), findsOneWidget);
+        expect(find.text('6 ngày/tuần · 24 ca 90 phút'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('coach-pro-save-btn')));
+        await tester.pumpAndSettle();
+        expect(savedAvailability, 'Thứ 2 – Thứ 7 · 06:00 – 12:00');
         expect(tester.takeException(), isNull);
       },
     );

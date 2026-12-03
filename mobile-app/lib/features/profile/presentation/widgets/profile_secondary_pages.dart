@@ -13,6 +13,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
@@ -25,9 +26,9 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 /// Trang **6.2 Chuyên môn Coach** (`CoachProfileDetailPage`):
 /// - Nền [MetaGymBackground] Spatial Light Ribbons (`bg_app_dark.webp` / `bg_app_light.webp`)
 /// - Card 1 ([MetaGymHeroGlassCard] Warm Smoked Glass): Tóm tắt hồ sơ công khai + 3 ô chỉ số [MetaGymMetricPanel]
-/// - Card 2 ([MetaGymGlassCard] `solid: false`): Chuyên môn nổi bật (chip `ProfileFilterPill` + danh sách)
+/// - Card 2 ([MetaGymGlassCard] `solid: false`): Chuyên môn nổi bật (chip chọn nhanh + thêm chuyên môn gọn)
 /// - Card 3 ([MetaGymGlassCard] `solid: false`): Chứng chỉ & Bằng cấp dạng thẻ thêm/xóa trên cột `qualifications`
-/// - Card 4 ([MetaGymGlassCard] `solid: false`): Kinh nghiệm (`tabularFigures` + thanh tiến độ + Slider) & Khung giờ dạy
+/// - Card 4 ([MetaGymGlassCard] `solid: false`): Kinh nghiệm (`tabularFigures` + Slider) & Khung giờ dạy cố định đồng bộ từ Lịch làm việc tuần
 /// - Card 5 ([MetaGymGlassCard] `solid: false`): Thành tích công khai từ `coach_outcomes`
 /// - Thanh CTA đáy `.bottom-cta-dock`: `Lưu hồ sơ Huấn luyện viên`.
 class CoachProfileDetailPage extends StatefulWidget {
@@ -41,6 +42,7 @@ class CoachProfileDetailPage extends StatefulWidget {
     this.coachId,
     this.initialPublicOutcomes,
     this.loadPublicOutcomes,
+    this.loadWorkSchedule,
     this.initialFullName,
     this.initialPhone,
     this.email,
@@ -65,6 +67,7 @@ class CoachProfileDetailPage extends StatefulWidget {
   final String? coachId;
   final List<CoachOutcomeCase>? initialPublicOutcomes;
   final Future<List<CoachOutcomeCase>> Function()? loadPublicOutcomes;
+  final Future<List<Map<String, dynamic>>> Function()? loadWorkSchedule;
   final String? initialFullName;
   final String? initialPhone;
   final String? email;
@@ -80,25 +83,29 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     'Hypertrophy',
     'Sức mạnh',
     'Giảm mỡ',
-    'Giảm mỡ bền vững',
     'Phục hồi vận động',
     'Powerbuilding',
     'Mobility',
   ];
 
-  static const List<String> _availabilityPresets = <String>[
-    'Thứ 2 – Thứ 7 · 06:00 – 20:00',
-    'Thứ 2 – Thứ 6 · 14:00 – 21:00',
-    'Cuối tuần T7 – CN · 07:30 – 18:00',
-  ];
+  static const Map<int, String> _weekdayFullLabels = <int, String>{
+    1: 'Thứ 2',
+    2: 'Thứ 3',
+    3: 'Thứ 4',
+    4: 'Thứ 5',
+    5: 'Thứ 6',
+    6: 'Thứ 7',
+    7: 'Chủ nhật',
+  };
 
-  late final TextEditingController _specsCtrl = TextEditingController(
-    text: widget.specialties.join(', '),
+  late final List<String> _selectedSpecialties = _normalizeSpecialties(
+    widget.specialties,
   );
+  late final List<String> _extraSpecialtyChips = _normalizeSpecialties(
+    widget.specialties,
+  );
+  late final TextEditingController _customSpecCtrl = TextEditingController();
   late final TextEditingController _certInputCtrl = TextEditingController();
-  late final TextEditingController _availCtrl = TextEditingController(
-    text: widget.availabilityNote,
-  );
   late final List<String> _certificates = _parseCertificates(
     widget.qualifications,
   );
@@ -108,6 +115,28 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       widget.initialPublicOutcomes ?? const <CoachOutcomeCase>[];
   late bool _loadingOutcomes = widget.initialPublicOutcomes == null;
   bool _outcomesInitialized = false;
+  List<_WorkScheduleGroup> _workScheduleGroups = const [];
+  int _workScheduleActiveDays = 0;
+  int _workScheduleTotalSlots = 0;
+  String _resolvedWorkScheduleSummary = '';
+  bool _loadingWorkSchedule = true;
+  bool _workScheduleInitialized = false;
+
+  static List<String> _normalizeSpecialties(Iterable<String> raw) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      for (final part in item.split(',')) {
+        final trimmed = part.trim();
+        if (trimmed.isEmpty) continue;
+        if (seen.add(trimmed.toLowerCase())) {
+          result.add(trimmed);
+        }
+        if (result.length >= 20) return result;
+      }
+    }
+    return result;
+  }
 
   static List<String> _parseCertificates(String raw) {
     final seen = <String>{};
@@ -131,6 +160,10 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       if (widget.initialPublicOutcomes == null) {
         _loadPublicOutcomes();
       }
+    }
+    if (!_workScheduleInitialized) {
+      _workScheduleInitialized = true;
+      _loadWorkSchedule();
     }
   }
 
@@ -175,12 +208,173 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     }
   }
 
+  Future<void> _loadWorkSchedule() async {
+    Future<List<Map<String, dynamic>>> Function()? loader =
+        widget.loadWorkSchedule;
+    if (loader == null) {
+      ApiClient? apiClient;
+      String? resolvedCoachId = widget.coachId;
+      try {
+        apiClient = context.read<ApiClient>();
+      } catch (_) {}
+      if (resolvedCoachId == null || resolvedCoachId.trim().isEmpty) {
+        try {
+          resolvedCoachId = context.read<SessionController>().user?.id;
+        } catch (_) {}
+      }
+      if (apiClient != null &&
+          resolvedCoachId != null &&
+          resolvedCoachId.trim().isNotEmpty) {
+        final client = apiClient;
+        final id = resolvedCoachId.trim();
+        loader = () async {
+          final schedule = await CoachV2Api(
+            client,
+          ).get('/coaches/$id/work-slots');
+          return (schedule['days'] as List? ?? const [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        };
+      }
+    }
+
+    if (loader == null) {
+      if (mounted) setState(() => _loadingWorkSchedule = false);
+      return;
+    }
+
+    try {
+      final days = await loader();
+      if (!mounted) return;
+      final parsed = _parseWorkScheduleDays(days);
+      setState(() {
+        _workScheduleGroups = parsed.groups;
+        _workScheduleActiveDays = parsed.activeDays;
+        _workScheduleTotalSlots = parsed.totalSlots;
+        _resolvedWorkScheduleSummary = parsed.summary;
+        _loadingWorkSchedule = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingWorkSchedule = false);
+    }
+  }
+
+  static String _add90MinClock(String startClock) {
+    final parts = startClock.split(':');
+    if (parts.length != 2) return startClock;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return startClock;
+    final totalEnd = h * 60 + m + 90;
+    final eh = (totalEnd ~/ 60) % 24;
+    final em = totalEnd % 60;
+    return '${eh.toString().padLeft(2, '0')}:${em.toString().padLeft(2, '0')}';
+  }
+
+  static String _formatWeekdaysLabel(List<int> weekdays) {
+    if (weekdays.isEmpty) return '';
+    if (weekdays.length == 1) {
+      return _weekdayFullLabels[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+    }
+    var contiguous = true;
+    for (var i = 1; i < weekdays.length; i++) {
+      if (weekdays[i] != weekdays[i - 1] + 1) {
+        contiguous = false;
+        break;
+      }
+    }
+    if (contiguous) {
+      final first =
+          _weekdayFullLabels[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+      final last =
+          _weekdayFullLabels[weekdays.last] ?? 'Thứ ${weekdays.last + 1}';
+      return '$first – $last';
+    }
+    return weekdays
+        .map((wd) => wd == 7 ? 'CN' : 'T${wd + 1}')
+        .join(', ');
+  }
+
+  static ({
+    List<_WorkScheduleGroup> groups,
+    int activeDays,
+    int totalSlots,
+    String summary,
+  })
+  _parseWorkScheduleDays(List<Map<String, dynamic>> days) {
+    final dayStarts = <int, List<String>>{};
+    for (final row in days) {
+      final wd = (row['weekday'] as num?)?.toInt();
+      if (wd == null || wd < 1 || wd > 7) continue;
+      final starts = (row['starts'] as List? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
+      if (starts.isNotEmpty) {
+        dayStarts[wd] = starts;
+      }
+    }
+
+    final sortedWeekdays = dayStarts.keys.toList()..sort();
+    var totalSlots = 0;
+    final rangeToWeekdays = <String, List<int>>{};
+    for (final wd in sortedWeekdays) {
+      final starts = dayStarts[wd]!;
+      totalSlots += starts.length;
+      final timeRange = '${starts.first} – ${_add90MinClock(starts.last)}';
+      rangeToWeekdays.putIfAbsent(timeRange, () => <int>[]).add(wd);
+    }
+
+    final groups = <_WorkScheduleGroup>[
+      for (final entry in rangeToWeekdays.entries)
+        _WorkScheduleGroup(
+          daysLabel: _formatWeekdaysLabel(entry.value),
+          timeRange: entry.key,
+        ),
+    ];
+    final summary = groups
+        .map((g) => '${g.daysLabel} · ${g.timeRange}')
+        .join(' | ');
+    return (
+      groups: groups,
+      activeDays: sortedWeekdays.length,
+      totalSlots: totalSlots,
+      summary: summary,
+    );
+  }
+
   @override
   void dispose() {
-    _specsCtrl.dispose();
+    _customSpecCtrl.dispose();
     _certInputCtrl.dispose();
-    _availCtrl.dispose();
     super.dispose();
+  }
+
+  void _addCustomSpecialty() {
+    final parsed = _normalizeSpecialties([_customSpecCtrl.text]);
+    if (parsed.isEmpty) return;
+    setState(() {
+      final selectedSeen = _selectedSpecialties
+          .map((e) => e.toLowerCase())
+          .toSet();
+      final extraSeen = _extraSpecialtyChips
+          .map((e) => e.toLowerCase())
+          .toSet();
+      for (final spec in parsed) {
+        if (_selectedSpecialties.length >= 20) break;
+        final lower = spec.toLowerCase();
+        if (selectedSeen.add(lower)) {
+          _selectedSpecialties.add(spec);
+        }
+        if (extraSeen.add(lower)) {
+          _extraSpecialtyChips.add(spec);
+        }
+      }
+      _customSpecCtrl.clear();
+    });
   }
 
   void _addCertificate() {
@@ -205,38 +399,24 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     });
   }
 
-  List<String> _parseSpecialties(String raw) {
-    final seen = <String>{};
-    final result = <String>[];
-    for (final part in raw.split(',')) {
-      final trimmed = part.trim();
-      if (trimmed.isEmpty) continue;
-      final normalized = trimmed.toLowerCase();
-      if (seen.add(normalized)) {
-        result.add(trimmed);
-      }
-      if (result.length >= 20) break;
-    }
-    return result;
-  }
-
   bool _hasSpecialty(String tag) {
     final target = tag.trim().toLowerCase();
-    return _parseSpecialties(_specsCtrl.text)
-        .any((item) => item.toLowerCase() == target);
+    return _selectedSpecialties.any((item) => item.toLowerCase() == target);
   }
 
   void _toggleSpecialty(String tag) {
     final target = tag.trim().toLowerCase();
-    final current = _parseSpecialties(_specsCtrl.text);
-    final exists = current.any((item) => item.toLowerCase() == target);
-    if (exists) {
-      current.removeWhere((item) => item.toLowerCase() == target);
-    } else if (current.length < 20) {
-      current.add(tag.trim());
-    }
     setState(() {
-      _specsCtrl.text = current.join(', ');
+      final exists = _selectedSpecialties.any(
+        (item) => item.toLowerCase() == target,
+      );
+      if (exists) {
+        _selectedSpecialties.removeWhere(
+          (item) => item.toLowerCase() == target,
+        );
+      } else if (_selectedSpecialties.length < 20) {
+        _selectedSpecialties.add(tag.trim());
+      }
     });
   }
 
@@ -245,7 +425,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     final chips = <String>[];
     for (final item in [
       ..._presetSpecialties,
-      ..._parseSpecialties(_specsCtrl.text),
+      ..._extraSpecialtyChips,
+      ..._selectedSpecialties,
     ]) {
       final lower = item.toLowerCase();
       if (seen.add(lower)) {
@@ -256,12 +437,14 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   }
 
   Future<void> _handleSave() async {
+    _addCustomSpecialty();
     _addCertificate();
     setState(() => _isSaving = true);
-    final parsedSpecs = _parseSpecialties(_specsCtrl.text);
     final nextQual = _certificates.join(' · ');
-    final nextAvail = _availCtrl.text.trim();
-    final nextSpecs = parsedSpecs;
+    final nextAvail = _resolvedWorkScheduleSummary.isNotEmpty
+        ? _resolvedWorkScheduleSummary
+        : widget.availabilityNote.trim();
+    final nextSpecs = List<String>.from(_selectedSpecialties);
 
     bool ok;
     if (widget.onSaveProfilePatch != null) {
@@ -291,7 +474,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final activeSpecs = _parseSpecialties(_specsCtrl.text);
+    final activeSpecs = _selectedSpecialties;
     final qualSummary = _certificates.isNotEmpty
         ? '${_certificates.length} chứng chỉ'
         : 'Chưa cập nhật chứng chỉ';
@@ -494,7 +677,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // Card 2: Chuyên môn nổi bật (chip lọc + danh sách)
+          // Card 2: Chuyên môn nổi bật (chip lọc gọn + thêm chuyên môn inline)
           MetaGymGlassCard(
             solid: false,
             padding: const EdgeInsets.all(15),
@@ -531,8 +714,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                 ),
                 const SizedBox(height: 10),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     for (final tag in _allSpecialtyChips)
                       ProfileFilterPill(
@@ -543,14 +726,86 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-specialties-field'),
-                  controller: _specsCtrl,
-                  label: 'Chuyên môn (phân tách bằng dấu phẩy)',
-                  hintText: 'Hypertrophy, Sức mạnh, Giảm mỡ...',
-                  maxLines: 2,
-                  onChanged: (_) => setState(() {}),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('coach-pro-specialty-input'),
+                        controller: _customSpecCtrl,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _addCustomSpecialty(),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Thêm chuyên môn khác...',
+                          hintStyle: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                          ),
+                          filled: true,
+                          fillColor: colors.metricPanelBg,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 13,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.focus,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('coach-pro-specialty-add-btn'),
+                        onPressed: _addCustomSpecialty,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                          foregroundColor: MetaGymTheme.onPrimary,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: const Text('Thêm'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -823,27 +1078,138 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                 ),
                 _buildWarmDivider(colors),
                 const SizedBox(height: 12),
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-avail-field'),
-                  controller: _availCtrl,
-                  label: 'Khung giờ dạy & Lưu ý lịch',
-                  hintText: 'VD: Thứ 2 – Thứ 7 · 06:00 – 20:00',
-                  leadingSvg: MetaGymIcons.workoutPlanCalendar,
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final preset in _availabilityPresets)
-                      ProfileFilterPill(
-                        label: preset,
-                        compact: true,
-                        selected: _availCtrl.text.trim() == preset,
-                        onTap: () => setState(() => _availCtrl.text = preset),
+                Container(
+                  key: const Key('coach-pro-fixed-schedule-card'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.metricPanelBg,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: colors.metricPanelBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const MetaGymIcon(
+                            MetaGymIcons.workoutPlanCalendar,
+                            size: MetaGymIconSize.sm,
+                            excludeFromSemantics: true,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              'Khung giờ dạy cố định',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _StatusPill(
+                            label: 'Theo lịch tuần',
+                            accentColor: _workScheduleGroups.isNotEmpty
+                                ? colors.success
+                                : null,
+                          ),
+                        ],
                       ),
-                  ],
+                      const SizedBox(height: 10),
+                      if (_loadingWorkSchedule)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: MetaGymTheme.brandOrange,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (_workScheduleGroups.isNotEmpty) ...[
+                        for (
+                          var i = 0;
+                          i < _workScheduleGroups.length;
+                          i++
+                        ) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  _workScheduleGroups[i].daysLabel,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _workScheduleGroups[i].timeRange,
+                                  style: TextStyle(
+                                    color: colors.textWarmMuted,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (i < _workScheduleGroups.length - 1)
+                            const SizedBox(height: 6),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          '$_workScheduleActiveDays ngày/tuần · $_workScheduleTotalSlots ca 90 phút',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ] else if (widget.availabilityNote.trim().isNotEmpty) ...[
+                        Text(
+                          widget.availabilityNote.trim(),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Chỉnh sửa tại Lịch làm việc tuần bên dưới để đồng bộ tự động.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ] else
+                        Text(
+                          'Chưa thiết lập khung giờ trong Lịch làm việc tuần. Chạm "Lịch làm việc tuần" bên dưới để cài đặt.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
                 _buildWarmDivider(colors),
                 const SizedBox(height: 12),
@@ -1018,14 +1384,17 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     );
   }
 
-  void _openCoachWorkWeek() {
+  Future<void> _openCoachWorkWeek() async {
     final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
+    final coachId = widget.coachId ?? _readOpt<SessionController>()?.user?.id;
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => CoachWorkWeekPage(coachId: coachId, apiClient: api),
       ),
     );
+    if (mounted) {
+      await _loadWorkSchedule();
+    }
   }
 
   void _openCoachBlockedSlots() {
@@ -1037,6 +1406,16 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       ),
     );
   }
+}
+
+class _WorkScheduleGroup {
+  const _WorkScheduleGroup({
+    required this.daysLabel,
+    required this.timeRange,
+  });
+
+  final String daysLabel;
+  final String timeRange;
 }
 
 class _CoachScheduleShortcutChip extends StatelessWidget {
