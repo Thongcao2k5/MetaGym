@@ -172,6 +172,10 @@ void main() {
         find.byKey(const Key('coach-member-termination-footer')),
         findsOneWidget,
       );
+      expect(
+        find.text('Gửi yêu cầu ngừng phụ trách (học viên có 72 giờ phản hồi)'),
+        findsNothing,
+      );
       await tester.scrollUntilVisible(
         find.text('Thành quả học viên'),
         -220,
@@ -181,7 +185,11 @@ void main() {
       await tester.tap(find.text('Gửi thành quả'));
       await tester.pumpAndSettle();
 
-      // Pre-filled beforeWeight (65) & beforeFat (22) and live transformation strip
+      // Pre-filled goal, beforeWeight (65) & beforeFat (22) from member profile
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome-goal'))).controller?.text,
+        'Giảm mỡ & tăng cơ',
+      );
       expect(
         tester.widget<TextField>(find.byKey(const Key('outcome-before-weight'))).controller?.text,
         '65',
@@ -190,7 +198,6 @@ void main() {
         tester.widget<TextField>(find.byKey(const Key('outcome-before-fat'))).controller?.text,
         '22',
       );
-      await tester.tap(find.text('Giảm mỡ'));
       await tester.enterText(find.byKey(const Key('outcome-after-weight')), '60');
       await tester.enterText(find.byKey(const Key('outcome-after-fat')), '17');
       await tester.pumpAndSettle();

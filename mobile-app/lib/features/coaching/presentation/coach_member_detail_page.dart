@@ -727,42 +727,41 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                                 ],
                                 if (openTermination == null &&
                                     canRequestTermination)
-                                  MetaGymGlassCard(
+                                  Padding(
                                     key: const Key(
                                       'coach-member-termination-footer',
                                     ),
-                                    solid: false,
-                                    margin: const EdgeInsets.only(
+                                    padding: const EdgeInsets.only(
                                       top: 6,
                                       bottom: 12,
                                     ),
-                                    padding: const EdgeInsets.all(14),
-                                    borderColor: colors.error.withValues(
-                                      alpha: 0.42,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        CoachingSecondaryButton(
-                                          label: 'Xin ngừng phụ trách',
-                                          expand: true,
-                                          isDanger: true,
-                                          onPressed: _busy
-                                              ? null
-                                              : _requestTermination,
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'Gửi yêu cầu ngừng phụ trách (học viên có 72 giờ phản hồi)',
-                                          textAlign: TextAlign.center,
-                                          style: TextStyle(
-                                            color: colors.textSecondary,
-                                            fontSize: 11.5,
-                                            height: 1.35,
+                                    child: OutlinedButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : _requestTermination,
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: Colors.transparent,
+                                        foregroundColor: colors.error,
+                                        side: BorderSide(
+                                          color: colors.error.withValues(
+                                            alpha: 0.48,
                                           ),
                                         ),
-                                      ],
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          48,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            MetaGymTheme.radiusGlassDock,
+                                          ),
+                                        ),
+                                        textStyle: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      child: const Text('Xin ngừng phụ trách'),
                                     ),
                                   ),
                               ],
@@ -1569,16 +1568,9 @@ class _CreateOutcomeSheet extends StatefulWidget {
 }
 
 class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
-  static const List<String> _goalPresets = <String>[
-    'Giảm mỡ',
-    'Tăng cơ',
-    'Tái cấu trúc',
-    'Tăng sức mạnh',
-  ];
-
-  static const List<int> _weekPresets = <int>[4, 8, 12, 16];
-
-  late final TextEditingController _goal = TextEditingController();
+  late final TextEditingController _goal = TextEditingController(
+    text: widget.member?.fitnessGoal?.trim() ?? '',
+  );
   late final TextEditingController _weeks = TextEditingController(text: '12');
   late final TextEditingController _beforeWeight = TextEditingController(
     text: _formatInitNum(widget.member?.weightKg),
@@ -1718,14 +1710,20 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
     final af = _parseNumber(_afterFat.text);
     final weeks = int.tryParse(_weeks.text.trim());
 
+    final hasWeightPair = bw != null && bw > 0 && aw != null && aw > 0;
+    final hasFatPair = bf != null && af != null;
+    if (!hasWeightPair && !hasFatPair) {
+      return const SizedBox.shrink();
+    }
+
     final parts = <String>[];
-    if (bw != null && bw > 0 && aw != null && aw > 0) {
+    if (hasWeightPair) {
       final delta = aw - bw;
       parts.add(
         '${CoachOutcomeCase.formatNumber(bw)} → ${CoachOutcomeCase.formatNumber(aw)} kg (${_formatSigned(delta, ' kg')})',
       );
     }
-    if (bf != null && af != null) {
+    if (hasFatPair) {
       final delta = af - bf;
       parts.add(
         '${CoachOutcomeCase.formatNumber(bf)}% → ${CoachOutcomeCase.formatNumber(af)}% (${_formatSigned(delta, '% mỡ')})',
@@ -1735,40 +1733,33 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
       parts.add('$weeks tuần');
     }
 
-    final text = parts.isNotEmpty
-        ? parts.join(' · ')
-        : 'Nhập chỉ số trước & sau để xem tóm tắt biến đổi.';
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.metricPanelBg,
-        borderRadius: BorderRadius.circular(12),
+        color: MetaGymTheme.brandOrange.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: (bw != null && aw != null)
-              ? MetaGymTheme.brandOrange.withValues(alpha: 0.42)
-              : colors.metricPanelBorder,
+          color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
         ),
       ),
       child: Row(
         children: [
           const MetaGymIcon(
             MetaGymIcons.coachAchievement,
-            size: MetaGymIconSize.xs,
+            size: MetaGymIconSize.sm,
             excludeFromSemantics: true,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 9),
           Expanded(
             child: Text(
-              text,
+              parts.join(' · '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: parts.isNotEmpty
-                    ? colors.textPrimary
-                    : colors.textSecondary,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
+                color: colors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
                 fontFeatures: MetaGymTheme.tabularFigures,
               ),
             ),
@@ -1778,35 +1769,15 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
     );
   }
 
-  Widget _buildPresetPill({
-    required MetaGymColors colors,
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return MetaGymTap(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? MetaGymTheme.brandOrange.withValues(alpha: 0.18)
-              : colors.metricPanelBg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? MetaGymTheme.brandOrange
-                : colors.metricPanelBorder,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? colors.primaryText : colors.textSecondary,
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          ),
+  Widget _buildSectionLabel(MetaGymColors colors, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          color: colors.textSecondary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -1930,77 +1901,47 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
               ),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _buildTransformationStrip(colors),
-                      const SizedBox(height: 12),
+                      _buildSectionLabel(colors, 'Hành trình & Mục tiêu'),
                       TextField(
                         key: const Key('outcome-goal'),
                         controller: _goal,
                         cursorColor: MetaGymTheme.brandOrange,
                         onChanged: (_) => setState(() {}),
-                        style: TextStyle(color: colors.textPrimary),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
                         decoration: _adaptiveInputDecoration(
                           colors,
                           label: 'Mục tiêu tập luyện',
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < _goalPresets.length; i++) ...[
-                              if (i > 0) const SizedBox(width: 6),
-                              _buildPresetPill(
-                                colors: colors,
-                                label: _goalPresets[i],
-                                selected:
-                                    _goal.text.trim() == _goalPresets[i],
-                                onTap: () => setState(
-                                  () => _goal.text = _goalPresets[i],
-                                ),
-                              ),
-                            ],
-                          ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('outcome-weeks'),
+                        controller: _weeks,
+                        cursorColor: MetaGymTheme.brandOrange,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: MetaGymTheme.tabularFigures,
+                        ),
+                        decoration: _adaptiveInputDecoration(
+                          colors,
+                          label: 'Số tuần đồng hành',
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const Key('outcome-weeks'),
-                              controller: _weeks,
-                              cursorColor: MetaGymTheme.brandOrange,
-                              keyboardType: TextInputType.number,
-                              onChanged: (_) => setState(() {}),
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontFeatures: MetaGymTheme.tabularFigures,
-                              ),
-                              decoration: _adaptiveInputDecoration(
-                                colors,
-                                label: 'Số tuần',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          for (final w in _weekPresets) ...[
-                            _buildPresetPill(
-                              colors: colors,
-                              label: '${w}t',
-                              selected: _weeks.text.trim() == '$w',
-                              onTap: () => setState(() => _weeks.text = '$w'),
-                            ),
-                            if (w != _weekPresets.last)
-                              const SizedBox(width: 5),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(colors, 'Cân nặng (kg)'),
                       Row(
                         children: [
                           Expanded(
@@ -2015,6 +1956,8 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               onChanged: (_) => setState(() {}),
                               style: TextStyle(
                                 color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
                               decoration: _adaptiveInputDecoration(
@@ -2023,7 +1966,7 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: TextField(
                               key: const Key('outcome-after-weight'),
@@ -2036,6 +1979,8 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               onChanged: (_) => setState(() {}),
                               style: TextStyle(
                                 color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
                               decoration: _adaptiveInputDecoration(
@@ -2046,7 +1991,8 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(colors, 'Tỷ lệ mỡ (%) · tùy chọn'),
                       Row(
                         children: [
                           Expanded(
@@ -2061,15 +2007,17 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               onChanged: (_) => setState(() {}),
                               style: TextStyle(
                                 color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
                               decoration: _adaptiveInputDecoration(
                                 colors,
-                                label: '% mỡ trước · tùy chọn',
+                                label: 'Trước (%)',
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: TextField(
                               key: const Key('outcome-after-fat'),
@@ -2082,26 +2030,23 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               onChanged: (_) => setState(() {}),
                               style: TextStyle(
                                 color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
                               decoration: _adaptiveInputDecoration(
                                 colors,
-                                label: '% mỡ sau · tùy chọn',
+                                label: 'Sau (%)',
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      Text(
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(
+                        colors,
                         'Ảnh đối chiếu Trước / Sau · tùy chọn',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
                       ),
-                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(
@@ -2114,7 +2059,7 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                                   setState(() => _beforePhoto = null),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: _OutcomePhotoSlot(
                               label: 'Ảnh sau',
@@ -2239,8 +2184,16 @@ class _OutcomePhotoSlot extends StatelessWidget {
                       label,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Chạm để chọn',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
                       ),
                     ),
                   ],
