@@ -94,7 +94,7 @@ void main() {
             verifyPerViewport: (isDark) {
               expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
               expect(find.text('META GYM · COACH'), findsOneWidget);
-              expect(find.text('Học viên'), findsOneWidget);
+              expect(find.text('Học viên'), findsNWidgets(2));
               expect(find.text('Giáo trình'), findsOneWidget);
               expect(find.text('Dinh dưỡng'), findsOneWidget);
               expect(find.text('Lịch dạy'), findsNWidgets(2));
@@ -104,7 +104,7 @@ void main() {
               expect(find.text('Đăng xuất'), findsNothing);
 
               // Layout order matches Member Home: QuickDock < Hero < NextSession < Bento
-              final dockY = tester.getTopLeft(find.text('Học viên')).dy;
+              final dockY = tester.getTopLeft(find.text('Giáo trình')).dy;
               final heroY = tester
                   .getTopLeft(find.text('Tổng quan công việc'))
                   .dy;
@@ -128,6 +128,32 @@ void main() {
               } else {
                 expect(decoration.color, MetaGymPalette.light.surfaceSolid);
               }
+            },
+          );
+        },
+      );
+
+      testWidgets(
+        '1.1b CoachHomePage hides Ca dạy tiếp theo when today has only past/cancelled or tomorrow bookings',
+        (tester) async {
+          final adapter = _Group1NoTodayUpcomingAdapter();
+          final api = ApiClient.withAdapter(
+            config: ApiConfig.fromValues(environment: 'local'),
+            adapter: adapter,
+          );
+
+          await pumpViewportMatrix(
+            tester,
+            () => Provider<ApiClient>.value(
+              value: api,
+              child: const CoachHomePage(),
+            ),
+            label: '1.1b CoachHomePage empty today',
+            verifyPerViewport: (_) {
+              expect(find.text('Ca dạy tiếp theo'), findsNothing);
+              expect(find.text('Chưa có ca dạy nào sắp tới'), findsNothing);
+              expect(find.text('Chi tiết'), findsNothing);
+              expect(find.text('Lịch tuần'), findsOneWidget);
             },
           );
         },
@@ -428,6 +454,67 @@ class _CoachNotificationsAdapter implements HttpClientAdapter {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
   );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Group1NoTodayUpcomingAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final nowUtc = DateTime.now().toUtc();
+    final gymNow = nowUtc.add(const Duration(hours: 7));
+    final pastStartUtc = nowUtc.subtract(const Duration(hours: 3));
+    final pastEndUtc = pastStartUtc.add(const Duration(minutes: 90));
+    final tomorrowGymStart = DateTime.utc(
+      gymNow.year,
+      gymNow.month,
+      gymNow.day,
+      9,
+      0,
+    ).add(const Duration(days: 1));
+    final tomorrowStartUtc = tomorrowGymStart.subtract(const Duration(hours: 7));
+    final tomorrowEndUtc = tomorrowStartUtc.add(const Duration(minutes: 90));
+
+    final Object data = switch (options.path) {
+      '/coach-bookings' => [
+        {
+          'id': 'bk-past-cancelled',
+          'memberId': 'm-1',
+          'memberName': 'Học viên Hủy Ca',
+          'startsAt': pastStartUtc.toIso8601String(),
+          'endsAt': pastEndUtc.toIso8601String(),
+          'status': 'CANCELLED',
+        },
+        {
+          'id': 'bk-tomorrow',
+          'memberId': 'm-2',
+          'memberName': 'Học viên Ngày Mai',
+          'startsAt': tomorrowStartUtc.toIso8601String(),
+          'endsAt': tomorrowEndUtc.toIso8601String(),
+          'status': 'BOOKED',
+        },
+      ],
+      '/coach/members' => <Object>[],
+      '/coach/training-sessions' => <Object>[],
+      '/coach-notifications' => <Object>[],
+      '/coach-packages' => <Object>[],
+      '/coach-bookings/blocks' => <Object>[],
+      _ => <Object>[],
+    };
+
+    return ResponseBody.fromString(
+      jsonEncode({'data': data}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}

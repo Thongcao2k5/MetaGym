@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/profile/data/profile_service.dart';
 
 class ProfileController extends ChangeNotifier {
@@ -45,6 +46,9 @@ class ProfileController extends ChangeNotifier {
     if (loading != null) await loading;
     return _run(() async {
       final updated = await _service.uploadAvatar(bytes);
+      CoachingProtectedImage.evict(
+        updated.avatarUrl ?? _session.user?.avatarUrl,
+      );
       _session.updateUser(updated);
     });
   }
@@ -52,8 +56,10 @@ class ProfileController extends ChangeNotifier {
   Future<bool> deleteAvatar() async {
     final loading = _profileLoad;
     if (loading != null) await loading;
+    final previousAvatarUrl = _session.user?.avatarUrl;
     return _run(() async {
       final updated = await _service.deleteAvatar();
+      CoachingProtectedImage.evict(previousAvatarUrl);
       _session.updateUser(updated);
     });
   }

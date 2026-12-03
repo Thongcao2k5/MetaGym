@@ -277,7 +277,7 @@ void main() {
     // Quick access Coach opens CoachSelectionPage
     await tester.tap(find.text('Coach').first);
     await tester.pumpAndSettle();
-    expect(find.text('Khám phá Coach'), findsOneWidget);
+    expect(find.text('Gói Coach'), findsOneWidget);
     expect(find.byType(MetaGymBottomNav), findsNothing);
     expect(find.text('Chưa có Coach để lựa chọn.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
@@ -420,7 +420,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.loginCalls, 1);
-    expect(find.text('Không gian dành cho huấn luyện viên'), findsOneWidget);
+    expect(find.text('META GYM · COACH'), findsOneWidget);
+    expect(find.text('Chào, Coach Demo'), findsOneWidget);
+    expect(find.text('Không gian dành cho huấn luyện viên'), findsNothing);
     expect(find.text('Yêu cầu chọn Coach'), findsNothing);
     GoRouter.of(tester.element(find.byType(CoachHomePage)))
         .go('/coach/features/requests');

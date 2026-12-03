@@ -4,6 +4,7 @@ import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/features/auth/data/auth_api.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_home_page.dart';
@@ -268,7 +269,7 @@ void main() {
       expect(find.byType(CoachSessionsPage), findsOneWidget);
     });
 
-    testWidgets('CoachHomePage dashboard and work hub link to CoachSessionsPage & CoachBookingHistoryPage', (tester) async {
+    testWidgets('CoachHomePage dashboard and work hub link to CoachSessionsPage, CoachWorkWeekPage & CoachBookingHistoryPage', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -282,6 +283,30 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
+      Future<void> switchHomeTab() async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MetaGymBottomNav),
+            matching: find.text('Trang chủ'),
+          ),
+        );
+        await flushAsyncAndPump(tester);
+      }
+
+      // 1. Lịch tuần Bento opens Tab 1 (CoachSessionsPage) instead of CoachWorkWeekPage
+      await tester.scrollUntilVisible(
+        find.text('Lịch tuần'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch tuần'));
+      await flushAsyncAndPump(tester);
+      expect(find.byType(CoachSessionsPage), findsOneWidget);
+      expect(find.byType(CoachWorkWeekPage), findsNothing);
+
+      await switchHomeTab();
+
+      // 2. Lịch dạy hôm nay -> Xem tất cả > switches to Tab 1 (CoachSessionsPage)
       await tester.scrollUntilVisible(
         find.text('Xem tất cả >'),
         200,
@@ -291,8 +316,21 @@ void main() {
       await flushAsyncAndPump(tester);
       expect(find.byType(CoachSessionsPage), findsOneWidget);
 
+      await switchHomeTab();
+
+      // 3. Lịch làm việc cố định theo tuần opens CoachWorkWeekPage
+      await tester.scrollUntilVisible(
+        find.text('Lịch làm việc cố định theo tuần'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch làm việc cố định theo tuần'));
+      await flushAsyncAndPump(tester);
+      expect(find.byType(CoachWorkWeekPage), findsOneWidget);
+
       await goBack(tester);
 
+      // 4. Lịch sử buổi dạy opens CoachBookingHistoryPage
       await tester.scrollUntilVisible(
         find.text('Lịch sử buổi dạy'),
         200,
@@ -304,7 +342,13 @@ void main() {
 
       await goBack(tester);
 
-      await tester.tap(find.text('Lịch dạy').last);
+      // 5. Quick Action Lịch dạy switches to Tab 1 (CoachSessionsPage)
+      await tester.scrollUntilVisible(
+        find.text('Lịch dạy').first,
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch dạy').first);
       await flushAsyncAndPump(tester);
 
       expect(find.byType(CoachSessionsPage), findsOneWidget);

@@ -67,6 +67,22 @@ class CoachingProtectedImage extends StatefulWidget {
     super.key,
   });
 
+  static final ValueNotifier<int> _cacheVersion = ValueNotifier<int>(0);
+
+  /// Xóa cache ảnh bảo vệ (toàn bộ hoặc khớp URL) để ảnh vừa thay được nạp lại ngay.
+  static void evict([String? url]) {
+    final trimmed = url?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      _CoachingProtectedImageState._imageCache.clear();
+    } else {
+      _CoachingProtectedImageState._imageCache.removeWhere(
+        (key, _) =>
+            key == trimmed || key.endsWith(trimmed) || trimmed.endsWith(key),
+      );
+    }
+    _cacheVersion.value++;
+  }
+
   final String? url;
   final Widget fallback;
   final double? width;
@@ -83,6 +99,27 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
   static final Map<String, Uint8List> _imageCache = {};
 
   Future<Uint8List?>? _bytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    CoachingProtectedImage._cacheVersion.addListener(_handleCacheInvalidated);
+  }
+
+  @override
+  void dispose() {
+    CoachingProtectedImage._cacheVersion.removeListener(
+      _handleCacheInvalidated,
+    );
+    super.dispose();
+  }
+
+  void _handleCacheInvalidated() {
+    if (!mounted) return;
+    _bytesFuture = null;
+    _syncFuture();
+    setState(() {});
+  }
 
   @override
   void didChangeDependencies() {
