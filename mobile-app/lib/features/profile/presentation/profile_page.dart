@@ -26,6 +26,7 @@ import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page
 import 'package:meta_gym_app/features/coaching/presentation/member_health_declaration_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
+import 'package:meta_gym_app/features/profile/presentation/widgets/coach_account_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/personal_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_secondary_pages.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
@@ -655,7 +656,9 @@ class _ProfilePageState extends State<ProfilePage> {
       padding: EdgeInsets.zero,
       child: MetaGymTap(
         key: const Key('profile-hero-card'),
-        onTap: isCoachHero ? _openCoachProfilePage : _openPersonalInfoPage,
+        onTap: isCoachHero
+            ? _openCoachAccountInfoPage
+            : _openPersonalInfoPage,
         borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
         child: Padding(
           padding: const EdgeInsets.all(15),
@@ -1305,6 +1308,51 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       ),
     );
+  }
+
+  Future<void> _openCoachAccountInfoPage() async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CoachAccountInfoPage(
+          fullName: _fullName,
+          email: _email,
+          phone: _phone,
+          status: _status,
+          initials: _initials,
+          avatarBytes: _avatarBytes,
+          allowedPhotos: _allowedPhotoBytes,
+          accessMode: _photoAccessMode,
+          activeMemberCount: _activeMemberCount,
+          experienceYears: _experienceYears,
+          onSave: (patch, newAvatar, newAllowedPhotos, newAccessMode) async {
+            if (!identical(newAvatar, _avatarBytes) &&
+                !await _persistAvatar(newAvatar, newAccessMode)) {
+              return false;
+            }
+            if (!mounted) return false;
+            setState(() {
+              _fullName = patch['fullName'] as String? ?? _fullName;
+              _phone = (patch['phone'] as String?) ?? '';
+              _avatarBytes = newAvatar;
+              _allowedPhotoBytes = newAllowedPhotos;
+              _photoAccessMode = newAccessMode;
+            });
+            return _persistPatch(
+              patch,
+              successMessage: 'Đã lưu thông tin tài khoản',
+            );
+          },
+          onRequestPermission: _requestNativePhotoPermission,
+          onLoadNativePhotos: _loadNativeGrantedPhotos,
+          onShowToast: _showToast,
+          onOpenProfessionalProfile: _openCoachProfilePage,
+          onOpenSecurity: _openSecurityAccountPage,
+        ),
+      ),
+    );
+    if (updated == true && mounted) {
+      _reloadProfile();
+    }
   }
 
   Future<void> _openCoachProfilePage() async {

@@ -14,6 +14,7 @@ import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/profile/data/profile_service.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
+import 'package:meta_gym_app/features/profile/presentation/widgets/coach_account_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_secondary_pages.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
 import 'package:provider/provider.dart';
@@ -165,16 +166,113 @@ void main() {
         await tester.tap(find.text('Hủy'));
         await tester.pumpAndSettle();
 
-        // Tapping Hero Card opens CoachProfileDetailPage (6.2)
+        // Tapping Hero Card opens CoachAccountInfoPage (separated from 6.2 public profile)
         await tester.scrollUntilVisible(
           find.byKey(const Key('profile-hero-card')),
           -300,
         );
         await tester.tap(find.byKey(const Key('profile-hero-card')));
         await tester.pumpAndSettle();
+        expect(find.byType(CoachAccountInfoPage), findsOneWidget);
+        expect(find.byType(CoachProfileDetailPage), findsNothing);
+        expect(find.text('Thông tin tài khoản'), findsOneWidget);
+        expect(find.text('coach.nam@metagym.vn'), findsOneWidget);
+        expect(find.text('Học viên phụ trách'), findsOneWidget);
+        expect(find.text('6/8'), findsOneWidget);
+        expect(
+          find.byKey(const Key('profile-subpage-bottom-dock')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byTooltip('Quay lại').first);
+        await tester.pumpAndSettle();
+
+        // Tapping Cá nhân & chuyên môn -> Chuyên môn, Bằng cấp & Liên hệ opens CoachProfileDetailPage (6.2)
+        await tester.scrollUntilVisible(
+          find.text('Cá nhân & chuyên môn'),
+          200,
+        );
+        await tester.ensureVisible(find.text('Cá nhân & chuyên môn'));
+        await tester.tap(find.text('Cá nhân & chuyên môn'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.text('Chuyên môn, Bằng cấp & Liên hệ'),
+        );
+        await tester.tap(find.text('Chuyên môn, Bằng cấp & Liên hệ'));
+        await tester.pumpAndSettle();
         expect(find.byType(CoachProfileDetailPage), findsOneWidget);
         expect(find.text('Hồ sơ công khai với Hội viên'), findsOneWidget);
         expect(find.text('● Đã xác thực'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'CoachAccountInfoPage validates name and patches fullName and phone via PATCH /users/me without Member fields',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final session = await _createSession(coachUser);
+        final service = _FakeCoachProfileService(coachUser);
+        final controller = ProfileController(service, session);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<SessionController>.value(value: session),
+              ChangeNotifierProvider<ProfileController>.value(
+                value: controller,
+              ),
+              Provider<CoachMembersService>.value(
+                value: _FakeCoachMembersService(activeCount: 6),
+              ),
+            ],
+            child: MaterialApp(
+              theme: MetaGymTheme.dark,
+              home: const ProfilePage(coachMode: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('profile-hero-card')));
+        await tester.pumpAndSettle();
+        expect(find.byType(CoachAccountInfoPage), findsOneWidget);
+
+        final nameField = find.descendant(
+          of: find.byKey(const Key('coach-account-name-field')),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(nameField, 'A');
+        await tester.tap(find.byKey(const Key('coach-account-save-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(CoachAccountInfoPage), findsOneWidget);
+        expect(service.lastUpdate, isNull);
+        expect(find.text('Họ và tên cần ít nhất 2 ký tự'), findsWidgets);
+        ScaffoldMessenger.of(
+          tester.element(find.byType(CoachAccountInfoPage)),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
+        await tester.enterText(nameField, 'Lê Hoàng Nam Coach');
+        final phoneField = find.descendant(
+          of: find.byKey(const Key('coach-account-phone-field')),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(phoneField, '0988777666');
+        await tester.tap(find.byKey(const Key('coach-account-save-btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CoachAccountInfoPage), findsNothing);
+        expect(service.lastUpdate, {
+          'fullName': 'Lê Hoàng Nam Coach',
+          'phone': '0988777666',
+        });
+        expect(service.lastUpdate!.containsKey('gender'), isFalse);
+        expect(service.lastUpdate!.containsKey('dateOfBirth'), isFalse);
         expect(tester.takeException(), isNull);
       },
     );
@@ -206,7 +304,9 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('profile-hero-card')));
+        await tester.tap(find.text('Cá nhân & chuyên môn'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Chuyên môn, Bằng cấp & Liên hệ'));
         await tester.pumpAndSettle();
 
         expect(find.byType(CoachProfileDetailPage), findsOneWidget);
@@ -304,6 +404,40 @@ void main() {
                   child: child!,
                 ),
                 home: const ProfilePage(coachMode: true),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(BackdropFilter), findsNothing);
+            expect(tester.takeException(), isNull);
+
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: const TextScaler.linear(1.3),
+                    disableAnimations: true,
+                  ),
+                  child: child!,
+                ),
+                home: CoachAccountInfoPage(
+                  fullName: 'Lê Hoàng Nam',
+                  email: 'coach.nam@metagym.vn',
+                  phone: '0912 345 678',
+                  status: 'ACTIVE',
+                  initials: 'LN',
+                  avatarBytes: null,
+                  allowedPhotos: const [],
+                  accessMode: PhotoAccessMode.denied,
+                  activeMemberCount: 6,
+                  experienceYears: 6,
+                  onSave: (_, _, _, _) async => true,
+                  onRequestPermission: () async => PhotoAccessMode.denied,
+                  onLoadNativePhotos: () async => const [],
+                  onShowToast: (_, {isError = false}) {},
+                  onOpenProfessionalProfile: () {},
+                  onOpenSecurity: () {},
+                ),
               ),
             );
             await tester.pumpAndSettle();

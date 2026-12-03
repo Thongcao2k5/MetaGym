@@ -61,7 +61,9 @@ void main() {
     tester,
   ) async {
     await _mount(tester, _Service());
-    await tester.tap(find.byKey(const Key('profile-hero-card')));
+    await tester.tap(find.text('Cá nhân & chuyên môn'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chuyên môn, Bằng cấp & Liên hệ'));
     await tester.pumpAndSettle();
     final page = tester.widget<CoachProfileDetailPage>(
       find.byType(CoachProfileDetailPage),
