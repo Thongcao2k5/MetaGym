@@ -253,12 +253,13 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('Giáo trình'), findsOneWidget);
-      expect(find.text('Thực đơn'), findsOneWidget);
+      expect(find.text('Giáo án & Dinh dưỡng'), findsOneWidget);
+      expect(find.text('Giáo án tập luyện'), findsOneWidget);
+      expect(find.text('Thực đơn dinh dưỡng'), findsOneWidget);
       expect(find.text('Lịch dạy'), findsOneWidget);
       expect(find.text('Nhắn tin'), findsOneWidget);
 
-      await tester.tap(find.text('Giáo trình'));
+      await tester.tap(find.text('Giáo án tập luyện'));
       await flushAsyncAndPump(tester);
       expect(find.byType(CoachMemberPlansPage), findsOneWidget);
 

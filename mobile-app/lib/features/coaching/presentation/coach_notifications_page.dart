@@ -10,7 +10,9 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
@@ -18,8 +20,6 @@ import 'package:meta_gym_app/features/notifications/presentation/notification_ro
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 
 enum _NotificationFilter {
   all,
@@ -577,14 +577,10 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
         normalized == 'RESCHEDULED') {
       return '/coach/features/sessions';
     }
-    if (normalized == 'TRAINING_PLAN_UPDATED') {
-      return '/coach/features/training';
-    }
-    if (normalized == 'NUTRITION_UPDATED' ||
-        normalized == 'MEAL_PLAN_UPDATED') {
-      return '/coach/features/nutrition';
-    }
-    if (normalized.startsWith('PACKAGE_') ||
+    if (normalized == 'TRAINING_PLAN_UPDATED' ||
+        normalized == 'NUTRITION_UPDATED' ||
+        normalized == 'MEAL_PLAN_UPDATED' ||
+        normalized.startsWith('PACKAGE_') ||
         normalized.startsWith('TERMINATION_') ||
         normalized.startsWith('OUTCOME_') ||
         normalized.startsWith('MEMBER_') ||
@@ -923,21 +919,55 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     );
   }
 
-  void _openCoachRoute(String route) {
+  String? _extractMemberId(CoachRecord item) {
+    final direct = (item['memberId'] ?? item['member_id'])?.toString().trim();
+    if (direct != null && direct.isNotEmpty) return direct;
+    final payload = item['payload'];
+    if (payload is Map) {
+      final nested = (payload['memberId'] ?? payload['member_id'])
+          ?.toString()
+          .trim();
+      if (nested != null && nested.isNotEmpty) return nested;
+    }
+    final metadata = item['metadata'];
+    if (metadata is Map) {
+      final metaVal = (metadata['memberId'] ?? metadata['member_id'])
+          ?.toString()
+          .trim();
+      if (metaVal != null && metaVal.isNotEmpty) return metaVal;
+    }
+    return null;
+  }
+
+  void _openCoachRoute(String route, {String? memberId}) {
+    final trimmedMemberId = memberId?.trim() ?? '';
     final router = GoRouter.maybeOf(context);
     if (router != null) {
-      router.push<void>(route);
+      final targetRoute =
+          (route == '/coach/features/members' && trimmedMemberId.isNotEmpty)
+          ? '/coach/features/members?memberId=${Uri.encodeQueryComponent(trimmedMemberId)}'
+          : route;
+      router.push<void>(targetRoute);
       return;
     }
     final coachId = optionalProvider<SessionController>(context)?.user?.id;
+    final membersService =
+        optionalProvider<CoachMembersService>(context) ??
+        (_client != null ? CoachMembersApi(_client!) : null);
     final Widget? page = switch (route) {
       '/coach/features/sessions' => CoachSessionsPage(
         coachId: coachId,
         apiClient: _client,
       ),
-      '/coach/features/training' => const CoachTrainingPage(),
-      '/coach/features/nutrition' => const CoachNutritionPage(structured: true),
-      '/coach/features/members' => const CoachMembersPage(),
+      '/coach/features/members' ||
+      '/coach/features/training' ||
+      '/coach/features/nutrition' =>
+        trimmedMemberId.isNotEmpty && membersService != null
+            ? CoachMemberDetailPage(
+                memberId: trimmedMemberId,
+                service: membersService,
+              )
+            : const CoachMembersPage(),
       _ => null,
     };
     if (page == null) return;
@@ -960,6 +990,7 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     final svgAsset = _svgAssetForKind(kind, unread: unread, isCoach: isCoach);
     final itemId = item['id'];
     final coachRoute = isCoach && !unread ? _routeForCoachKind(kind) : null;
+    final memberId = _extractMemberId(item);
     final canGoToRoute = coachRoute != null;
 
     final iconWellDecoration = isLight
@@ -994,7 +1025,9 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
           : null,
       onTap: (unread || _controller != null) && !_saving
           ? () => _read(item)
-          : (canGoToRoute ? () => _openCoachRoute(coachRoute) : null),
+          : (canGoToRoute
+                ? () => _openCoachRoute(coachRoute, memberId: memberId)
+                : null),
       child: Opacity(
         opacity: unread ? 1.0 : (isLight ? 0.88 : 0.84),
         child: Row(

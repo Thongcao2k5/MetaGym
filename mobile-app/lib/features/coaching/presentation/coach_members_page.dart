@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -7,10 +8,12 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/early_termination_widgets.dart';
+import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -27,15 +30,33 @@ class CoachMembersPage extends StatefulWidget {
   State<CoachMembersPage> createState() => _CoachMembersPageState();
 }
 
+class _MemberPlanBadges {
+  const _MemberPlanBadges({
+    required this.hasTrainingPlan,
+    required this.hasMealPlan,
+  });
+
+  final bool hasTrainingPlan;
+  final bool hasMealPlan;
+}
+
 class _CoachMembersPageState extends State<CoachMembersPage> {
+  final TextEditingController _searchController = TextEditingController();
   CoachMembersService? _service;
   List<CoachMemberSummary> _members = const [];
   List<CoachTerminationRequest> _requests = const [];
+  Map<String, _MemberPlanBadges> _planBadges = const {};
   String? _error;
   String? _actionError;
   bool _loading = true;
   bool _busy = false;
   _CoachMembersFilter _filter = _CoachMembersFilter.all;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -48,6 +69,10 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
   }
 
   Future<void> _load() async {
+    final apiClient = optionalProvider<ApiClient>(context);
+    final trainingService =
+        optionalProvider<CoachTrainingService>(context) ??
+        (apiClient != null ? CoachTrainingApi(apiClient) : null);
     setState(() {
       _loading = true;
       _error = null;
@@ -56,10 +81,45 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
     try {
       final members = await _service!.getMembers();
       final requests = await _service!.getTerminationRequests();
+      final badges = <String, _MemberPlanBadges>{};
+      if (members.isNotEmpty &&
+          (trainingService != null || apiClient != null)) {
+        final v2Api = apiClient != null ? CoachV2Api(apiClient) : null;
+        await Future.wait(
+          members.map((m) async {
+            var hasTraining = false;
+            var hasMeal = false;
+            if (trainingService != null) {
+              try {
+                final plans = await trainingService.getPlans(m.memberId);
+                hasTraining =
+                    plans.any((p) => p.status.toUpperCase() == 'ACTIVE') ||
+                    plans.isNotEmpty;
+              } catch (_) {}
+            }
+            if (v2Api != null) {
+              try {
+                final meal = await v2Api.get('/coach/meal-plans/${m.memberId}');
+                final items = meal['items'];
+                final title = (meal['title'] as String?)?.trim() ?? '';
+                final id = (meal['id'] as String?)?.trim() ?? '';
+                hasMeal =
+                    (items is List && items.isNotEmpty) ||
+                    (title.isNotEmpty && id.isNotEmpty);
+              } catch (_) {}
+            }
+            badges[m.memberId] = _MemberPlanBadges(
+              hasTrainingPlan: hasTraining,
+              hasMealPlan: hasMeal,
+            );
+          }),
+        );
+      }
       if (!mounted) return;
       setState(() {
         _members = members;
         _requests = requests;
+        _planBadges = badges;
       });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -120,14 +180,19 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
   }
 
   List<CoachMemberSummary> _filteredMembers() {
-    return switch (_filter) {
+    final byFilter = switch (_filter) {
       _CoachMembersFilter.all => _members,
       _CoachMembersFilter.active =>
         _members.where((m) => m.status == 'ACTIVE').toList(),
       _CoachMembersFilter.paused =>
         _members.where((m) => m.status != 'ACTIVE').toList(),
-      _CoachMembersFilter.pending => const [],
+      _CoachMembersFilter.pending => const <CoachMemberSummary>[],
     };
+    final query = _searchController.text.trim().toLowerCase();
+    if (query.isEmpty) return byFilter;
+    return byFilter
+        .where((m) => m.memberFullName.toLowerCase().contains(query))
+        .toList();
   }
 
   Widget _buildHeader(BuildContext context, MetaGymColors colors) {
@@ -195,6 +260,70 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField(MetaGymColors colors) {
+    final query = _searchController.text;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        key: const Key('members-search-input'),
+        controller: _searchController,
+        onChanged: (_) => setState(() {}),
+        textInputAction: TextInputAction.search,
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
+        decoration: InputDecoration(
+          hintText: 'Tìm theo tên hội viên...',
+          hintStyle: TextStyle(color: colors.textSecondary, fontSize: 13),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: colors.textSecondary,
+          ),
+          suffixIcon: query.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Xóa tìm kiếm',
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() {});
+                  },
+                )
+              : null,
+          filled: true,
+          fillColor: colors.metricPanelBg,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+            borderSide: BorderSide(color: colors.metricPanelBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+            borderSide: BorderSide(color: colors.metricPanelBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+            borderSide: BorderSide(color: colors.focus, width: 1.5),
+          ),
+        ),
       ),
     );
   }
@@ -327,6 +456,9 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
                                   totalCount: _members.length,
                                   pendingTerminationCount: pendingTerminations,
                                 ),
+                                if (_members.isNotEmpty ||
+                                    _searchController.text.isNotEmpty)
+                                  _buildSearchField(colors),
                                 _buildFilterRow(
                                   colors,
                                   totalCount: _members.length,
@@ -355,9 +487,10 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
                                           Icons.filter_list_off_rounded,
                                       title: 'Không có hội viên trong mục đã chọn.',
                                       actionLabel: 'Xem tất cả',
-                                      onAction: () => setState(
-                                        () => _filter = _CoachMembersFilter.all,
-                                      ),
+                                      onAction: () => setState(() {
+                                        _filter = _CoachMembersFilter.all;
+                                        _searchController.clear();
+                                      }),
                                     )
                                   else
                                     for (
@@ -368,6 +501,9 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
                                       _MemberRowCard(
                                         member: filteredMembers[i],
                                         paletteIndex: i,
+                                        planBadges:
+                                            _planBadges[filteredMembers[i]
+                                                .memberId],
                                         onTap: () =>
                                             _openMember(filteredMembers[i]),
                                       ),
@@ -671,11 +807,13 @@ class _MemberRowCard extends StatelessWidget {
   const _MemberRowCard({
     required this.member,
     required this.paletteIndex,
+    this.planBadges,
     required this.onTap,
   });
 
   final CoachMemberSummary member;
   final int paletteIndex;
+  final _MemberPlanBadges? planBadges;
   final VoidCallback onTap;
 
   @override
@@ -706,14 +844,14 @@ class _MemberRowCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 15.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 5),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
+                  spacing: 6,
+                  runSpacing: 5,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     CoachingPill(
@@ -722,15 +860,33 @@ class _MemberRowCard extends StatelessWidget {
                           ? CoachingPillTone.green
                           : CoachingPillTone.amber,
                     ),
-                    Text(
-                      'Chạm để xem hồ sơ',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textWarmMuted,
-                        fontSize: 11.5,
+                    if (planBadges != null) ...[
+                      CoachingPill(
+                        label: planBadges!.hasTrainingPlan
+                            ? 'Tập: Đã có'
+                            : 'Tập: Chưa có',
+                        tone: planBadges!.hasTrainingPlan
+                            ? CoachingPillTone.green
+                            : CoachingPillTone.neutral,
                       ),
-                    ),
+                      CoachingPill(
+                        label: planBadges!.hasMealPlan
+                            ? 'Ăn: Đã có'
+                            : 'Ăn: Chưa có',
+                        tone: planBadges!.hasMealPlan
+                            ? CoachingPillTone.green
+                            : CoachingPillTone.neutral,
+                      ),
+                    ] else
+                      Text(
+                        'Chạm để xem hồ sơ',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textWarmMuted,
+                          fontSize: 12,
+                        ),
+                      ),
                   ],
                 ),
               ],

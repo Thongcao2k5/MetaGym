@@ -117,8 +117,8 @@ void main() {
         expect(find.text('Chuyên môn, Bằng cấp & Liên hệ'), findsOneWidget);
         expect(find.text('6 năm'), findsOneWidget);
 
-        // Group 2: Công việc & giảng dạy (7 streamlined Coach destinations + 6/8 live badge)
-        expect(find.text('7'), findsOneWidget);
+        // Group 2: Công việc & giảng dạy (6 streamlined Coach destinations + 6/8 live badge)
+        expect(find.text('6'), findsOneWidget);
         await tester.tap(find.text('Công việc & giảng dạy'));
         await tester.pumpAndSettle();
         expect(find.text('Hội viên đang phụ trách'), findsOneWidget);
@@ -126,7 +126,7 @@ void main() {
         expect(find.text('Lịch dạy & buổi hẹn'), findsOneWidget);
         expect(find.text('Lịch làm việc cố định (Tuần)'), findsOneWidget);
         expect(find.text('Chặn khung giờ bận'), findsOneWidget);
-        expect(find.text('Giáo án'), findsOneWidget);
+        expect(find.text('Giáo án'), findsNothing);
         expect(find.text('Lịch sử buổi dạy'), findsOneWidget);
         expect(find.text('Gói PT & Bảng giá'), findsOneWidget);
         expect(find.text('Giáo án tập luyện'), findsNothing);

@@ -32,12 +32,10 @@ import 'package:meta_gym_app/features/training/data/member_training_service.dart
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_hub_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/sessions/data/member_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
@@ -441,14 +439,14 @@ void main() {
     GoRouter.of(tester.element(find.byType(CoachHomePage)))
         .push<void>('/coach/features/nutrition');
     await tester.pumpAndSettle();
-    expect(find.byType(CoachNutritionPage), findsOneWidget);
-    expect(find.text('Chưa có hội viên dinh dưỡng.'), findsOneWidget);
+    expect(find.byType(CoachMembersPage), findsOneWidget);
+    expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
     GoRouter.of(tester.element(find.byType(CoachHomePage)))
         .push<void>('/coach/features/training');
     await tester.pumpAndSettle();
-    expect(find.byType(CoachTrainingPage), findsOneWidget);
+    expect(find.byType(CoachMembersPage), findsOneWidget);
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();

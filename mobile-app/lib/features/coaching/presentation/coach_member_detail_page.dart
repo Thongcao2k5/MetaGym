@@ -11,6 +11,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -23,6 +24,38 @@ import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
+
+class _MemberTrainingSummary {
+  const _MemberTrainingSummary({
+    required this.planCount,
+    this.activeTitle,
+    this.status,
+    this.dayCount = 0,
+    this.exerciseCount = 0,
+  });
+
+  final int planCount;
+  final String? activeTitle;
+  final String? status;
+  final int dayCount;
+  final int exerciseCount;
+}
+
+class _MemberNutritionSummary {
+  const _MemberNutritionSummary({
+    required this.hasPlan,
+    this.title,
+    this.avgKcalPerDay = 0,
+    this.dayCount = 0,
+    this.itemCount = 0,
+  });
+
+  final bool hasPlan;
+  final String? title;
+  final int avgKcalPerDay;
+  final int dayCount;
+  final int itemCount;
+}
 
 class CoachMemberDetailPage extends StatefulWidget {
   const CoachMemberDetailPage({
@@ -42,6 +75,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   CoachMemberDetail? _member;
   List<CoachTerminationRequest> _requests = const [];
   List<CoachOutcomeCase> _outcomes = const [];
+  _MemberTrainingSummary? _trainingSummary;
+  _MemberNutritionSummary? _nutritionSummary;
+  bool _plansLoaded = false;
   String? _error;
   String? _outcomesError;
   String? _actionError;
@@ -56,6 +92,10 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   }
 
   Future<void> _load() async {
+    final apiClient = optionalProvider<ApiClient>(context);
+    final trainingService =
+        optionalProvider<CoachTrainingService>(context) ??
+        (apiClient != null ? CoachTrainingApi(apiClient) : null);
     setState(() {
       _loading = true;
       _error = null;
@@ -76,21 +116,104 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         terminationLoadFailed = true;
         actionError = 'Không tải được trạng thái yêu cầu kết thúc sớm.';
       }
-      List<CoachOutcomeCase> outcomes = const [];
+      var outcomes = const <CoachOutcomeCase>[];
       String? outcomesError;
-      if (mounted) {
-        final apiClient = optionalProvider<ApiClient>(context);
-        if (apiClient != null) {
-          try {
-            outcomes = await CoachOutcomeApi(apiClient)
-                .getCoachMemberOutcomes(widget.memberId);
-          } on ApiException catch (error) {
-            outcomesError = error.message;
-          } catch (_) {
-            outcomesError = 'Không tải được thành quả học viên.';
-          }
-        }
-      }
+      _MemberTrainingSummary? trainingSummary;
+      _MemberNutritionSummary? nutritionSummary;
+      final canFetchPlanSummaries =
+          apiClient != null || trainingService != null;
+
+      await Future.wait([
+        if (apiClient != null)
+          () async {
+            try {
+              outcomes = await CoachOutcomeApi(
+                apiClient,
+              ).getCoachMemberOutcomes(widget.memberId);
+            } on ApiException catch (error) {
+              outcomesError = error.message;
+            } catch (_) {
+              outcomesError = 'Không tải được thành quả học viên.';
+            }
+          }(),
+        if (trainingService != null)
+          () async {
+            try {
+              final plans = await trainingService.getPlans(widget.memberId);
+              if (plans.isEmpty) {
+                trainingSummary = const _MemberTrainingSummary(planCount: 0);
+              } else {
+                var selected =
+                    plans
+                        .where((p) => p.status.toUpperCase() == 'ACTIVE')
+                        .firstOrNull ??
+                    plans.first;
+                if (selected.days.isEmpty) {
+                  try {
+                    selected = await trainingService.getPlan(selected.id);
+                  } catch (_) {}
+                }
+                final exerciseCount = selected.days.fold<int>(
+                  0,
+                  (sum, d) => sum + d.exercises.length,
+                );
+                trainingSummary = _MemberTrainingSummary(
+                  planCount: plans.length,
+                  activeTitle: selected.title.trim().isNotEmpty
+                      ? selected.title.trim()
+                      : 'Giáo án tập luyện',
+                  status: selected.status.toUpperCase(),
+                  dayCount: selected.days.length,
+                  exerciseCount: exerciseCount,
+                );
+              }
+            } catch (_) {}
+          }(),
+        if (apiClient != null)
+          () async {
+            try {
+              final meal = await CoachV2Api(
+                apiClient,
+              ).get('/coach/meal-plans/${widget.memberId}');
+              final rawItems = (meal['items'] as List? ?? const [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              final title = (meal['title'] as String?)?.trim() ?? '';
+              final id = (meal['id'] as String?)?.trim() ?? '';
+              final hasPlan =
+                  rawItems.isNotEmpty || (title.isNotEmpty && id.isNotEmpty);
+              if (!hasPlan) {
+                nutritionSummary = const _MemberNutritionSummary(
+                  hasPlan: false,
+                );
+              } else {
+                final daySet = <int>{};
+                var totalKcal = 0.0;
+                for (final item in rawItems) {
+                  final day = (item['dayOfWeek'] as num?)?.toInt();
+                  if (day != null && day >= 1 && day <= 7) {
+                    daySet.add(day);
+                  }
+                  final grams = (item['grams'] as num?)?.toDouble() ?? 0;
+                  final kcalPer100 =
+                      (item['kcalPer100g'] as num?)?.toDouble() ?? 0;
+                  totalKcal += grams * kcalPer100 / 100;
+                }
+                final avgKcal = daySet.isNotEmpty
+                    ? (totalKcal / daySet.length).round()
+                    : totalKcal.round();
+                nutritionSummary = _MemberNutritionSummary(
+                  hasPlan: true,
+                  title: title.isNotEmpty ? title : 'Thực đơn 7 ngày',
+                  avgKcalPerDay: avgKcal,
+                  dayCount: daySet.length,
+                  itemCount: rawItems.length,
+                );
+              }
+            } catch (_) {}
+          }(),
+      ]);
       if (!mounted) return;
       setState(() {
         _member = member;
@@ -99,6 +222,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         _actionError = actionError;
         _outcomes = outcomes;
         _outcomesError = outcomesError;
+        _trainingSummary = trainingSummary;
+        _nutritionSummary = nutritionSummary;
+        _plansLoaded = canFetchPlanSummaries;
       });
     } on ApiException catch (error) {
       if (mounted) {
@@ -107,6 +233,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
             _member = null;
             _requests = const [];
             _outcomes = const [];
+            _trainingSummary = null;
+            _nutritionSummary = null;
+            _plansLoaded = false;
             _terminationLoadFailed = false;
           }
           _error = error.message;
@@ -253,37 +382,33 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
     }
   }
 
-  void _openMemberTraining(CoachMemberDetail member) {
+  Future<void> _openMemberTraining(CoachMemberDetail member) async {
     final trainingService = optionalProvider<CoachTrainingService>(context);
     final apiClient = optionalProvider<ApiClient>(context);
     final resolvedService =
         trainingService ??
         (apiClient != null ? CoachTrainingApi(apiClient) : null);
     if (resolvedService != null) {
-      MetaGymNavigation.pushOnce<void>(
+      await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute(
           builder: (_) =>
               CoachMemberPlansPage(member: member, service: resolvedService),
         ),
       );
-      return;
-    }
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/training');
+      if (mounted) await _load();
       return;
     }
     showCoachingSnackBar(
       context,
-      'Mục Giáo trình khả dụng khi kết nối tài khoản Coach.',
+      'Mục Giáo án tập luyện khả dụng khi kết nối tài khoản Coach.',
     );
   }
 
-  void _openMemberMealPlan(CoachMemberDetail member) {
+  Future<void> _openMemberMealPlan(CoachMemberDetail member) async {
     final apiClient = optionalProvider<ApiClient>(context);
     if (apiClient != null) {
-      MetaGymNavigation.pushOnce<void>(
+      await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute(
           builder: (_) => MealPlansPage(
@@ -294,14 +419,13 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
           ),
         ),
       );
+      if (mounted) await _load();
       return;
     }
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/nutrition');
-      return;
-    }
-    showCoachingSnackBar(context, 'Mục Thực đơn khả dụng khi kết nối máy chủ.');
+    showCoachingSnackBar(
+      context,
+      'Mục Thực đơn dinh dưỡng khả dụng khi kết nối máy chủ.',
+    );
   }
 
   void _openMemberSessions(CoachMemberDetail member) {
@@ -434,7 +558,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.textSecondary,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w500,
                       height: 1.25,
                     ),
@@ -443,15 +567,6 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
               ],
             ),
           ),
-          if (member != null) ...[
-            const SizedBox(width: 6),
-            _MemberDetailCircleButton(
-              svgAsset: MetaGymIcons.commChat,
-              testIcon: Icons.chat_bubble_outline_rounded,
-              tooltip: 'Nhắn tin hội viên',
-              onTap: _busy ? null : () => _openMemberMessages(member),
-            ),
-          ],
         ],
       ),
     );
@@ -546,13 +661,19 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                               if (member != null) ...[
                                 _MemberHeroCard(
                                   member: member,
+                                  onOpenSessions: () =>
+                                      _openMemberSessions(member),
+                                  onOpenChat: () => _openMemberMessages(member),
+                                ),
+                                _MemberPlansHubSection(
+                                  isActive: member.status == 'ACTIVE',
+                                  plansLoaded: _plansLoaded,
+                                  trainingSummary: _trainingSummary,
+                                  nutritionSummary: _nutritionSummary,
                                   onOpenTraining: () =>
                                       _openMemberTraining(member),
                                   onOpenNutrition: () =>
                                       _openMemberMealPlan(member),
-                                  onOpenSessions: () =>
-                                      _openMemberSessions(member),
-                                  onOpenChat: () => _openMemberMessages(member),
                                 ),
                                 if (showHealth)
                                   _HealthDeclarationCard(member: member),
@@ -781,15 +902,11 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
 class _MemberHeroCard extends StatelessWidget {
   const _MemberHeroCard({
     required this.member,
-    required this.onOpenTraining,
-    required this.onOpenNutrition,
     required this.onOpenSessions,
     required this.onOpenChat,
   });
 
   final CoachMemberDetail member;
-  final VoidCallback onOpenTraining;
-  final VoidCallback onOpenNutrition;
   final VoidCallback onOpenSessions;
   final VoidCallback onOpenChat;
 
@@ -798,7 +915,7 @@ class _MemberHeroCard extends StatelessWidget {
     final colors = MetaGymColors.of(context);
     final isActive = member.status == 'ACTIVE';
     return MetaGymHeroGlassCard(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -845,7 +962,7 @@ class _MemberHeroCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textWarmMuted,
-                        fontSize: 12.5,
+                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -862,7 +979,7 @@ class _MemberHeroCard extends StatelessWidget {
               'Mục tiêu: ${member.fitnessGoal}',
               style: TextStyle(
                 color: colors.textPrimary,
-                fontSize: 13.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 height: 1.45,
               ),
@@ -870,24 +987,6 @@ class _MemberHeroCard extends StatelessWidget {
           ],
           if (isActive) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _HeroActionButton(
-                    label: 'Giáo trình',
-                    onTap: onOpenTraining,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _HeroActionButton(
-                    label: 'Thực đơn',
-                    onTap: onOpenNutrition,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -907,6 +1006,245 @@ class _MemberHeroCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberPlansHubSection extends StatelessWidget {
+  const _MemberPlansHubSection({
+    required this.isActive,
+    required this.plansLoaded,
+    required this.trainingSummary,
+    required this.nutritionSummary,
+    required this.onOpenTraining,
+    required this.onOpenNutrition,
+  });
+
+  final bool isActive;
+  final bool plansLoaded;
+  final _MemberTrainingSummary? trainingSummary;
+  final _MemberNutritionSummary? nutritionSummary;
+  final VoidCallback onOpenTraining;
+  final VoidCallback onOpenNutrition;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+
+    final trainingHasPlan =
+        trainingSummary != null && trainingSummary!.planCount > 0;
+    final trainingStatusLabel = trainingHasPlan
+        ? switch (trainingSummary!.status) {
+            'ACTIVE' => 'Đang áp dụng',
+            'ARCHIVED' => 'Lưu trữ',
+            _ => 'Bản nháp',
+          }
+        : (!isActive ? 'Chỉ xem' : 'Chưa có');
+    final CoachingPillTone trainingStatusTone = trainingHasPlan
+        ? (trainingSummary!.status == 'ACTIVE'
+              ? CoachingPillTone.green
+              : CoachingPillTone.amber)
+        : (!isActive ? CoachingPillTone.amber : CoachingPillTone.neutral);
+
+    final String trainingSubtitle;
+    if (trainingHasPlan) {
+      final parts = <String>[
+        trainingSummary!.activeTitle ?? 'Giáo án tập luyện',
+        if (trainingSummary!.dayCount > 0) '${trainingSummary!.dayCount} ngày',
+        if (trainingSummary!.exerciseCount > 0)
+          '${trainingSummary!.exerciseCount} bài tập',
+      ];
+      trainingSubtitle = parts.join(' · ');
+    } else if (plansLoaded) {
+      trainingSubtitle = isActive
+          ? 'Chưa có giáo án · Chạm để tạo'
+          : 'Chưa có giáo án tập luyện';
+    } else {
+      trainingSubtitle = 'Xem & quản lý giáo án tập luyện';
+    }
+
+    final nutritionHasPlan = nutritionSummary?.hasPlan == true;
+    final nutritionStatusLabel = nutritionHasPlan
+        ? 'Đã thiết lập'
+        : (!isActive ? 'Chỉ xem' : 'Chưa có');
+    final CoachingPillTone nutritionStatusTone = nutritionHasPlan
+        ? CoachingPillTone.green
+        : (!isActive ? CoachingPillTone.amber : CoachingPillTone.neutral);
+
+    final String nutritionSubtitle;
+    if (nutritionHasPlan) {
+      if (nutritionSummary!.itemCount > 0) {
+        nutritionSubtitle =
+            '~${nutritionSummary!.avgKcalPerDay} kcal/ngày · ${nutritionSummary!.dayCount}/7 ngày · ${nutritionSummary!.itemCount} món';
+      } else {
+        nutritionSubtitle = nutritionSummary!.title ?? 'Thực đơn 7 ngày';
+      }
+    } else if (plansLoaded) {
+      nutritionSubtitle = isActive
+          ? 'Chưa có thực đơn · Chạm để tạo'
+          : 'Chưa có thực đơn dinh dưỡng';
+    } else {
+      nutritionSubtitle = 'Xem & quản lý thực đơn 7 ngày';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                const MetaGymIcon(
+                  MetaGymIcons.actionCoachPlans,
+                  size: MetaGymIconSize.xs,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'Giáo án & Dinh dưỡng',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (!isActive) ...[
+                  const SizedBox(width: 8),
+                  const CoachingPill(
+                    label: 'Chỉ xem',
+                    tone: CoachingPillTone.amber,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          _MemberPlanActionCard(
+            key: const Key('member-detail-training-card'),
+            svgAsset: MetaGymIcons.actionCoachPlans,
+            title: 'Giáo án tập luyện',
+            subtitle: trainingSubtitle,
+            statusLabel: trainingStatusLabel,
+            statusTone: trainingStatusTone,
+            accentColor: MetaGymTheme.brandOrange,
+            onTap: onOpenTraining,
+          ),
+          _MemberPlanActionCard(
+            key: const Key('member-detail-nutrition-card'),
+            svgAsset: MetaGymIcons.actionNutrition,
+            title: 'Thực đơn dinh dưỡng',
+            subtitle: nutritionSubtitle,
+            statusLabel: nutritionStatusLabel,
+            statusTone: nutritionStatusTone,
+            accentColor: colors.success,
+            onTap: onOpenNutrition,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberPlanActionCard extends StatelessWidget {
+  const _MemberPlanActionCard({
+    required this.svgAsset,
+    required this.title,
+    required this.subtitle,
+    required this.statusLabel,
+    required this.statusTone,
+    required this.accentColor,
+    required this.onTap,
+    super.key,
+  });
+
+  final String svgAsset;
+  final String title;
+  final String subtitle;
+  final String statusLabel;
+  final CoachingPillTone statusTone;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return MetaGymGlassCard(
+      solid: false,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: isLight ? 0.10 : 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: accentColor.withValues(alpha: isLight ? 0.30 : 0.36),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: MetaGymIcon(
+              svgAsset,
+              size: MetaGymIconSize.sm,
+              excludeFromSemantics: true,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CoachingPill(label: statusLabel, tone: statusTone),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textWarmMuted,
+                    fontSize: 12,
+                    height: 1.38,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: colors.textSecondary,
+          ),
         ],
       ),
     );

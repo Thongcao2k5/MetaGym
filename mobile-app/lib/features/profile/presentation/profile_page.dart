@@ -35,7 +35,6 @@ import 'package:meta_gym_app/features/progress/data/member_measurement_service.d
 import 'package:meta_gym_app/features/progress/presentation/member_measurement_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -1076,13 +1075,6 @@ class _ProfilePageState extends State<ProfilePage> {
             MaterialPageRoute(
               builder: (_) => CoachBlockedSlotsPage(coachId: currentUserId),
             ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Giáo án',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/training',
-            fallbackPage: const CoachTrainingPage(),
           ),
         ),
         ProfileAccordionRow(

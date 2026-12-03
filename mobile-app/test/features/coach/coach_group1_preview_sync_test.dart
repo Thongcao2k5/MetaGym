@@ -180,6 +180,7 @@ void main() {
               await tester.scrollUntilVisible(
                 find.text('Nguyễn Minh Quân'),
                 120,
+                scrollable: find.byType(Scrollable).first,
               );
               await tester.pumpAndSettle();
               expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
@@ -197,7 +198,11 @@ void main() {
                 expect(decoration.color, MetaGymPalette.light.surfaceSolid);
               }
 
-              await tester.scrollUntilVisible(find.text('Phạm Quốc Bảo'), 120);
+              await tester.scrollUntilVisible(
+                find.text('Phạm Quốc Bảo'),
+                120,
+                scrollable: find.byType(Scrollable).first,
+              );
               await tester.pumpAndSettle();
               expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
             },
@@ -243,19 +248,34 @@ void main() {
             tester,
             () => CoachMemberDetailPage(memberId: 'm-1', service: service),
             label: '1.3 CoachMemberDetailPage',
-            verifyPerViewport: (isDark) {
+            verifyPerViewport: (isDark) async {
               expect(find.text('HỒ SƠ HỘI VIÊN'), findsOneWidget);
               expect(find.text('Nguyễn Minh Quân'), findsWidgets);
-              expect(find.text('Giáo trình'), findsOneWidget);
-              expect(find.text('Thực đơn'), findsOneWidget);
+              expect(find.byTooltip('Nhắn tin hội viên'), findsNothing);
+              expect(find.text('Lịch dạy'), findsOneWidget);
               expect(find.text('Nhắn tin'), findsOneWidget);
+              expect(find.text('Giáo án & Dinh dưỡng'), findsOneWidget);
+              expect(find.text('Giáo án tập luyện'), findsOneWidget);
+              expect(find.text('Thực đơn dinh dưỡng'), findsOneWidget);
+              expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.text('Khai báo thể trạng & Y tế'),
+                160,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await tester.pumpAndSettle();
               expect(find.text('Khai báo thể trạng & Y tế'), findsOneWidget);
               expect(find.text('BMI 23.9'), findsOneWidget);
               expect(find.text('174.0 cm'), findsOneWidget);
               expect(find.text('72.4 kg'), findsOneWidget);
               expect(find.text('16.8%'), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.text('Lưu ý chấn thương'),
+                160,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await tester.pumpAndSettle();
               expect(find.text('Lưu ý chấn thương'), findsOneWidget);
-              expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
             },
           );
         },

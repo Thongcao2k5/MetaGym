@@ -38,8 +38,6 @@ import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart'
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -543,10 +541,8 @@ class _CoachHomePageState extends State<CoachHomePage> {
           previewMode: widget.previewMode,
           useSolidGlassFallback: widget.useSolidGlassFallback,
         ),
-        '/coach/features/training' => const CoachTrainingPage(),
-        '/coach/features/nutrition' => const CoachNutritionPage(
-          structured: true,
-        ),
+        '/coach/features/training' ||
+        '/coach/features/nutrition' => const CoachMembersPage(),
         '/coach/features/messages' => ConversationsPage(
           currentUserId: userId.isNotEmpty ? userId : 'coach',
           coachMode: true,
