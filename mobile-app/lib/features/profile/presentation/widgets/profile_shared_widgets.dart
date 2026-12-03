@@ -84,6 +84,7 @@ class ProfileSubPageScaffold extends StatelessWidget {
     required this.body,
     this.actions = const <Widget>[],
     this.bottomBar,
+    this.onRefresh,
     super.key,
   });
 
@@ -92,6 +93,7 @@ class ProfileSubPageScaffold extends StatelessWidget {
   final Widget body;
   final List<Widget> actions;
   final Widget? bottomBar;
+  final Future<void> Function()? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -157,16 +159,25 @@ class ProfileSubPageScaffold extends StatelessWidget {
                   ),
                 ),
                 Expanded(
-                  child: SingleChildScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      MetaGymTheme.pageGutter,
-                      4,
-                      MetaGymTheme.pageGutter,
-                      bottomBar == null ? 28 : 20,
-                    ),
-                    child: body,
-                  ),
+                  child: () {
+                    final scroll = SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.fromLTRB(
+                        MetaGymTheme.pageGutter,
+                        4,
+                        MetaGymTheme.pageGutter,
+                        bottomBar == null ? 28 : 20,
+                      ),
+                      child: body,
+                    );
+                    if (onRefresh == null) return scroll;
+                    return RefreshIndicator(
+                      color: MetaGymTheme.brandOrange,
+                      backgroundColor: colors.overlayGlass,
+                      onRefresh: onRefresh!,
+                      child: scroll,
+                    );
+                  }(),
                 ),
                 if (bottomBar != null)
                   Container(

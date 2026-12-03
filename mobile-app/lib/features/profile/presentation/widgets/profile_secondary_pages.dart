@@ -3,6 +3,8 @@ import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
+import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
@@ -13,6 +15,7 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
@@ -111,7 +114,9 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   late List<CoachOutcomeCase> _publicOutcomes =
       widget.initialPublicOutcomes ?? const <CoachOutcomeCase>[];
   late bool _loadingOutcomes = widget.initialPublicOutcomes == null;
+  String? _outcomesError;
   bool _outcomesInitialized = false;
+  SyncRevisionBinding? _syncBinding;
   List<_WorkScheduleGroup> _workScheduleGroups = const [];
   int _workScheduleActiveDays = 0;
   int _workScheduleTotalSlots = 0;
@@ -152,6 +157,13 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncBinding ??= bindApiCacheSync(context, () {
+      if (!mounted) return;
+      if (widget.initialPublicOutcomes == null) {
+        _loadPublicOutcomes(showSpinner: false);
+      }
+      _loadWorkSchedule();
+    });
     if (!_outcomesInitialized) {
       _outcomesInitialized = true;
       if (widget.initialPublicOutcomes == null) {
@@ -164,7 +176,13 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     }
   }
 
-  Future<void> _loadPublicOutcomes() async {
+  Future<void> _refreshAll() => Future.wait<void>([
+    if (widget.initialPublicOutcomes == null)
+      _loadPublicOutcomes(showSpinner: false),
+    _loadWorkSchedule(),
+  ]);
+
+  Future<void> _loadPublicOutcomes({bool showSpinner = true}) async {
     Future<List<CoachOutcomeCase>> Function()? loader =
         widget.loadPublicOutcomes;
     if (loader == null) {
@@ -188,8 +206,20 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     }
 
     if (loader == null) {
-      if (mounted) setState(() => _loadingOutcomes = false);
+      if (mounted) {
+        setState(() {
+          _loadingOutcomes = false;
+          _outcomesError = null;
+        });
+      }
       return;
+    }
+
+    if (mounted) {
+      setState(() {
+        if (showSpinner) _loadingOutcomes = true;
+        _outcomesError = null;
+      });
     }
 
     try {
@@ -197,11 +227,21 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       if (!mounted) return;
       setState(() {
         _publicOutcomes = items;
+        _outcomesError = null;
+        _loadingOutcomes = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _outcomesError = error.message;
         _loadingOutcomes = false;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loadingOutcomes = false);
+      setState(() {
+        _outcomesError = 'Không tải được thành tích công khai.';
+        _loadingOutcomes = false;
+      });
     }
   }
 
@@ -345,6 +385,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
 
   @override
   void dispose() {
+    _syncBinding?.dispose();
     _customSpecCtrl.dispose();
     _certInputCtrl.dispose();
     super.dispose();
@@ -480,6 +521,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     return ProfileSubPageScaffold(
       eyebrow: 'Hồ sơ Huấn luyện viên',
       title: 'Chuyên môn',
+      onRefresh: _refreshAll,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1248,6 +1290,23 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                           : null,
                       tabularFigures: true,
                     ),
+                    const SizedBox(width: 2),
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: IconButton(
+                        key: const Key('coach-pro-refresh-outcomes-btn'),
+                        tooltip: 'Tải lại thành tích',
+                        onPressed: _loadingOutcomes
+                            ? null
+                            : () => _loadPublicOutcomes(),
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -1263,6 +1322,46 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                           color: MetaGymTheme.brandOrange,
                         ),
                       ),
+                    ),
+                  )
+                else if (_outcomesError != null && _publicOutcomes.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: colors.error.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _outcomesError!,
+                          style: TextStyle(
+                            color: colors.error,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 44,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _loadPublicOutcomes(),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.textPrimary,
+                              side: BorderSide(color: colors.metricPanelBorder),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('Thử lại'),
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 else if (_publicOutcomes.isEmpty)
@@ -1348,6 +1447,8 @@ class _PublicOutcomePreviewCard extends StatelessWidget {
     final fatLine = hasFat
         ? '${CoachOutcomeCase.formatNumber(outcome.beforeBodyFatPercent!)}% → ${CoachOutcomeCase.formatNumber(outcome.afterBodyFatPercent!)}%'
         : null;
+    final hasPhotos =
+        outcome.beforePhotoUrl != null || outcome.afterPhotoUrl != null;
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -1444,13 +1545,110 @@ class _PublicOutcomePreviewCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 6),
+          if (hasPhotos) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _PreviewOutcomePhotoTile(
+                    label: 'Ảnh trước',
+                    url: outcome.beforePhotoUrl,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _PreviewOutcomePhotoTile(
+                    label: 'Ảnh sau',
+                    url: outcome.afterPhotoUrl,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
           Text(
             '● Đã được học viên đồng ý công khai',
             style: TextStyle(
               color: colors.success,
               fontSize: 11,
               fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PreviewOutcomePhotoTile extends StatelessWidget {
+  const _PreviewOutcomePhotoTile({required this.label, required this.url});
+
+  final String label;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final radius = BorderRadius.circular(12);
+    final placeholder = Container(
+      height: 144,
+      decoration: BoxDecoration(
+        color: colors.overlayGlass.withValues(alpha: 0.45),
+        borderRadius: radius,
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.photo_outlined,
+            size: 22,
+            color: colors.textSecondary,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            url == null ? 'Không có $label' : 'Chưa tải được $label',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (url == null) return placeholder;
+
+    return SizedBox(
+      height: 144,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CoachingProtectedImage(
+            url: url,
+            height: 144,
+            borderRadius: radius,
+            fallback: placeholder,
+          ),
+          Positioned(
+            left: 7,
+            bottom: 7,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xDE1B1714),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0x66FFF5E9)),
+              ),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0xFFF7F9FC),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ],

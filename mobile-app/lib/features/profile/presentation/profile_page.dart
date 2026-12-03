@@ -1356,10 +1356,18 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _openCoachProfilePage() async {
+    String? resolvedCoachId;
+    try {
+      resolvedCoachId = context.read<SessionController>().user?.id;
+    } catch (_) {
+      try {
+        resolvedCoachId = context.read<SessionController?>()?.user?.id;
+      } catch (_) {}
+    }
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => CoachProfileDetailPage(
-          coachId: context.read<SessionController?>()?.user?.id,
+          coachId: resolvedCoachId,
           initialFullName: _fullName,
           initialPhone: _phone,
           email: _email,

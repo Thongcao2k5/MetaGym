@@ -12,6 +12,7 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/profile/data/profile_service.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
@@ -511,12 +512,13 @@ void main() {
     );
 
     testWidgets(
-      '6.2 CoachProfileDetailPage loads and renders real public CoachOutcomeCase items from coach_outcomes',
+      '6.2 CoachProfileDetailPage loads, renders photos, retries errors and refreshes public CoachOutcomeCase items',
       (tester) async {
         tester.view.physicalSize = const Size(375, 812);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.reset);
 
+        var loadCalls = 0;
         await tester.pumpWidget(
           MaterialApp(
             theme: MetaGymTheme.dark,
@@ -527,22 +529,62 @@ void main() {
               qualifications: 'NASM-CPT',
               experienceYears: 5,
               availabilityNote: 'Thứ 2 – Thứ 6',
-              loadPublicOutcomes: () async => const [
-                CoachOutcomeCase(
-                  id: 'out-1',
-                  coachId: 'coach-1',
-                  goal: 'Giảm mỡ bụng & tăng cơ',
-                  durationWeeks: 12,
-                  beforeWeightKg: 78,
-                  afterWeightKg: 70,
-                  beforeBodyFatPercent: 24,
-                  afterBodyFatPercent: 16.5,
-                  allowRealName: true,
-                  studentName: 'Nguyễn Văn An',
-                  studentInitials: 'NA',
-                  status: 'APPROVED',
-                ),
-              ],
+              loadPublicOutcomes: () async {
+                loadCalls++;
+                if (loadCalls == 1) {
+                  throw Exception('network');
+                }
+                if (loadCalls == 2) {
+                  return const [
+                    CoachOutcomeCase(
+                      id: 'out-1',
+                      coachId: 'coach-1',
+                      goal: 'Giảm mỡ bụng & tăng cơ',
+                      durationWeeks: 12,
+                      beforeWeightKg: 78,
+                      afterWeightKg: 70,
+                      beforeBodyFatPercent: 24,
+                      afterBodyFatPercent: 16.5,
+                      beforePhotoUrl: '/api/v1/coach-outcomes/out-1/photos/before',
+                      afterPhotoUrl: '/api/v1/coach-outcomes/out-1/photos/after',
+                      allowRealName: true,
+                      studentName: 'Nguyễn Văn An',
+                      studentInitials: 'NA',
+                      status: 'APPROVED',
+                    ),
+                  ];
+                }
+                return const [
+                  CoachOutcomeCase(
+                    id: 'out-1',
+                    coachId: 'coach-1',
+                    goal: 'Giảm mỡ bụng & tăng cơ',
+                    durationWeeks: 12,
+                    beforeWeightKg: 78,
+                    afterWeightKg: 70,
+                    beforeBodyFatPercent: 24,
+                    afterBodyFatPercent: 16.5,
+                    beforePhotoUrl: '/api/v1/coach-outcomes/out-1/photos/before',
+                    afterPhotoUrl: '/api/v1/coach-outcomes/out-1/photos/after',
+                    allowRealName: true,
+                    studentName: 'Nguyễn Văn An',
+                    studentInitials: 'NA',
+                    status: 'APPROVED',
+                  ),
+                  CoachOutcomeCase(
+                    id: 'out-2',
+                    coachId: 'coach-1',
+                    goal: 'Tăng cơ lưng vai',
+                    durationWeeks: 8,
+                    beforeWeightKg: 60,
+                    afterWeightKg: 65,
+                    allowRealName: false,
+                    studentName: 'Học viên ẩn danh',
+                    studentInitials: 'HV',
+                    status: 'APPROVED',
+                  ),
+                ];
+              },
               onSave: (_, _, _, _, _) async => true,
             ),
           ),
@@ -556,6 +598,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // First call failed -> shows inline error + Thử lại
+        expect(find.text('Không tải được thành tích công khai.'), findsOneWidget);
+        await tester.ensureVisible(find.text('Thử lại'));
+        await tester.tap(find.text('Thử lại'));
+        await tester.pumpAndSettle();
+
         expect(find.text('Thành tích công khai'), findsOneWidget);
         expect(find.text('1 ca'), findsOneWidget);
         expect(find.text('Nguyễn Văn An'), findsOneWidget);
@@ -563,7 +611,20 @@ void main() {
         expect(find.text('12 tuần'), findsOneWidget);
         expect(find.text('Cân nặng: 78 → 70 kg'), findsOneWidget);
         expect(find.text('Mỡ: 24% → 16,5%'), findsOneWidget);
+        expect(find.byType(CoachingProtectedImage), findsNWidgets(2));
+        expect(find.text('Ảnh trước'), findsOneWidget);
+        expect(find.text('Ảnh sau'), findsOneWidget);
         expect(find.text('● Đã được học viên đồng ý công khai'), findsOneWidget);
+
+        // Reload button fetches newly approved second outcome
+        await tester.ensureVisible(
+          find.byKey(const Key('coach-pro-refresh-outcomes-btn')),
+        );
+        await tester.tap(find.byKey(const Key('coach-pro-refresh-outcomes-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('2 ca'), findsOneWidget);
+        expect(find.text('Học viên ẩn danh'), findsOneWidget);
+        expect(find.text('Mục tiêu: Tăng cơ lưng vai'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
