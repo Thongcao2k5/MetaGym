@@ -423,55 +423,6 @@ class _PersonalInfoDetailPageState extends State<PersonalInfoDetailPage> {
                     ),
                   ],
                 ),
-                if (_allowedPhotos.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Divider(height: 1, color: colors.border),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Ảnh đã cấp quyền trên thiết bị:',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 52,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _allowedPhotos.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) {
-                        final photoBytes = _allowedPhotos[i];
-                        final isSelected = _avatar == photoBytes;
-                        return GestureDetector(
-                          onTap: () => setState(() => _avatar = photoBytes),
-                          child: Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? MetaGymTheme.brandOrange
-                                    : colors.border,
-                                width: isSelected ? 2 : 1,
-                              ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                photoBytes,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

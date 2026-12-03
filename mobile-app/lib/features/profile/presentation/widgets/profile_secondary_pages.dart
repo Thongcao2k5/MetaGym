@@ -84,15 +84,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     'Cuối tuần T7 – CN · 07:30 – 18:00',
   ];
 
-  late final TextEditingController _nameCtrl = TextEditingController(
-    text: widget.initialFullName ?? '',
-  );
-  late final TextEditingController _phoneCtrl = TextEditingController(
-    text: widget.initialPhone ?? '',
-  );
-  late final TextEditingController _bioCtrl = TextEditingController(
-    text: widget.biography,
-  );
   late final TextEditingController _specsCtrl = TextEditingController(
     text: widget.specialties.join(', '),
   );
@@ -105,16 +96,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   late int _years = widget.experienceYears;
   bool _isSaving = false;
 
-  bool get _showContactFields =>
-      widget.initialFullName != null ||
-      widget.initialPhone != null ||
-      widget.onSaveProfilePatch != null;
-
   @override
   void dispose() {
-    _nameCtrl.dispose();
-    _phoneCtrl.dispose();
-    _bioCtrl.dispose();
     _specsCtrl.dispose();
     _qualCtrl.dispose();
     _availCtrl.dispose();
@@ -172,26 +155,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   }
 
   Future<void> _handleSave() async {
-    if (_showContactFields) {
-      final trimmedName = _nameCtrl.text.trim();
-      if (trimmedName.length < 2) {
-        final notify = widget.onShowToast;
-        if (notify != null) {
-          notify('Họ và tên cần ít nhất 2 ký tự', isError: true);
-        } else {
-          showProfileToast(
-            context,
-            'Họ và tên cần ít nhất 2 ký tự',
-            isError: true,
-          );
-        }
-        return;
-      }
-    }
-
     setState(() => _isSaving = true);
     final parsedSpecs = _parseSpecialties(_specsCtrl.text);
-    final nextBio = _bioCtrl.text.trim();
     final nextQual = _qualCtrl.text.trim();
     final nextAvail = _availCtrl.text.trim();
     final nextSpecs = parsedSpecs;
@@ -199,18 +164,19 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     bool ok;
     if (widget.onSaveProfilePatch != null) {
       ok = await widget.onSaveProfilePatch!({
-        if (_showContactFields) ...{
-          'fullName': _nameCtrl.text.trim(),
-          'phone': _phoneCtrl.text.trim(),
-        },
-        'biography': nextBio,
         'specialties': nextSpecs,
         'qualifications': nextQual,
         'experienceYears': _years,
         'availabilityNote': nextAvail,
       });
     } else {
-      ok = await widget.onSave(nextBio, nextSpecs, nextQual, _years, nextAvail);
+      ok = await widget.onSave(
+        widget.biography,
+        nextSpecs,
+        nextQual,
+        _years,
+        nextAvail,
+      );
     }
 
     if (!mounted) return;
@@ -231,7 +197,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
 
     return ProfileSubPageScaffold(
       eyebrow: 'Hồ sơ Huấn luyện viên',
-      title: 'Chuyên môn & Lịch dạy',
+      title: 'Chuyên môn',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -283,6 +249,21 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                               ],
                             ),
                           ),
+                          if (widget.initialFullName?.trim().isNotEmpty == true ||
+                              widget.biography.trim().isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.biography.trim().isNotEmpty
+                                  ? widget.biography.trim()
+                                  : widget.initialFullName!.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -411,78 +392,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // Card 2: Liên hệ & Giới thiệu bản thân (kiểu thẻ Member PersonalInfo)
-          MetaGymGlassCard(
-            solid: false,
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const MetaGymIcon(
-                      MetaGymIcons.settingPersonalInfo,
-                      size: MetaGymIconSize.sm,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        _showContactFields
-                            ? 'Thông tin liên hệ & Giới thiệu'
-                            : 'Giới thiệu bản thân',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_showContactFields) ...[
-                  ProfileLabeledTextField(
-                    key: const Key('coach-pro-name-field'),
-                    controller: _nameCtrl,
-                    label: 'Họ và tên',
-                    hintText: 'Nhập họ và tên Coach',
-                    leadingSvg: MetaGymIcons.settingPersonalInfo,
-                    onChanged: (value) {
-                      if (value.trim().length >= 2) {
-                        ScaffoldMessenger.maybeOf(context)
-                            ?.hideCurrentSnackBar();
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  ProfileLabeledTextField(
-                    key: const Key('coach-pro-phone-field'),
-                    controller: _phoneCtrl,
-                    label: 'Số điện thoại',
-                    hintText: '0912 345 678',
-                    leadingSvg: MetaGymIcons.callAudioBadge,
-                    keyboardType: TextInputType.phone,
-                    tabularFigures: true,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-bio-field'),
-                  controller: _bioCtrl,
-                  label: 'Giới thiệu bản thân (Bio)',
-                  hintText: 'Mô tả thế mạnh và kinh nghiệm huấn luyện...',
-                  minLines: 3,
-                  maxLines: 4,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 3: Chuyên môn nổi bật & Chứng chỉ (kiểu Member TrainingProfile chips + field)
+          // Card 2: Chuyên môn nổi bật & Chứng chỉ (kiểu Member TrainingProfile chips + field)
           MetaGymGlassCard(
             solid: false,
             padding: const EdgeInsets.all(15),

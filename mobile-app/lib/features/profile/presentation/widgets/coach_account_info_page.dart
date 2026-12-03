@@ -19,6 +19,7 @@ class CoachAccountInfoPage extends StatefulWidget {
     required this.fullName,
     required this.email,
     required this.phone,
+    this.biography = '',
     required this.status,
     required this.initials,
     required this.avatarBytes,
@@ -36,6 +37,7 @@ class CoachAccountInfoPage extends StatefulWidget {
   final String fullName;
   final String email;
   final String phone;
+  final String biography;
   final String status;
   final String initials;
   final Uint8List? avatarBytes;
@@ -65,6 +67,9 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
   late final TextEditingController _phoneCtrl = TextEditingController(
     text: widget.phone,
   );
+  late final TextEditingController _bioCtrl = TextEditingController(
+    text: widget.biography,
+  );
   late Uint8List? _avatar = widget.avatarBytes;
   late List<Uint8List> _allowedPhotos = List<Uint8List>.from(
     widget.allowedPhotos,
@@ -79,6 +84,7 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
   void dispose() {
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
+    _bioCtrl.dispose();
     super.dispose();
   }
 
@@ -240,9 +246,11 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
       _isSaving = true;
     });
 
+    final trimmedBio = _bioCtrl.text.trim();
     final patch = <String, dynamic>{
       'fullName': trimmedName,
       'phone': trimmedPhone.isEmpty ? null : trimmedPhone,
+      'biography': trimmedBio.isEmpty ? null : trimmedBio,
     };
 
     final ok = await widget.onSave(patch, _avatar, _allowedPhotos, _accessMode);
@@ -421,55 +429,6 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                     ),
                   ],
                 ),
-                if (_allowedPhotos.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Divider(height: 1, color: colors.border),
-                  const SizedBox(height: 10),
-                  Text(
-                    'Ảnh đã cấp quyền trên thiết bị:',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 52,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: _allowedPhotos.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, i) {
-                        final photoBytes = _allowedPhotos[i];
-                        final isSelected = _avatar == photoBytes;
-                        return GestureDetector(
-                          onTap: () => setState(() => _avatar = photoBytes),
-                          child: Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isSelected
-                                    ? MetaGymTheme.brandOrangeAccessible
-                                    : colors.border,
-                                width: isSelected ? 2 : 1,
-                              ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                photoBytes,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
@@ -638,6 +597,15 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 14),
+                ProfileLabeledTextField(
+                  key: const Key('coach-account-bio-field'),
+                  controller: _bioCtrl,
+                  label: 'Giới thiệu bản thân (Bio)',
+                  hintText: 'Mô tả thế mạnh và kinh nghiệm huấn luyện...',
+                  minLines: 3,
+                  maxLines: 4,
+                ),
               ],
             ),
           ),

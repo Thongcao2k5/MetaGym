@@ -1317,6 +1317,7 @@ class _ProfilePageState extends State<ProfilePage> {
           fullName: _fullName,
           email: _email,
           phone: _phone,
+          biography: _biography,
           status: _status,
           initials: _initials,
           avatarBytes: _avatarBytes,
@@ -1331,6 +1332,7 @@ class _ProfilePageState extends State<ProfilePage> {
             setState(() {
               _fullName = patch['fullName'] as String? ?? _fullName;
               _phone = (patch['phone'] as String?) ?? '';
+              _biography = (patch['biography'] as String?) ?? '';
               _avatarBytes = newAvatar;
               _allowedPhotoBytes = newAllowedPhotos;
               _photoAccessMode = newAccessMode;

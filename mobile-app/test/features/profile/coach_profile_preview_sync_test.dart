@@ -279,6 +279,13 @@ void main() {
           matching: find.byType(TextField),
         );
         await tester.enterText(phoneField, '0988777666');
+        final bioField = find.descendant(
+          of: find.byKey(const Key('coach-account-bio-field')),
+          matching: find.byType(TextField),
+        );
+        await tester.ensureVisible(bioField);
+        await tester.enterText(bioField, 'Chuyên gia Hypertrophy & Sức mạnh');
+        expect(find.text('Ảnh đã cấp quyền trên thiết bị:'), findsNothing);
         await tester.tap(find.byKey(const Key('coach-account-save-btn')));
         await tester.pumpAndSettle();
 
@@ -286,6 +293,7 @@ void main() {
         expect(service.lastUpdate, {
           'fullName': 'Lê Hoàng Nam Coach',
           'phone': '0988777666',
+          'biography': 'Chuyên gia Hypertrophy & Sức mạnh',
         });
         expect(service.lastUpdate!.containsKey('gender'), isFalse);
         expect(service.lastUpdate!.containsKey('dateOfBirth'), isFalse);
@@ -326,6 +334,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(CoachProfileDetailPage), findsOneWidget);
+        expect(find.text('Chuyên môn'), findsWidgets);
+        expect(find.text('Chuyên môn & Lịch dạy'), findsNothing);
+        expect(find.byKey(const Key('coach-pro-name-field')), findsNothing);
+        expect(find.byKey(const Key('coach-pro-phone-field')), findsNothing);
+        expect(find.byKey(const Key('coach-pro-bio-field')), findsNothing);
         expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
         expect(find.byType(MetaGymMetricPanel), findsNWidgets(3));
         expect(find.text('6 năm'), findsNWidgets(2));
@@ -348,27 +361,6 @@ void main() {
         final saveButton = tester.widget<FilledButton>(find.byKey(const Key('coach-pro-save-btn')));
         expect(saveButton.style!.backgroundColor!.resolve({}), MetaGymTheme.brandOrangeAccessible);
 
-        // Validation: clearing name below 2 chars blocks pop & shows error toast
-        final nameField = find.descendant(
-          of: find.byKey(const Key('coach-pro-name-field')),
-          matching: find.byType(TextField),
-        );
-        await tester.ensureVisible(nameField);
-        await tester.enterText(nameField, 'A');
-        await tester.tap(find.byKey(const Key('coach-pro-save-btn')));
-        await tester.pumpAndSettle();
-        expect(find.byType(CoachProfileDetailPage), findsOneWidget);
-        expect(find.text('Họ và tên cần ít nhất 2 ký tự'), findsOneWidget);
-
-        // Valid name & schedule preset update
-        await tester.enterText(nameField, 'Lê Hoàng Nam Pro');
-        final bioField = find.descendant(
-          of: find.byKey(const Key('coach-pro-bio-field')),
-          matching: find.byType(TextField),
-        );
-        await tester.ensureVisible(bioField);
-        await tester.enterText(bioField, 'Chuyên gia Hypertrophy & Sức mạnh');
-
         await tester.ensureVisible(
           find.text('Thứ 2 – Thứ 6 · 14:00 – 21:00'),
         );
@@ -379,11 +371,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(CoachProfileDetailPage), findsNothing);
-        expect(service.lastUpdate?['fullName'], 'Lê Hoàng Nam Pro');
-        expect(
-          service.lastUpdate?['biography'],
-          'Chuyên gia Hypertrophy & Sức mạnh',
-        );
+        expect(service.lastUpdate?['fullName'], isNull);
+        expect(service.lastUpdate?['phone'], isNull);
+        expect(service.lastUpdate?['biography'], isNull);
         expect(
           service.lastUpdate?['availabilityNote'],
           'Thứ 2 – Thứ 6 · 14:00 – 21:00',
