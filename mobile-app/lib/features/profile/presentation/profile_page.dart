@@ -15,11 +15,8 @@ import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
-import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/calls/presentation/calls_page.dart';
-import 'package:meta_gym_app/features/catalog/presentation/gym_equipment_page.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
@@ -28,7 +25,6 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.da
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_health_declaration_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
-import 'package:meta_gym_app/features/messaging/presentation/conversations_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/personal_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_secondary_pages.dart';
@@ -38,7 +34,6 @@ import 'package:meta_gym_app/features/progress/data/member_measurement_service.d
 import 'package:meta_gym_app/features/progress/presentation/member_measurement_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
@@ -1081,17 +1076,10 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         ProfileAccordionRow(
-          title: 'Giáo án tập luyện',
+          title: 'Giáo án',
           onTap: () => _navigateOrPushWidget(
             route: '/coach/features/training',
             fallbackPage: const CoachTrainingPage(),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Thực đơn 7 ngày',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/nutrition',
-            fallbackPage: const CoachNutritionPage(structured: true),
           ),
         ),
         ProfileAccordionRow(
@@ -1108,40 +1096,6 @@ class _ProfilePageState extends State<ProfilePage> {
             MaterialPageRoute(
               builder: (_) => CoachOffersPage(coachId: currentUserId),
             ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Tin nhắn học viên',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/messages',
-            fallbackPage: ConversationsPage(
-              currentUserId: currentUserId,
-              coachMode: true,
-            ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Cuộc gọi 1:1 học viên',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/calls',
-            fallbackPage: CallsPage(
-              currentUserId: currentUserId,
-              coachMode: true,
-            ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Trợ lý AI Coach',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/ai',
-            fallbackPage: const AiConversationsPage(coachMode: true),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Phòng gym & Thiết bị',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/gym',
-            fallbackPage: const GymEquipmentPage(),
           ),
         ),
       ];

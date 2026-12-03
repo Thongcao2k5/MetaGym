@@ -114,16 +114,24 @@ void main() {
         expect(find.text('Chuyên môn, Bằng cấp & Liên hệ'), findsOneWidget);
         expect(find.text('6 năm'), findsOneWidget);
 
-        // Group 2: Công việc & giảng dạy (6 real Coach destinations + 6/8 live badge)
+        // Group 2: Công việc & giảng dạy (7 streamlined Coach destinations + 6/8 live badge)
+        expect(find.text('7'), findsOneWidget);
         await tester.tap(find.text('Công việc & giảng dạy'));
         await tester.pumpAndSettle();
         expect(find.text('Hội viên đang phụ trách'), findsOneWidget);
         expect(find.text('6/8'), findsOneWidget);
         expect(find.text('Lịch dạy & buổi hẹn'), findsOneWidget);
-        expect(find.text('Giáo án tập luyện'), findsOneWidget);
-        expect(find.text('Thực đơn 7 ngày'), findsOneWidget);
-        expect(find.text('Cuộc gọi 1:1 học viên'), findsOneWidget);
-        expect(find.text('Phòng gym & Thiết bị'), findsOneWidget);
+        expect(find.text('Lịch làm việc cố định (Tuần)'), findsOneWidget);
+        expect(find.text('Chặn khung giờ bận'), findsOneWidget);
+        expect(find.text('Giáo án'), findsOneWidget);
+        expect(find.text('Lịch sử buổi dạy'), findsOneWidget);
+        expect(find.text('Gói PT & Bảng giá'), findsOneWidget);
+        expect(find.text('Giáo án tập luyện'), findsNothing);
+        expect(find.text('Thực đơn 7 ngày'), findsNothing);
+        expect(find.text('Tin nhắn học viên'), findsNothing);
+        expect(find.text('Cuộc gọi 1:1 học viên'), findsNothing);
+        expect(find.text('Trợ lý AI Coach'), findsNothing);
+        expect(find.text('Phòng gym & Thiết bị'), findsNothing);
 
         // Group 3: Tài khoản & bảo mật (no Member-only Quyền riêng tư)
         await tester.scrollUntilVisible(
