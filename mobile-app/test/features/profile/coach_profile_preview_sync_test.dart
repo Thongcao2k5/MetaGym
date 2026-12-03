@@ -349,6 +349,10 @@ void main() {
           find.byKey(const Key('coach-pro-fixed-schedule-card')),
           findsOneWidget,
         );
+        expect(find.text('Liên kết nhanh lịch dạy'), findsNothing);
+        expect(find.byKey(const Key('coach-pro-open-sessions')), findsNothing);
+        expect(find.byKey(const Key('coach-pro-open-workweek')), findsNothing);
+        expect(find.byKey(const Key('coach-pro-open-blocks')), findsNothing);
         expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
         expect(find.byType(MetaGymMetricPanel), findsNWidgets(3));
         expect(find.text('6 năm'), findsNWidgets(2));

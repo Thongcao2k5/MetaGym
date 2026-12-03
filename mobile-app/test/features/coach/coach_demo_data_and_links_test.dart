@@ -311,7 +311,7 @@ void main() {
       expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
     });
 
-    testWidgets('CoachProfileDetailPage schedule shortcuts navigate to schedule pages', (tester) async {
+    testWidgets('CoachProfileDetailPage omits quick schedule links and shows fixed schedule card', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -333,25 +333,15 @@ void main() {
       await flushAsyncAndPump(tester);
 
       await tester.scrollUntilVisible(
-        find.byKey(const Key('coach-pro-open-sessions')),
+        find.byKey(const Key('coach-pro-fixed-schedule-card')),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.byKey(const Key('coach-pro-open-sessions')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachSessionsPage), findsOneWidget);
-
-      await goBack(tester);
-
-      await tester.tap(find.byKey(const Key('coach-pro-open-workweek')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachWorkWeekPage), findsOneWidget);
-
-      await goBack(tester);
-
-      await tester.tap(find.byKey(const Key('coach-pro-open-blocks')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachBlockedSlotsPage), findsOneWidget);
+      expect(find.byKey(const Key('coach-pro-fixed-schedule-card')), findsOneWidget);
+      expect(find.text('Liên kết nhanh lịch dạy'), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-sessions')), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-workweek')), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-blocks')), findsNothing);
     });
 
     testWidgets('CoachNotificationsPage opens destination route when tapping read notification', (tester) async {

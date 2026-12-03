@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
@@ -11,14 +10,12 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
-import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
@@ -1192,7 +1189,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Chỉnh sửa tại Lịch làm việc tuần bên dưới để đồng bộ tự động.',
+                          'Đồng bộ tự động từ mục Lịch làm việc cố định (Tuần).',
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12,
@@ -1201,7 +1198,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                         ),
                       ] else
                         Text(
-                          'Chưa thiết lập khung giờ trong Lịch làm việc tuần. Chạm "Lịch làm việc tuần" bên dưới để cài đặt.',
+                          'Chưa thiết lập khung giờ. Vui lòng cài đặt trong mục Lịch làm việc cố định (Tuần).',
                           style: TextStyle(
                             color: colors.textSecondary,
                             fontSize: 12.5,
@@ -1210,41 +1207,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                         ),
                     ],
                   ),
-                ),
-                _buildWarmDivider(colors),
-                const SizedBox(height: 12),
-                Text(
-                  'Liên kết nhanh lịch dạy',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-sessions'),
-                      label: 'Lịch dạy & Buổi hẹn',
-                      svgAsset: MetaGymIcons.actionCoachSessions,
-                      onTap: _openCoachSessions,
-                    ),
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-workweek'),
-                      label: 'Lịch làm việc tuần',
-                      svgAsset: MetaGymIcons.actionCoachWorkweek,
-                      onTap: _openCoachWorkWeek,
-                    ),
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-blocks'),
-                      label: 'Chặn khung giờ bận',
-                      svgAsset: MetaGymIcons.actionCoachBlockSlot,
-                      onTap: _openCoachBlockedSlots,
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -1358,54 +1320,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       ),
     );
   }
-
-  T? _readOpt<T>() {
-    try {
-      return context.read<T?>();
-    } on ProviderNotFoundException {
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  void _openCoachSessions() {
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/sessions');
-      return;
-    }
-    final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachSessionsPage(coachId: coachId, apiClient: api),
-      ),
-    );
-  }
-
-  Future<void> _openCoachWorkWeek() async {
-    final api = _readOpt<ApiClient>();
-    final coachId = widget.coachId ?? _readOpt<SessionController>()?.user?.id;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachWorkWeekPage(coachId: coachId, apiClient: api),
-      ),
-    );
-    if (mounted) {
-      await _loadWorkSchedule();
-    }
-  }
-
-  void _openCoachBlockedSlots() {
-    final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachBlockedSlotsPage(coachId: coachId, apiClient: api),
-      ),
-    );
-  }
 }
 
 class _WorkScheduleGroup {
@@ -1416,70 +1330,6 @@ class _WorkScheduleGroup {
 
   final String daysLabel;
   final String timeRange;
-}
-
-class _CoachScheduleShortcutChip extends StatelessWidget {
-  const _CoachScheduleShortcutChip({
-    required this.label,
-    required this.svgAsset,
-    required this.onTap,
-    super.key,
-  });
-
-  final String label;
-  final String svgAsset;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MetaGymColors.of(context);
-    return MetaGymTap(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          decoration: BoxDecoration(
-            color: colors.metricPanelBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: MetaGymTheme.brandOrange.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              MetaGymIcon(
-                svgAsset,
-                size: MetaGymIconSize.xs,
-                excludeFromSemantics: true,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: colors.textWarmMuted,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _PublicOutcomePreviewCard extends StatelessWidget {
