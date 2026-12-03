@@ -177,8 +177,24 @@ void main() {
         expect(find.byType(CoachProfileDetailPage), findsNothing);
         expect(find.text('Thông tin tài khoản'), findsOneWidget);
         expect(find.text('coach.nam@metagym.vn'), findsOneWidget);
-        expect(find.text('Học viên phụ trách'), findsOneWidget);
-        expect(find.text('6/8'), findsOneWidget);
+        expect(find.text('Huấn luyện viên'), findsOneWidget);
+        expect(find.text('● Đang nhận lịch'), findsOneWidget);
+        expect(
+          find.byKey(const Key('coach-account-avatar-btn')),
+          findsOneWidget,
+        );
+        expect(find.text('Học viên phụ trách'), findsNothing);
+        expect(find.text('Đổi ảnh đại diện'), findsNothing);
+        final cards = tester.widgetList<MetaGymGlassCard>(
+          find.descendant(
+            of: find.byType(CoachAccountInfoPage),
+            matching: find.byType(MetaGymGlassCard),
+          ),
+        );
+        expect(cards, isNotEmpty);
+        for (final card in cards) {
+          expect(card.solid, isFalse);
+        }
         expect(
           find.byKey(const Key('profile-subpage-bottom-dock')),
           findsOneWidget,
@@ -429,8 +445,6 @@ void main() {
                   avatarBytes: null,
                   allowedPhotos: const [],
                   accessMode: PhotoAccessMode.denied,
-                  activeMemberCount: 6,
-                  experienceYears: 6,
                   onSave: (_, _, _, _) async => true,
                   onRequestPermission: () async => PhotoAccessMode.denied,
                   onLoadNativePhotos: () async => const [],

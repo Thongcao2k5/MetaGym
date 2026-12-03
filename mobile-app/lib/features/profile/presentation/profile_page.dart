@@ -1322,8 +1322,6 @@ class _ProfilePageState extends State<ProfilePage> {
           avatarBytes: _avatarBytes,
           allowedPhotos: _allowedPhotoBytes,
           accessMode: _photoAccessMode,
-          activeMemberCount: _activeMemberCount,
-          experienceYears: _experienceYears,
           onSave: (patch, newAvatar, newAllowedPhotos, newAccessMode) async {
             if (!identical(newAvatar, _avatarBytes) &&
                 !await _persistAvatar(newAvatar, newAccessMode)) {

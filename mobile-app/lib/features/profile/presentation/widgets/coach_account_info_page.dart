@@ -10,9 +10,9 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
 
 /// Màn hình **Thông tin tài khoản (Coach)** tách biệt khỏi Hồ sơ chuyên môn công khai:
-/// - Card 1 ([MetaGymHeroGlassCard]): Ảnh đại diện Coach Gold + tên trực tiếp + vai trò/trạng thái + 2 ô chỉ số vận hành
-/// - Card 2 ([MetaGymGlassCard] solid Level 1): Email đăng nhập (chỉ đọc + sao chép), Họ và tên, Số điện thoại
-/// - Card 3 ([MetaGymGlassCard] solid Level 1): Lối tắt tới Hồ sơ chuyên môn công khai & Bảo mật tài khoản
+/// - Card 1 ([MetaGymHeroGlassCard]): Ảnh đại diện Coach (chạm trực tiếp để đổi) + tên + vai trò/trạng thái gọn
+/// - Card 2 ([MetaGymGlassCard] `solid: false`): Email đăng nhập (chỉ đọc + sao chép), Họ và tên, Số điện thoại
+/// - Card 3 ([MetaGymGlassCard] `solid: false`): Lối tắt tới Hồ sơ chuyên môn công khai & Bảo mật tài khoản
 /// - Thanh CTA đáy trong suốt ([ProfileSubPageScaffold]): `Lưu thông tin tài khoản` (`PATCH /users/me` `coachSchema`).
 class CoachAccountInfoPage extends StatefulWidget {
   const CoachAccountInfoPage({
@@ -28,8 +28,6 @@ class CoachAccountInfoPage extends StatefulWidget {
     required this.onRequestPermission,
     required this.onLoadNativePhotos,
     required this.onShowToast,
-    this.activeMemberCount,
-    this.experienceYears = 0,
     this.onOpenProfessionalProfile,
     this.onOpenSecurity,
     super.key,
@@ -43,8 +41,6 @@ class CoachAccountInfoPage extends StatefulWidget {
   final Uint8List? avatarBytes;
   final List<Uint8List> allowedPhotos;
   final PhotoAccessMode accessMode;
-  final int? activeMemberCount;
-  final int experienceYears;
   final Future<bool> Function(
     Map<String, dynamic> patch,
     Uint8List? newAvatar,
@@ -277,7 +273,7 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
         children: [
           // Card 1: Thẻ Định danh & Ảnh đại diện (Warm Smoked Glass)
           MetaGymHeroGlassCard(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -295,8 +291,8 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                           clipBehavior: Clip.none,
                           children: [
                             Container(
-                              width: 68,
-                              height: 68,
+                              width: 72,
+                              height: 72,
                               decoration: BoxDecoration(
                                 color: MetaGymTheme.coachAvatarBackground,
                                 shape: BoxShape.circle,
@@ -317,8 +313,8 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                                   ? ClipOval(
                                       child: Image.memory(
                                         _avatar!,
-                                        width: 68,
-                                        height: 68,
+                                        width: 72,
+                                        height: 72,
                                         fit: BoxFit.cover,
                                       ),
                                     )
@@ -326,7 +322,7 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                                       _liveInitials,
                                       style: const TextStyle(
                                         color: MetaGymTheme.coachAvatarForeground,
-                                        fontSize: 21,
+                                        fontSize: 22,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
@@ -335,8 +331,8 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                               right: -2,
                               bottom: -2,
                               child: Container(
-                                width: 24,
-                                height: 24,
+                                width: 26,
+                                height: 26,
                                 decoration: BoxDecoration(
                                   color: MetaGymTheme.brandOrangeAccessible,
                                   shape: BoxShape.circle,
@@ -359,10 +355,11 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
                             _liveDisplayName,
@@ -370,196 +367,59 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: colors.textPrimary,
-                              fontSize: 18,
+                              fontSize: 19,
                               fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
                               height: 1.2,
                             ),
                           ),
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
-                            runSpacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.chipActiveBg,
-                                  borderRadius: BorderRadius.circular(
-                                    MetaGymTheme.radiusFull,
-                                  ),
-                                  border: Border.all(
-                                    color: MetaGymTheme.brandOrangeAccessible
-                                        .withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Text(
-                                  'Huấn luyện viên',
-                                  style: TextStyle(
-                                    color: colors.primaryText,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Text(
+                                'Huấn luyện viên',
+                                style: TextStyle(
+                                  color: colors.textWarmMuted,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 3,
+                              Text(
+                                '·',
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: statusColor.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(
-                                    MetaGymTheme.radiusFull,
-                                  ),
-                                  border: Border.all(
-                                    color: statusColor.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Text(
-                                  statusLabel,
-                                  style: TextStyle(
-                                    color: statusColor,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              ),
+                              Text(
+                                statusLabel,
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          MetaGymTap(
-                            onTap: _openAvatarActionSheet,
-                            borderRadius: BorderRadius.circular(10),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.metricPanelBg,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: colors.metricPanelBorder,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const MetaGymIcon(
-                                      MetaGymIcons.mediaGallery,
-                                      size: 16,
-                                      excludeFromSemantics: true,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        'Đổi ảnh đại diện',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: colors.textPrimary,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                          const SizedBox(height: 5),
+                          Text(
+                            'Chạm ảnh đại diện để thay đổi',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ],
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: MetaGymMetricPanel(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Học viên phụ trách',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '${widget.activeMemberCount ?? 0}/8',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: MetaGymTheme.tabularFigures,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: MetaGymMetricPanel(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Kinh nghiệm',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.experienceYears > 0
-                                    ? '${widget.experienceYears} năm'
-                                    : 'Chưa cập nhật',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: widget.experienceYears > 0
-                                      ? 17
-                                      : 13.5,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: MetaGymTheme.tabularFigures,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
                 if (_allowedPhotos.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -615,9 +475,9 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
           ),
           const SizedBox(height: 14),
 
-          // Card 2: Thông tin định danh & Liên hệ (Solid Level 1)
+          // Card 2: Thông tin định danh & Liên hệ (Warm Smoked Glass đồng bộ)
           MetaGymGlassCard(
-            solid: true,
+            solid: false,
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -786,7 +646,7 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
               widget.onOpenSecurity != null) ...[
             const SizedBox(height: 14),
             MetaGymGlassCard(
-              solid: true,
+              solid: false,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -877,10 +737,20 @@ class _QuickLinkRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
-              MetaGymIcon(
-                svgAsset,
-                size: MetaGymIconSize.sm,
-                excludeFromSemantics: true,
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: colors.metricPanelBg,
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: colors.metricPanelBorder),
+                ),
+                alignment: Alignment.center,
+                child: MetaGymIcon(
+                  svgAsset,
+                  size: MetaGymIconSize.sm,
+                  excludeFromSemantics: true,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
