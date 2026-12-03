@@ -9,11 +9,13 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -34,9 +36,14 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 /// đồng bộ `tab5-profile.js` (`member-coaching`, `member-coaching-empty`)
 /// và chuẩn Warm Smoked Liquid Glass (Dark + Light Daylight Studio).
 class MemberCoachingPage extends StatefulWidget {
-  const MemberCoachingPage({this.service, super.key});
+  const MemberCoachingPage({
+    this.service,
+    this.coachSelectionService,
+    super.key,
+  });
 
   final MemberCoachingService? service;
+  final CoachSelectionService? coachSelectionService;
 
   @override
   State<MemberCoachingPage> createState() => _MemberCoachingPageState();
@@ -334,6 +341,30 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
       MetaGymPageRoute(builder: (_) => const MemberOutcomeConsentPage()),
     );
     if (mounted) await _load();
+  }
+
+  void _openCoachDetail(String coachId) {
+    final apiClient = optionalProvider<ApiClient>(context);
+    final selectionService =
+        widget.coachSelectionService ??
+        optionalProvider<CoachSelectionService>(context) ??
+        (apiClient != null ? CoachSelectionApi(apiClient) : null);
+    if (selectionService == null) {
+      setState(
+        () => _actionError =
+            'Chưa thể mở hồ sơ Coach lúc này. Vui lòng thử lại sau.',
+      );
+      return;
+    }
+    MetaGymNavigation.pushOnce<void>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachDetailPage(
+          coachId: coachId,
+          service: selectionService,
+        ),
+      ),
+    );
   }
 
   Widget _buildHeader(BuildContext context, MetaGymColors colors) {
@@ -741,6 +772,8 @@ class _MemberCoachingPageState extends State<MemberCoachingPage> {
                                     relationship: current,
                                     coachName: _coachLabel(current),
                                     activePackage: activePackage,
+                                    onOpenCoachDetail: () =>
+                                        _openCoachDetail(current.coachId),
                                     onPrimaryAction: () {
                                       if (current.isMembershipExpired) {
                                         MetaGymNavigation.pushOnce<void>(
@@ -1219,12 +1252,14 @@ class _CurrentCoachHero extends StatelessWidget {
     required this.coachName,
     required this.activePackage,
     required this.onPrimaryAction,
+    this.onOpenCoachDetail,
   });
 
   final MemberCoachRelationship relationship;
   final String coachName;
   final CoachRecord? activePackage;
   final VoidCallback onPrimaryAction;
+  final VoidCallback? onOpenCoachDetail;
 
   String _formatCompactDate(String? raw) {
     final full = formatVietnamDate(raw);
@@ -1270,48 +1305,66 @@ class _CurrentCoachHero extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              CoachingAvatar(
-                fullName: coachName,
-                avatarUrl: relationship.coachAvatarUrl,
-                size: 46,
-                round: true,
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      coachName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
+          MetaGymTap(
+            key: const Key('coaching-open-coach-detail'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: onOpenCoachDetail,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  CoachingAvatar(
+                    fullName: coachName,
+                    avatarUrl: relationship.coachAvatarUrl,
+                    size: 46,
+                    round: true,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          coachName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          onOpenCoachDetail != null
+                              ? 'Coach cá nhân · Xem chi tiết ›'
+                              : 'Coach cá nhân',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: onOpenCoachDetail != null
+                                ? colors.primaryText
+                                : colors.textWarmMuted,
+                            fontSize: 12,
+                            fontWeight: onOpenCoachDetail != null
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Coach cá nhân',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textWarmMuted,
-                        fontSize: 12,
-                      ),
+                  ),
+                  if (!isPaused && !isFrozen) ...[
+                    const SizedBox(width: 8),
+                    CoachingPill(
+                      label: relationship.statusLabel,
+                      tone: statusTone,
                     ),
                   ],
-                ),
+                ],
               ),
-              if (!isPaused && !isFrozen) ...[
-                const SizedBox(width: 8),
-                CoachingPill(label: relationship.statusLabel, tone: statusTone),
-              ],
-            ],
+            ),
           ),
           if (isPaused || isFrozen) ...[
             const SizedBox(height: 10),

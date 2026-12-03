@@ -16,13 +16,11 @@ import 'package:meta_gym_app/features/catalog/presentation/gym_equipment_page.da
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
-import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/widgets/membership_tier_widgets.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_journal_page.dart';
-import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
 import 'package:meta_gym_app/features/training/data/member_self_training_api.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/data/self_training_icon_store.dart';
@@ -577,11 +575,7 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
               coachName: _coachName,
               coachInitials: coachInitials,
               onTap: () => _open(
-                relationship == null
-                    ? const CoachSelectionPage()
-                    : coachActive
-                    ? const CoachBookingPage()
-                    : const MemberCoachingPage(),
+                CoachSelectionPage(coachingService: _coaching),
               ),
             ),
           ),
@@ -1207,7 +1201,7 @@ class _CoachBentoCard extends StatelessWidget {
                           ? 'Xem danh sách'
                           : coachPaused
                           ? 'Quản lý Coach'
-                          : 'Lịch Coach',
+                          : 'Xem gói Coach',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

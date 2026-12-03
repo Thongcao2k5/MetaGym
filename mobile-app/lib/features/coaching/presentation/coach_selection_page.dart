@@ -6,18 +6,27 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
+import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
-/// Màn hình **5.7 Khám phá Coach** đồng bộ `tab5-profile-sub.js` (`member-coach-selection`)
+/// Màn hình **5.7 Gói Coach & Khám phá Coach** đồng bộ `tab5-profile-sub.js` (`member-coach-selection`)
 /// và chuẩn Warm Smoked Liquid Glass (Dark + Light Daylight Studio).
 class CoachSelectionPage extends StatefulWidget {
-  const CoachSelectionPage({this.service, super.key});
+  const CoachSelectionPage({
+    this.service,
+    this.coachingService,
+    super.key,
+  });
 
   final CoachSelectionService? service;
+  final MemberCoachingService? coachingService;
 
   @override
   State<CoachSelectionPage> createState() => _CoachSelectionPageState();
@@ -26,8 +35,10 @@ class CoachSelectionPage extends StatefulWidget {
 class _CoachSelectionPageState extends State<CoachSelectionPage> {
   final _searchController = TextEditingController();
   CoachSelectionService? _service;
+  MemberCoachingService? _coachingService;
   bool _initialized = false;
   List<CoachProfile> _coaches = const [];
+  MemberCoachRelationship? _currentRelationship;
   String _selectedFilter = 'ALL';
   String _searchTerm = '';
   String? _error;
@@ -38,19 +49,25 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
     super.didChangeDependencies();
     if (_initialized) return;
     _initialized = true;
+    final api = optionalProvider<ApiClient>(context);
     final provided =
         widget.service ?? optionalProvider<CoachSelectionService>(context);
     if (provided != null) {
       _service = provided;
-    } else {
-      final api = optionalProvider<ApiClient>(context);
-      if (api != null) {
-        _service = CoachSelectionApi(api);
-      }
+    } else if (api != null) {
+      _service = CoachSelectionApi(api);
+    }
+    final providedCoaching =
+        widget.coachingService ??
+        optionalProvider<MemberCoachingService>(context);
+    if (providedCoaching != null) {
+      _coachingService = providedCoaching;
+    } else if (api != null) {
+      _coachingService = MemberCoachingApi(api);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (_service != null) {
+      if (_service != null || _coachingService != null) {
         _load();
       } else {
         setState(() => _loading = false);
@@ -66,26 +83,64 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
 
   Future<void> _load() async {
     final service = _service;
-    if (service == null) return;
+    final coachingService = _coachingService;
+    if (service == null && coachingService == null) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final coaches = await service.getCoaches();
-      if (mounted) setState(() => _coaches = coaches);
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Không tải được Coach.');
+      List<CoachProfile> coaches = _coaches;
+      String? loadError;
+      if (service != null) {
+        try {
+          coaches = await service.getCoaches();
+        } on ApiException catch (error) {
+          loadError = error.message;
+        } catch (_) {
+          loadError = 'Không tải được Coach.';
+        }
+      }
+      MemberCoachRelationship? currentRelationship = _currentRelationship;
+      if (coachingService != null) {
+        try {
+          currentRelationship = await coachingService.getCurrentRelationship();
+        } catch (_) {
+          // Optional section: fail gracefully if relationship endpoint is unavailable.
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _coaches = coaches;
+          _error = loadError;
+          _currentRelationship = currentRelationship;
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  List<CoachProfile> get _otherCoaches {
+    final currentCoachId = _currentRelationship?.coachId;
+    if (currentCoachId == null || currentCoachId.isEmpty) {
+      return _coaches;
+    }
+    return _coaches.where((c) => c.id != currentCoachId).toList();
+  }
+
+  CoachProfile? get _matchedMyCoach {
+    final currentCoachId = _currentRelationship?.coachId;
+    if (currentCoachId == null || currentCoachId.isEmpty) return null;
+    for (final c in _coaches) {
+      if (c.id == currentCoachId) return c;
+    }
+    return null;
+  }
+
   List<String> get _specialtyFilters {
     final seen = <String>{};
-    for (final coach in _coaches) {
+    for (final coach in _otherCoaches) {
       for (final item in coach.specialties) {
         final trimmed = item.trim();
         if (trimmed.isNotEmpty) seen.add(trimmed);
@@ -96,7 +151,7 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
 
   List<CoachProfile> get _filteredCoaches {
     final query = _searchTerm.trim().toLowerCase();
-    return _coaches.where((coach) {
+    return _otherCoaches.where((coach) {
       if (_selectedFilter == 'AVAILABLE' && coach.availableSlots <= 0) {
         return false;
       }
@@ -147,7 +202,7 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Khám phá Coach',
+                  'Gói Coach',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -165,11 +220,184 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
     );
   }
 
+  Widget _buildSectionTitle(
+    MetaGymColors colors, {
+    required String title,
+    Widget? trailing,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMyCoachSection(
+    BuildContext context,
+    MetaGymColors colors,
+    MemberCoachRelationship relationship,
+  ) {
+    final matched = _matchedMyCoach;
+    final displayName = matched?.fullName.trim().isNotEmpty == true
+        ? matched!.fullName
+        : (relationship.coachName?.trim().isNotEmpty == true
+              ? relationship.coachName!.trim()
+              : 'Coach của bạn');
+    final avatarUrl = matched?.avatarUrl ?? relationship.coachAvatarUrl;
+    final statusTone = relationship.isMemberLocked
+        ? CoachingPillTone.coral
+        : relationship.isPaused
+        ? CoachingPillTone.amber
+        : CoachingPillTone.green;
+    final subtitleParts = <String>[
+      if (matched != null && matched.specialties.isNotEmpty)
+        matched.specialties.take(3).join(' · ')
+      else
+        'Coach cá nhân đồng hành 1:1',
+      if (matched?.experienceYears != null) '${matched!.experienceYears} năm KN',
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSectionTitle(
+          colors,
+          title: 'Coach của tôi',
+          trailing: CoachingPill(
+            label: relationship.statusLabel,
+            tone: statusTone,
+          ),
+        ),
+        MetaGymHeroGlassCard(
+          key: const Key('my-coach-section-card'),
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: EdgeInsets.zero,
+          child: MetaGymTap(
+            borderRadius: BorderRadius.circular(22),
+            onTap: () async {
+              await MetaGymNavigation.pushOnce<void>(
+                context,
+                MetaGymPageRoute(
+                  builder: (_) => MemberCoachingPage(
+                    service: _coachingService,
+                    coachSelectionService: _service,
+                  ),
+                ),
+              );
+              if (mounted) _load();
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      CoachingAvatar(
+                        fullName: displayName,
+                        avatarUrl: avatarUrl,
+                        size: 52,
+                        round: true,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              subtitleParts.join(' · '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textWarmMuted,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: colors.metricPanelBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Quản lý Coach & Lịch hẹn',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Mở ›',
+                          style: TextStyle(
+                            color: colors.primaryText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     final specialties = _specialtyFilters;
+    final otherCoaches = _otherCoaches;
     final filtered = _filteredCoaches;
+    final hasMyCoach = _currentRelationship != null;
 
     return Scaffold(
       backgroundColor: colors.canvas,
@@ -183,7 +411,7 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
               children: [
                 _buildHeader(context, colors),
                 Expanded(
-                  child: _loading && _coaches.isEmpty
+                  child: _loading && _coaches.isEmpty && !hasMyCoach
                       ? const Center(
                           child: CircularProgressIndicator(
                             color: MetaGymTheme.brandOrange,
@@ -202,6 +430,21 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
                               MediaQuery.paddingOf(context).bottom + 32,
                             ),
                             children: [
+                              if (_currentRelationship case final currentRel?)
+                                _buildMyCoachSection(
+                                  context,
+                                  colors,
+                                  currentRel,
+                                ),
+                              if (hasMyCoach)
+                                _buildSectionTitle(
+                                  colors,
+                                  title: 'Các gói Coach khác',
+                                  trailing: CoachingPill(
+                                    label: '${otherCoaches.length} Coach',
+                                    tone: CoachingPillTone.neutral,
+                                  ),
+                                ),
                               if (_error != null) ...[
                                 CoachingErrorBanner(message: _error!),
                                 Align(
@@ -216,7 +459,11 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
                                         borderRadius: BorderRadius.circular(14),
                                       ),
                                     ),
-                                    icon: const MetaGymSvgIcon(MetaGymIcons.commonRefresh, size: 18, fallbackIcon: Icons.refresh_rounded),
+                                    icon: const MetaGymSvgIcon(
+                                      MetaGymIcons.commonRefresh,
+                                      size: 18,
+                                      fallbackIcon: Icons.refresh_rounded,
+                                    ),
                                     label: const Text(
                                       'Thử lại',
                                       style: TextStyle(
@@ -225,7 +472,7 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
                                     ),
                                   ),
                                 ),
-                              ] else if (_coaches.isEmpty)
+                              ] else if (otherCoaches.isEmpty)
                                 MetaGymGlassCard(
                                   solid: false,
                                   padding: const EdgeInsets.all(22),
@@ -238,7 +485,9 @@ class _CoachSelectionPageState extends State<CoachSelectionPage> {
                                       ),
                                       const SizedBox(height: 10),
                                       Text(
-                                        'Chưa có Coach để lựa chọn.',
+                                        hasMyCoach
+                                            ? 'Hiện chưa có gói Coach khác khả dụng.'
+                                            : 'Chưa có Coach để lựa chọn.',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           color: colors.textWarmMuted,
