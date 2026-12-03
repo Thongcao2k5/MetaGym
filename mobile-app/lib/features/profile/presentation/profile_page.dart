@@ -1359,6 +1359,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => CoachProfileDetailPage(
+          coachId: context.read<SessionController?>()?.user?.id,
           initialFullName: _fullName,
           initialPhone: _phone,
           email: _email,

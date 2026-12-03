@@ -11,6 +11,7 @@ import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/profile/data/profile_service.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
@@ -361,6 +362,37 @@ void main() {
         final saveButton = tester.widget<FilledButton>(find.byKey(const Key('coach-pro-save-btn')));
         expect(saveButton.style!.backgroundColor!.resolve({}), MetaGymTheme.brandOrangeAccessible);
 
+        // Structured Certificates card: shows 2 parsed certificates, supports add & remove
+        expect(find.text('NASM-CPT'), findsOneWidget);
+        expect(find.text('Precision Nutrition Level 1'), findsOneWidget);
+
+        final certInput = find.byKey(const Key('coach-pro-cert-input'));
+        final certAddBtn = find.byKey(const Key('coach-pro-cert-add-btn'));
+        await tester.scrollUntilVisible(
+          certAddBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.enterText(certInput, 'ACE Personal Trainer 2024');
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(certAddBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(certAddBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('ACE Personal Trainer 2024'), findsOneWidget);
+        expect(
+          tester.widget<TextField>(certInput).controller?.text,
+          isEmpty,
+        );
+
+        final removeSecondCert = find.byKey(
+          const Key('coach-pro-remove-cert-1'),
+        );
+        await tester.ensureVisible(removeSecondCert);
+        await tester.tap(removeSecondCert);
+        await tester.pumpAndSettle();
+        expect(find.text('Precision Nutrition Level 1'), findsNothing);
+
         await tester.ensureVisible(
           find.text('Thứ 2 – Thứ 6 · 14:00 – 21:00'),
         );
@@ -375,6 +407,10 @@ void main() {
         expect(service.lastUpdate?['phone'], isNull);
         expect(service.lastUpdate?['biography'], isNull);
         expect(
+          service.lastUpdate?['qualifications'],
+          'NASM-CPT · ACE Personal Trainer 2024',
+        );
+        expect(
           service.lastUpdate?['availabilityNote'],
           'Thứ 2 – Thứ 6 · 14:00 – 21:00',
         );
@@ -382,6 +418,64 @@ void main() {
           service.lastUpdate?['specialties'],
           contains('Powerbuilding'),
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '6.2 CoachProfileDetailPage loads and renders real public CoachOutcomeCase items from coach_outcomes',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MetaGymTheme.dark,
+            home: CoachProfileDetailPage(
+              coachId: 'coach-1',
+              biography: 'Bio',
+              specialties: const ['Hypertrophy'],
+              qualifications: 'NASM-CPT',
+              experienceYears: 5,
+              availabilityNote: 'Thứ 2 – Thứ 6',
+              loadPublicOutcomes: () async => const [
+                CoachOutcomeCase(
+                  id: 'out-1',
+                  coachId: 'coach-1',
+                  goal: 'Giảm mỡ bụng & tăng cơ',
+                  durationWeeks: 12,
+                  beforeWeightKg: 78,
+                  afterWeightKg: 70,
+                  beforeBodyFatPercent: 24,
+                  afterBodyFatPercent: 16.5,
+                  allowRealName: true,
+                  studentName: 'Nguyễn Văn An',
+                  studentInitials: 'NA',
+                  status: 'APPROVED',
+                ),
+              ],
+              onSave: (_, _, _, _, _) async => true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Thành tích công khai'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Thành tích công khai'), findsOneWidget);
+        expect(find.text('1 ca'), findsOneWidget);
+        expect(find.text('Nguyễn Văn An'), findsOneWidget);
+        expect(find.text('Mục tiêu: Giảm mỡ bụng & tăng cơ'), findsOneWidget);
+        expect(find.text('12 tuần'), findsOneWidget);
+        expect(find.text('Cân nặng: 78 → 70 kg'), findsOneWidget);
+        expect(find.text('Mỡ: 24% → 16,5%'), findsOneWidget);
+        expect(find.text('● Đã được học viên đồng ý công khai'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -466,6 +560,20 @@ void main() {
                   qualifications: 'NASM-CPT · Precision Nutrition Level 1',
                   experienceYears: 6,
                   availabilityNote: 'Thứ 2 – Thứ 7 · 06:00 – 20:00',
+                  initialPublicOutcomes: const [
+                    CoachOutcomeCase(
+                      id: 'out-matrix',
+                      coachId: 'coach-1',
+                      goal: 'Tăng cơ gọn dáng',
+                      durationWeeks: 10,
+                      beforeWeightKg: 64,
+                      afterWeightKg: 68.5,
+                      allowRealName: false,
+                      studentName: 'Học viên ẩn danh',
+                      studentInitials: 'HV',
+                      status: 'APPROVED',
+                    ),
+                  ],
                   onSave: (_, _, _, _, _) async => true,
                   onSaveProfilePatch: (_) async => true,
                 ),
