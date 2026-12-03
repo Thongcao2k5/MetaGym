@@ -434,15 +434,19 @@ void main() {
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Dinh dưỡng'), 250);
-    await tester.tap(find.text('Dinh dưỡng'));
+    expect(find.text('Giáo trình'), findsNothing);
+    expect(find.text('Dinh dưỡng'), findsNothing);
+    expect(find.text('Giờ làm'), findsOneWidget);
+    expect(find.text('Gói PT'), findsWidgets);
+    GoRouter.of(tester.element(find.byType(CoachHomePage)))
+        .push<void>('/coach/features/nutrition');
     await tester.pumpAndSettle();
     expect(find.byType(CoachNutritionPage), findsOneWidget);
     expect(find.text('Chưa có hội viên dinh dưỡng.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Giáo trình'), -250);
-    await tester.tap(find.text('Giáo trình'));
+    GoRouter.of(tester.element(find.byType(CoachHomePage)))
+        .push<void>('/coach/features/training');
     await tester.pumpAndSettle();
     expect(find.byType(CoachTrainingPage), findsOneWidget);
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);

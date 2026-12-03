@@ -1654,31 +1654,31 @@ class _CoachDashboardView extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: _CoachQuickActionTile(
-            svgAsset: MetaGymIcons.actionCoachPlans,
-            icon: Icons.description_outlined,
-            label: 'Giáo trình',
-            useSolidFallback: useSolidGlassFallback,
-            onTap: () => onPushRoute('/coach/features/training'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _CoachQuickActionTile(
-            svgAsset: MetaGymIcons.actionNutrition,
-            icon: Icons.spa_outlined,
-            label: 'Dinh dưỡng',
-            useSolidFallback: useSolidGlassFallback,
-            onTap: () => onPushRoute('/coach/features/nutrition'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _CoachQuickActionTile(
             svgAsset: MetaGymIcons.actionCoachSessions,
             icon: Icons.calendar_today_rounded,
             label: 'Lịch dạy',
             useSolidFallback: useSolidGlassFallback,
             onTap: () => onNavigateTab(1),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _CoachQuickActionTile(
+            svgAsset: MetaGymIcons.actionCoachWorkweek,
+            icon: Icons.schedule_rounded,
+            label: 'Giờ làm',
+            useSolidFallback: useSolidGlassFallback,
+            onTap: onOpenWorkWeek,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _CoachQuickActionTile(
+            svgAsset: MetaGymIcons.coachPkg1on1,
+            icon: Icons.workspace_premium_outlined,
+            label: 'Gói PT',
+            useSolidFallback: useSolidGlassFallback,
+            onTap: onOpenOffers,
           ),
         ),
       ],

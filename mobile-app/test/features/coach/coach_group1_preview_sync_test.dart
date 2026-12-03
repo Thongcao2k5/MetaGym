@@ -95,8 +95,10 @@ void main() {
               expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
               expect(find.text('META GYM · COACH'), findsOneWidget);
               expect(find.text('Học viên'), findsNWidgets(2));
-              expect(find.text('Giáo trình'), findsOneWidget);
-              expect(find.text('Dinh dưỡng'), findsOneWidget);
+              expect(find.text('Giáo trình'), findsNothing);
+              expect(find.text('Dinh dưỡng'), findsNothing);
+              expect(find.text('Giờ làm'), findsOneWidget);
+              expect(find.text('Gói PT'), findsWidgets);
               expect(find.text('Lịch dạy'), findsNWidgets(2));
               expect(find.text('Tổng quan công việc'), findsOneWidget);
               expect(find.text('Ca dạy tiếp theo'), findsOneWidget);
@@ -104,7 +106,7 @@ void main() {
               expect(find.text('Đăng xuất'), findsNothing);
 
               // Layout order matches Member Home: QuickDock < Hero < NextSession < Bento
-              final dockY = tester.getTopLeft(find.text('Giáo trình')).dy;
+              final dockY = tester.getTopLeft(find.text('Giờ làm')).dy;
               final heroY = tester
                   .getTopLeft(find.text('Tổng quan công việc'))
                   .dy;

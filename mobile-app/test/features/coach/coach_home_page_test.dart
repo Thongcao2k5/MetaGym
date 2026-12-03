@@ -127,10 +127,12 @@ void main() {
       expect(find.text('Thông báo Coach'), findsNothing);
       expect(find.text('1 thông báo chưa đọc'), findsNothing);
 
-      // Quick actions present (no Coach request approval flow)
+      // Quick actions present (Học viên · Lịch dạy · Giờ làm · Gói PT; no Coach request approval flow)
       expect(find.text('Học viên'), findsNWidgets(2));
-      expect(find.text('Giáo trình'), findsOneWidget);
-      expect(find.text('Dinh dưỡng'), findsOneWidget);
+      expect(find.text('Giáo trình'), findsNothing);
+      expect(find.text('Dinh dưỡng'), findsNothing);
+      expect(find.text('Giờ làm'), findsOneWidget);
+      expect(find.text('Gói PT'), findsWidgets);
       expect(find.text('Lịch dạy'), findsNWidgets(2));
       expect(find.text('Yêu cầu chọn Coach'), findsNothing);
       expect(find.textContaining('yêu cầu chờ duyệt'), findsNothing);
