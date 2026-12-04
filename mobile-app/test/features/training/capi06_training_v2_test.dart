@@ -298,10 +298,10 @@ void main() {
           )
           .first;
 
-      await tester.enterText(
-        find.byKey(const Key('plan-title')),
-        'Giáo án V2 Chân & Mông',
-      );
+      expect(find.text('Thông tin giáo trình'), findsNothing);
+      expect(find.byKey(const Key('plan-title')), findsNothing);
+      expect(find.byKey(const Key('plan-goal')), findsNothing);
+
       await tester.scrollUntilVisible(
         find.byKey(const Key('day-title-0')),
         200,
@@ -331,7 +331,7 @@ void main() {
       expect(adapter.legacyWriteHits, isEmpty);
       expect(adapter.savedCurrentPayloads.length, 1);
       final sent = adapter.savedCurrentPayloads.first;
-      expect(sent['title'], 'Giáo án V2 Chân & Mông');
+      expect(sent['title'], 'Giáo trình Nguyễn Thanh Bình');
       expect(sent['startDate'], isNull);
       expect(sent['endDate'], isNull);
       final days = sent['days'] as List;

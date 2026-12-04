@@ -178,6 +178,9 @@ String? encodeDayNotesWithMetadata(
           if (e.weightGuidance?.trim().isNotEmpty == true)
             'w': e.weightGuidance!.trim(),
           if (e.notes?.trim().isNotEmpty == true) 'nt': e.notes!.trim(),
+          if (e.instructions?.trim().isNotEmpty == true)
+            'ins': e.instructions!.trim(),
+          if (e.videoUrl?.trim().isNotEmpty == true) 'v': e.videoUrl!.trim(),
         },
     ];
     parts.add('$kCustomExercisesMarker${jsonEncode(payload)}');
@@ -252,6 +255,8 @@ decodeDayNotesMetadata(String? rawNotes, int dayNumber) {
           final name = item['n']?.toString().trim() ?? '';
           if (name.isEmpty) continue;
           final order = (item['o'] as num?)?.toInt() ?? (i + 1);
+          final rawInstructions = item['ins']?.toString().trim();
+          final rawVideoUrl = item['v']?.toString().trim();
           parsed.add(
             TrainingExercise(
               exerciseId: 'custom-$dayNumber-$order',
@@ -263,6 +268,10 @@ decodeDayNotesMetadata(String? rawNotes, int dayNumber) {
               restSeconds: (item['rs'] as num?)?.toInt(),
               weightGuidance: item['w']?.toString().trim(),
               notes: item['nt']?.toString().trim(),
+              instructions: rawInstructions?.isNotEmpty == true
+                  ? rawInstructions
+                  : null,
+              videoUrl: rawVideoUrl?.isNotEmpty == true ? rawVideoUrl : null,
               isCustom: true,
             ),
           );
@@ -308,6 +317,7 @@ class TrainingExercise {
     this.notes,
     this.instructions,
     this.safetyNotes,
+    this.videoUrl,
     this.isCustom = false,
   });
 
@@ -325,6 +335,7 @@ class TrainingExercise {
       notes: json['notes'] as String?,
       instructions: json['instructions'] as String?,
       safetyNotes: json['safetyNotes'] as String?,
+      videoUrl: json['videoUrl'] as String?,
     );
   }
 
@@ -339,6 +350,7 @@ class TrainingExercise {
   final String? notes;
   final String? instructions;
   final String? safetyNotes;
+  final String? videoUrl;
   final bool isCustom;
 
   String get prescription => [

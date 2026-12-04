@@ -395,7 +395,11 @@ void main() {
           label: '3.4 CoachPlanFormPage',
           verifyPerViewport: (isDark) async {
             expect(find.text('Cập nhật giáo trình tập'), findsOneWidget);
-            expect(find.text('Thông tin giáo trình'), findsOneWidget);
+            expect(find.text('Thông tin giáo trình'), findsNothing);
+            expect(find.byKey(const Key('plan-title')), findsNothing);
+            expect(find.byKey(const Key('plan-goal')), findsNothing);
+            expect(find.text('Ghi chú buổi tập (tùy chọn)'), findsNothing);
+            expect(find.byType(MuscleFocusPicker), findsNothing);
             final formScroll = find
                 .descendant(
                   of: find.byKey(const Key('coach-plan-form-list')),
@@ -469,8 +473,29 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Cable Chest Fly'), findsWidgets);
-        expect(find.byType(MuscleFocusPicker), findsOneWidget);
+        expect(find.byType(MuscleFocusPicker), findsNothing);
         expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
+
+        // Verify compact muscle picker button opens modal dialog cleanly
+        final musclePickerBtn = find.byKey(
+          const Key('plan-day-muscle-picker-btn-0-0'),
+        );
+        await tester.scrollUntilVisible(
+          musclePickerBtn,
+          -180,
+          scrollable: formScroll,
+        );
+        await tester.ensureVisible(musclePickerBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(musclePickerBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('plan-day-muscle-picker-0-0')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('plan-day-muscle-picker-done')));
+        await tester.pumpAndSettle();
+        expect(find.byType(MuscleFocusPicker), findsNothing);
 
         final restField = find.byKey(const Key('exercise-rest-0-0'));
         await tester.scrollUntilVisible(
@@ -585,6 +610,10 @@ void main() {
         await tester.tap(addSessionBtn);
         await tester.pumpAndSettle();
 
+        // New empty session has NO empty-state notice and NO day-level notes field
+        expect(find.textContaining('chưa có bài tập'), findsNothing);
+        expect(find.text('Ghi chú buổi tập (tùy chọn)'), findsNothing);
+
         final addCustomBtn = find.byKey(
           const Key('plan-add-custom-exercise-0-1'),
         );
@@ -610,9 +639,42 @@ void main() {
           find.byKey(const Key('exercise-reps-0-s1-0')),
           '20 phút',
         );
+
+        final customVideoField = find.byKey(
+          const Key('exercise-video-url-0-s1-0'),
+        );
+        final customInstructionsField = find.byKey(
+          const Key('exercise-instructions-0-s1-0'),
+        );
+        final customNotesField = find.byKey(
+          const Key('exercise-notes-0-s1-0'),
+        );
+        await tester.scrollUntilVisible(
+          customNotesField,
+          180,
+          scrollable: formScroll2,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(customVideoField).dy,
+          lessThan(tester.getTopLeft(customInstructionsField).dy),
+        );
+        expect(
+          tester.getTopLeft(customInstructionsField).dy,
+          lessThan(tester.getTopLeft(customNotesField).dy),
+        );
+
         await tester.enterText(
-          find.byKey(const Key('exercise-notes-0-s1-0')),
-          'Xem https://youtu.be/dQw4w9WgXcQ trước khi tập',
+          customVideoField,
+          'https://youtu.be/dQw4w9WgXcQ',
+        );
+        await tester.enterText(
+          customInstructionsField,
+          'Bước 1: Khởi động 5 phút.\nBước 2: Chạy nhanh 30 giây, đi bộ 30 giây.',
+        );
+        await tester.enterText(
+          customNotesField,
+          'Giữ nhịp thở đều trong lúc chạy',
         );
 
         await tester.scrollUntilVisible(
@@ -630,9 +692,21 @@ void main() {
         final secondSessionOnMonday = multiSessionDays.firstWhere(
           (d) => (d as Map)['dayNumber'] == 8,
         ) as Map;
+        final rawNotes = secondSessionOnMonday['notes'] as String;
+        expect(rawNotes, contains(kCustomExercisesMarker));
+        final decodedCustom = decodeDayNotesMetadata(rawNotes, 8);
+        expect(decodedCustom.customExercises, hasLength(1));
         expect(
-          (secondSessionOnMonday['notes'] as String),
-          contains(kCustomExercisesMarker),
+          decodedCustom.customExercises.first.videoUrl,
+          'https://youtu.be/dQw4w9WgXcQ',
+        );
+        expect(
+          decodedCustom.customExercises.first.instructions,
+          'Bước 1: Khởi động 5 phút.\nBước 2: Chạy nhanh 30 giây, đi bộ 30 giây.',
+        );
+        expect(
+          decodedCustom.customExercises.first.notes,
+          'Giữ nhịp thở đều trong lúc chạy',
         );
       },
     );

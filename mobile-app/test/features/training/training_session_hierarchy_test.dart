@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
+import 'package:meta_gym_app/features/catalog/presentation/exercise_video_player.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
+import 'package:meta_gym_app/features/training/presentation/plan_exercise_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/training_plan_content.dart';
 
 class _FakeCoachTrainingService implements CoachTrainingService {
@@ -76,6 +79,9 @@ void main() {
               sets: 1,
               durationSeconds: 1200,
               notes: 'Giữ nhịp tim 135 bpm',
+              instructions:
+                  'Bước 1: Đi bộ khởi động 3 phút.\nBước 2: Chạy nhịp ổn định 17 phút.',
+              videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
               isCustom: true,
             ),
           ],
@@ -84,6 +90,8 @@ void main() {
         expect(encoded, isNotNull);
         expect(encoded, contains(kSessionMetaMarker));
         expect(encoded, contains(kCustomExercisesMarker));
+        expect(encoded, contains('"ins"'));
+        expect(encoded, contains('"v"'));
 
         final decoded = decodeDayNotesMetadata(encoded, 5);
         expect(decoded.displayNotes, equals('Khởi động kỹ trước buổi tập.'));
@@ -97,6 +105,24 @@ void main() {
           decoded.customExercises.first.exerciseName,
           equals('Chạy bộ nhẹ trên máy'),
         );
+        expect(
+          decoded.customExercises.first.instructions,
+          equals(
+            'Bước 1: Đi bộ khởi động 3 phút.\nBước 2: Chạy nhịp ổn định 17 phút.',
+          ),
+        );
+        expect(
+          decoded.customExercises.first.videoUrl,
+          equals('https://youtu.be/dQw4w9WgXcQ'),
+        );
+
+        final parsedFromJson = TrainingExercise.fromJson(const {
+          'exerciseId': 'ex-1',
+          'exerciseName': 'Bench Press',
+          'displayOrder': 1,
+          'videoUrl': 'https://cdn.example.com/bench.mp4',
+        });
+        expect(parsedFromJson.videoUrl, 'https://cdn.example.com/bench.mp4');
       },
     );
 
@@ -425,6 +451,340 @@ void main() {
         expect(find.text('06:30'), findsOneWidget);
         expect(find.text('THÔNG TIN BUỔI TẬP'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'PlanExerciseDetailPage omits sessionTitle header, embeds inline ExerciseVideoPlayer for library & custom exercises, and renders long custom instructions without overflow at 375x812 @ 1.3x',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        const libraryExercise = TrainingExercise(
+          exerciseId: 'ex-bench',
+          exerciseName: 'Đẩy ngực với tạ đơn',
+          displayOrder: 1,
+          sets: 4,
+          reps: '10',
+          restSeconds: 75,
+          weightGuidance: '22 kg/tay',
+        );
+        const libraryCatalog = CatalogItem(
+          id: 'ex-bench',
+          name: 'Đẩy ngực với tạ đơn',
+          targetMuscles: ['Ngực giữa', 'Tay sau'],
+          instructions: 'Bước 1: Nằm trên ghế.\nBước 2: Đẩy tạ thẳng lên.',
+          videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+        );
+        const customExercise = TrainingExercise(
+          exerciseId: 'custom-1-1',
+          exerciseName: 'Hít đất kim cương chậm',
+          displayOrder: 2,
+          sets: 3,
+          reps: '15',
+          instructions:
+              'Bước 1: Đặt hai bàn tay sát nhau tạo hình kim cương.\nBước 2: Hạ ngực chậm trong 3 giây.\nBước 3: Đẩy mạnh lên và siết tay sau.',
+          videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+          notes: 'Giữ thân người thẳng từ đầu tới gót chân.',
+          isCustom: true,
+        );
+
+        for (final theme in [MetaGymTheme.dark, MetaGymTheme.light]) {
+          // 1. Library exercise with sessionTitle = 'Ngực'
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('detail-lib-${theme.brightness}'),
+              theme: theme,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: const PlanExerciseDetailPage(
+                  exercise: libraryExercise,
+                  orderNumber: 1,
+                  catalogItem: libraryCatalog,
+                  sessionTitle: 'Ngực',
+                  sessionScheduleBadge: 'Buổi chiều · 17:30',
+                  useSolidGlassFallback: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Ngực'), findsNothing);
+          expect(find.text('Buổi chiều · 17:30'), findsOneWidget);
+          expect(
+            find.byKey(const Key('plan-exercise-video-ex-bench')),
+            findsOneWidget,
+          );
+          expect(find.byType(ExerciseVideoPlayer), findsOneWidget);
+          final detailScroll = find.byType(Scrollable).first;
+          final guideBtn = find.byKey(
+            const Key('plan-exercise-guide-ex-bench'),
+          );
+          await tester.scrollUntilVisible(
+            guideBtn,
+            200,
+            scrollable: detailScroll,
+          );
+          expect(guideBtn, findsOneWidget);
+          expect(
+            find.text('Mở chi tiết trong thư viện bài tập'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+
+          // 2. Custom exercise with dedicated videoUrl + long multi-line instructions
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('detail-custom-${theme.brightness}'),
+              theme: theme,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: const PlanExerciseDetailPage(
+                  exercise: customExercise,
+                  orderNumber: 2,
+                  sessionTitle: 'Ngực',
+                  sessionScheduleBadge: 'Buổi sáng · 06:30',
+                  useSolidGlassFallback: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Ngực'), findsNothing);
+          expect(find.text('Buổi sáng · 06:30'), findsOneWidget);
+          expect(find.text('Ngoài thư viện'), findsOneWidget);
+          expect(
+            find.byKey(const Key('plan-exercise-video-custom-1-1')),
+            findsOneWidget,
+          );
+          expect(find.byType(ExerciseVideoPlayer), findsOneWidget);
+          expect(
+            find.byKey(const Key('plan-exercise-video-external-custom-1-1')),
+            findsOneWidget,
+          );
+          expect(find.text('Mở video ngoài'), findsOneWidget);
+          final customScroll = find.byType(Scrollable).first;
+          await tester.scrollUntilVisible(
+            find.text('3 bước'),
+            180,
+            scrollable: customScroll,
+          );
+          expect(find.text('Hướng dẫn thực hiện'), findsOneWidget);
+          expect(find.text('3 bước'), findsOneWidget);
+          expect(
+            find.byKey(const Key('plan-exercise-guide-custom-1-1')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+
+    testWidgets(
+      'CoachPlanFormPage renders segmented period bar, modal muscle picker, clean exercise section, and custom video URL above long instructions at 375x812 @ 1.3x',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        for (final theme in [MetaGymTheme.dark, MetaGymTheme.light]) {
+          final service = _FakeCoachTrainingService(catalog.values.toList());
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('form-${theme.brightness}'),
+              theme: theme,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: CoachPlanFormPage(
+                  memberId: 'member-1',
+                  memberName: 'Nguyễn Minh Quân',
+                  service: service,
+                  useSolidGlassFallback: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // (3) Plan info card completely removed
+          expect(find.text('Thông tin giáo trình'), findsNothing);
+          expect(find.byKey(const Key('plan-title')), findsNothing);
+          expect(find.byKey(const Key('plan-goal')), findsNothing);
+
+          // (6) No empty-state notice and no day-level notes field
+          expect(find.textContaining('chưa có bài tập'), findsNothing);
+          expect(find.text('Ghi chú buổi tập (tùy chọn)'), findsNothing);
+
+          final formScroll = find
+              .descendant(
+                of: find.byKey(const Key('coach-plan-form-list')),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+
+          // (4) 4 period segments sit in 1 compact horizontal row + compact time picker
+          final morningSeg = find.byKey(
+            const Key('plan-session-period-0-0-morning'),
+          );
+          await tester.scrollUntilVisible(
+            morningSeg,
+            160,
+            scrollable: formScroll,
+          );
+          await tester.pumpAndSettle();
+          final noonSeg = find.byKey(
+            const Key('plan-session-period-0-0-noon'),
+          );
+          final afternoonSeg = find.byKey(
+            const Key('plan-session-period-0-0-afternoon'),
+          );
+          final eveningSeg = find.byKey(
+            const Key('plan-session-period-0-0-evening'),
+          );
+          final rowY = tester.getTopLeft(morningSeg).dy;
+          expect(tester.getTopLeft(noonSeg).dy, equals(rowY));
+          expect(tester.getTopLeft(afternoonSeg).dy, equals(rowY));
+          expect(tester.getTopLeft(eveningSeg).dy, equals(rowY));
+          expect(
+            find.byKey(const Key('plan-session-time-0-0')),
+            findsOneWidget,
+          );
+
+          // (5) Inline MuscleFocusPicker replaced by compact button opening modal dialog
+          expect(find.byType(MuscleFocusPicker), findsNothing);
+          final muscleBtn = find.byKey(
+            const Key('plan-day-muscle-picker-btn-0-0'),
+          );
+          await tester.scrollUntilVisible(
+            muscleBtn,
+            160,
+            scrollable: formScroll,
+          );
+          await tester.ensureVisible(muscleBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(muscleBtn);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('plan-day-muscle-picker-0-0')),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(const Key('plan-day-muscle-picker-done')));
+          await tester.pumpAndSettle();
+          expect(find.byType(MuscleFocusPicker), findsNothing);
+
+          // (6) Delete initial empty library row -> verify NO empty-state notice and NO day-level notes field
+          final deleteInitialEx = find.byTooltip('Xóa bài tập').first;
+          await tester.scrollUntilVisible(
+            deleteInitialEx,
+            160,
+            scrollable: formScroll,
+          );
+          await tester.ensureVisible(deleteInitialEx);
+          await tester.pumpAndSettle();
+          await tester.tap(deleteInitialEx);
+          await tester.pumpAndSettle();
+          expect(find.textContaining('chưa có bài tập'), findsNothing);
+          expect(find.text('Ghi chú buổi tập (tùy chọn)'), findsNothing);
+
+          // (7) & (8) Custom exercise has videoUrl above multi-line instructions above notes
+          final customBtn = find.byKey(
+            const Key('plan-add-custom-exercise-0'),
+          );
+          await tester.scrollUntilVisible(
+            customBtn,
+            180,
+            scrollable: formScroll,
+          );
+          await tester.ensureVisible(customBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(customBtn);
+          await tester.pumpAndSettle();
+
+          final customName = find.byKey(
+            const Key('exercise-custom-name-0-0'),
+          );
+          final customReps = find.byKey(const Key('exercise-reps-0-0'));
+          final customVideo = find.byKey(
+            const Key('exercise-video-url-0-0'),
+          );
+          final customIns = find.byKey(
+            const Key('exercise-instructions-0-0'),
+          );
+          final customNotes = find.byKey(
+            const Key('exercise-notes-0-0'),
+          );
+          await tester.scrollUntilVisible(
+            customNotes,
+            200,
+            scrollable: formScroll,
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            tester.getTopLeft(customVideo).dy,
+            lessThan(tester.getTopLeft(customIns).dy),
+          );
+          expect(
+            tester.getTopLeft(customIns).dy,
+            lessThan(tester.getTopLeft(customNotes).dy),
+          );
+
+          await tester.enterText(customName, 'Hít đất nghiêng');
+          await tester.enterText(customReps, '12');
+          await tester.enterText(
+            customVideo,
+            'https://youtu.be/dQw4w9WgXcQ',
+          );
+          await tester.enterText(
+            customIns,
+            'Bước 1: Đặt tay lên ghế.\nBước 2: Hạ ngực sát mép ghế.',
+          );
+          await tester.enterText(customNotes, 'Giữ lưng thẳng');
+
+          await tester.scrollUntilVisible(
+            find.text('Lưu bản nháp'),
+            240,
+            scrollable: formScroll,
+          );
+          await tester.ensureVisible(find.text('Lưu bản nháp'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Lưu bản nháp'));
+          await tester.pumpAndSettle();
+
+          expect(service.lastCreatedPayload, isNotNull);
+          expect(
+            service.lastCreatedPayload?['title'],
+            'Giáo trình Nguyễn Minh Quân',
+          );
+          final savedDay =
+              (service.lastCreatedPayload?['days'] as List).first as Map;
+          final decoded = decodeDayNotesMetadata(
+            savedDay['notes'] as String?,
+            1,
+          );
+          expect(decoded.customExercises, hasLength(1));
+          expect(
+            decoded.customExercises.first.videoUrl,
+            'https://youtu.be/dQw4w9WgXcQ',
+          );
+          expect(
+            decoded.customExercises.first.instructions,
+            'Bước 1: Đặt tay lên ghế.\nBước 2: Hạ ngực sát mép ghế.',
+          );
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });

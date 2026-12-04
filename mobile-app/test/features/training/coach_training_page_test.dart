@@ -21,35 +21,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tạo giáo trình'));
     await tester.pumpAndSettle();
+    expect(find.text('Thông tin giáo trình'), findsNothing);
+    expect(find.byKey(const Key('plan-title')), findsNothing);
+    expect(find.byKey(const Key('plan-goal')), findsNothing);
+    expect(find.text('Ghi chú buổi tập (tùy chọn)'), findsNothing);
     final formScroll = find
         .descendant(
           of: find.byKey(const Key('coach-plan-form-list')),
           matching: find.byType(Scrollable),
         )
         .first;
-    await tester.scrollUntilVisible(
-      find.text('Lưu bản nháp'),
-      250,
-      scrollable: formScroll,
-    );
-    await tester.tap(find.text('Lưu bản nháp'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Vui lòng nhập tiêu đề.'),
-      -250,
-      scrollable: formScroll,
-    );
-    expect(find.text('Vui lòng nhập tiêu đề.'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('plan-title')),
-      -250,
-      scrollable: formScroll,
-    );
-    await tester.enterText(
-      find.byKey(const Key('plan-title')),
-      '  Sức mạnh cơ bản  ',
-    );
-    await tester.enterText(find.byKey(const Key('plan-goal')), 'Tăng cơ');
     await tester.scrollUntilVisible(
       find.byKey(const Key('day-title-0')),
       250,
@@ -92,19 +73,23 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
-    expect(service.lastPayload?['title'], 'Sức mạnh cơ bản');
+    expect(service.lastPayload?['title'], 'Giáo trình Nguyễn An');
     final savedDay = (service.lastPayload!['days'] as List).first as Map;
     expect(savedDay['dayNumber'], 1);
     expect(savedDay['scheduledDate'], isNull);
     expect(savedDay['meals'], isNull);
-    expect(find.text('Sức mạnh cơ bản'), findsNothing);
     expect(find.text('Toàn thân'), findsOneWidget);
     await tester.tap(find.text('Sửa bản nháp'));
     await tester.pumpAndSettle();
-    expect(find.text('Sức mạnh cơ bản'), findsOneWidget);
+    expect(find.byKey(const Key('plan-title')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('day-title-0')),
+      250,
+      scrollable: formScroll,
+    );
     await tester.enterText(
-      find.byKey(const Key('plan-title')),
-      'Phiên bản đã sửa',
+      find.byKey(const Key('day-title-0')),
+      'Toàn thân đã sửa',
     );
     await tester.scrollUntilVisible(
       find.text('Lưu bản nháp'),
@@ -116,9 +101,8 @@ void main() {
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
     expect(service.updated, true);
-    expect(service.lastPayload?['title'], 'Phiên bản đã sửa');
-    expect(find.text('Phiên bản đã sửa'), findsNothing);
-    expect(find.text('Toàn thân'), findsOneWidget);
+    expect(service.lastPayload?['title'], 'Giáo trình Nguyễn An');
+    expect(find.text('Toàn thân đã sửa'), findsOneWidget);
   });
 
   testWidgets('requires replacement for an exercise removed from catalog', (
@@ -209,8 +193,19 @@ void main() {
 
       await tester.tap(find.text('Sửa bản nháp'));
       await tester.pumpAndSettle();
+      expect(find.byType(MuscleFocusPicker), findsNothing);
+      final muscleBtn = find.byKey(const Key('plan-day-muscle-picker-btn-2-0'));
+      expect(muscleBtn, findsOneWidget);
+      expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
+
+      await tester.ensureVisible(muscleBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(muscleBtn);
+      await tester.pumpAndSettle();
       expect(find.byType(MuscleFocusPicker), findsOneWidget);
-      expect(find.byType(MuscleAnatomyTile), findsNWidgets(2));
+      await tester.tap(find.byKey(const Key('plan-day-muscle-picker-done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MuscleFocusPicker), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('day-title-2')),

@@ -8,8 +8,38 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/catalog/presentation/exercise_library_page.dart';
+import 'package:meta_gym_app/features/catalog/presentation/exercise_video_player.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+bool _isPlayableVideoUrl(String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return false;
+  if (trimmed.startsWith('assets/')) return true;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || !{'http', 'https'}.contains(uri.scheme)) return false;
+  final host = uri.host.toLowerCase();
+  final isYouTube =
+      host == 'youtu.be' ||
+      host == 'youtube.com' ||
+      host.endsWith('.youtube.com') ||
+      host == 'youtube-nocookie.com' ||
+      host.endsWith('.youtube-nocookie.com');
+  if (isYouTube) return true;
+  final path = uri.path.toLowerCase();
+  return path.endsWith('.mp4') ||
+      path.endsWith('.mov') ||
+      path.endsWith('.m4v') ||
+      path.endsWith('.webm') ||
+      path.endsWith('.m3u8');
+}
+
+bool _isExternalHttpUrl(String rawUrl) {
+  final uri = Uri.tryParse(rawUrl.trim());
+  return uri != null &&
+      {'http', 'https'}.contains(uri.scheme) &&
+      uri.host.isNotEmpty;
+}
 
 List<({String number, String body})> _parseExerciseInstructionSteps(String raw) {
   final lines = raw
@@ -72,6 +102,7 @@ class PlanExerciseDetailPage extends StatelessWidget {
             name: exercise.exerciseName,
             instructions: exercise.instructions,
             safetyNotes: exercise.safetyNotes,
+            videoUrl: exercise.videoUrl,
           )
         : CatalogItem(
             id: item.id,
@@ -87,7 +118,9 @@ class PlanExerciseDetailPage extends StatelessWidget {
                 ? item.safetyNotes
                 : exercise.safetyNotes,
             targetMuscles: item.targetMuscles,
-            videoUrl: item.videoUrl,
+            videoUrl: item.videoUrl?.trim().isNotEmpty == true
+                ? item.videoUrl
+                : exercise.videoUrl,
           );
     MetaGymNavigation.pushOnce<void>(
       context,
@@ -114,21 +147,44 @@ class PlanExerciseDetailPage extends StatelessWidget {
       targetMuscles: catalogItem?.targetMuscles ?? const [],
     );
     final externalUrls = extractExternalUrls(exercise.notes);
+    final String? effectiveVideoUrl = () {
+      if (!exercise.isCustom) {
+        final catalogVideo = catalogItem?.videoUrl?.trim();
+        if (catalogVideo != null && catalogVideo.isNotEmpty) {
+          return catalogVideo;
+        }
+        final exerciseVideo = exercise.videoUrl?.trim();
+        if (exerciseVideo != null && exerciseVideo.isNotEmpty) {
+          return exerciseVideo;
+        }
+        return null;
+      }
+      final customVideo = exercise.videoUrl?.trim();
+      if (customVideo != null && customVideo.isNotEmpty) {
+        return customVideo;
+      }
+      for (final candidate in externalUrls) {
+        if (_isPlayableVideoUrl(candidate)) return candidate;
+      }
+      return null;
+    }();
+    final showCustomExternalVideoButton =
+        exercise.isCustom &&
+        effectiveVideoUrl != null &&
+        _isExternalHttpUrl(effectiveVideoUrl);
+    final noteExternalUrls = externalUrls
+        .where((url) => !showCustomExternalVideoButton || url != effectiveVideoUrl)
+        .toList();
     final hasLibraryGuide =
         !exercise.isCustom &&
         (catalogItem != null ||
             resolvedInstructions?.isNotEmpty == true ||
             resolvedSafetyNotes?.isNotEmpty == true);
-    final hasLibraryVideo = catalogItem?.videoUrl?.trim().isNotEmpty == true;
     final hasMetrics =
         exercise.prescription.isNotEmpty ||
         exercise.restSeconds != null ||
         exercise.weightGuidance?.trim().isNotEmpty == true;
-    final sessionLabel = [
-      if (sessionScheduleBadge?.trim().isNotEmpty == true)
-        sessionScheduleBadge!.trim(),
-      if (sessionTitle?.trim().isNotEmpty == true) sessionTitle!.trim(),
-    ].join(' · ');
+    final scheduleBadge = sessionScheduleBadge?.trim();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
@@ -185,33 +241,6 @@ class PlanExerciseDetailPage extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (sessionLabel.isNotEmpty) ...[
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.chipActiveBg,
-                                    borderRadius: BorderRadius.circular(9),
-                                    border: Border.all(
-                                      color: MetaGymTheme.brandOrange
-                                          .withValues(alpha: 0.42),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    sessionLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: colors.primaryText,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                              ],
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
@@ -262,6 +291,9 @@ class PlanExerciseDetailPage extends StatelessWidget {
                                                 ),
                                               ),
                                             ),
+                                            if (scheduleBadge != null &&
+                                                scheduleBadge.isNotEmpty)
+                                              _pill(colors, scheduleBadge),
                                             if (exercise.isCustom)
                                               _pill(colors, 'Ngoài thư viện'),
                                           ],
@@ -315,6 +347,36 @@ class PlanExerciseDetailPage extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (effectiveVideoUrl != null) ...[
+                          const SizedBox(height: 12),
+                          KeyedSubtree(
+                            key: Key(
+                              'plan-exercise-video-${exercise.exerciseId}',
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ExerciseVideoPlayer(
+                                  url: effectiveVideoUrl,
+                                  loop: true,
+                                  autoPlay: true,
+                                ),
+                                if (showCustomExternalVideoButton) ...[
+                                  const SizedBox(height: 8),
+                                  _buildExternalLinkButton(
+                                    colors,
+                                    key: Key(
+                                      'plan-exercise-video-external-${exercise.exerciseId}',
+                                    ),
+                                    url: effectiveVideoUrl,
+                                    label: 'Mở video ngoài',
+                                    fullWidth: true,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         _buildInstructionsCard(colors, resolvedInstructions),
                         if (resolvedSafetyNotes?.isNotEmpty == true) ...[
@@ -398,7 +460,7 @@ class PlanExerciseDetailPage extends StatelessWidget {
                                     height: 1.48,
                                   ),
                                 ),
-                                if (externalUrls.isNotEmpty) ...[
+                                if (noteExternalUrls.isNotEmpty) ...[
                                   const SizedBox(height: 10),
                                   Wrap(
                                     spacing: 8,
@@ -406,7 +468,7 @@ class PlanExerciseDetailPage extends StatelessWidget {
                                     children: [
                                       for (
                                         var idx = 0;
-                                        idx < externalUrls.length;
+                                        idx < noteExternalUrls.length;
                                         idx++
                                       )
                                         _buildExternalLinkButton(
@@ -414,7 +476,7 @@ class PlanExerciseDetailPage extends StatelessWidget {
                                           key: Key(
                                             'plan-exercise-external-link-${exercise.exerciseId}-$idx',
                                           ),
-                                          url: externalUrls[idx],
+                                          url: noteExternalUrls[idx],
                                         ),
                                     ],
                                   ),
@@ -444,19 +506,15 @@ class PlanExerciseDetailPage extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(13),
                               ),
                             ),
-                            icon: Icon(
-                              hasLibraryVideo
-                                  ? Icons.play_circle_outline_rounded
-                                  : Icons.menu_book_outlined,
+                            icon: const Icon(
+                              Icons.menu_book_outlined,
                               size: 19,
                             ),
-                            label: Text(
-                              hasLibraryVideo
-                                  ? 'Xem video & hướng dẫn thư viện'
-                                  : 'Xem hướng dẫn từ thư viện',
+                            label: const Text(
+                              'Mở chi tiết trong thư viện bài tập',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -664,6 +722,8 @@ class PlanExerciseDetailPage extends StatelessWidget {
     MetaGymColors colors, {
     required String url,
     Key? key,
+    String? label,
+    bool fullWidth = false,
   }) {
     final host = Uri.tryParse(url)?.host ?? 'Link';
     return OutlinedButton.icon(
@@ -673,12 +733,12 @@ class PlanExerciseDetailPage extends StatelessWidget {
         foregroundColor: colors.reflection,
         backgroundColor: colors.metricPanelBg,
         side: BorderSide(color: colors.metricPanelBorder),
-        minimumSize: const Size(0, 44),
+        minimumSize: Size(fullWidth ? double.infinity : 0, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
       ),
       icon: const Icon(Icons.open_in_new_rounded, size: 17),
       label: Text(
-        'Mở video tham khảo ($host)',
+        label ?? 'Mở video tham khảo ($host)',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
@@ -695,6 +755,8 @@ class PlanExerciseDetailPage extends StatelessWidget {
     ),
     child: Text(
       label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         color: colors.textPrimary,
         fontSize: 11,
