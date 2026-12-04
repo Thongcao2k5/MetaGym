@@ -10,6 +10,7 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
@@ -340,42 +341,28 @@ void main() {
           ),
           label: '3.3 CoachPlanDetailPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('Chi tiết giáo trình'), findsOneWidget);
+            expect(find.text('Giáo án tập luyện'), findsOneWidget);
             expect(find.text('Đã công bố · Phiên bản 3'), findsOneWidget);
-            expect(find.text('1. Incline Dumbbell Press'), findsOneWidget);
+            expect(find.byType(MetaGymScheduleCalendar), findsOneWidget);
+            expect(find.text('Incline Dumbbell Press'), findsOneWidget);
             expect(find.text('Bữa ăn'), findsNothing);
             expect(find.text('Lịch ăn'), findsNothing);
 
-            final firstTabY = tester
-                .getTopLeft(find.byKey(const Key('plan-detail-day-tab-0')))
-                .dy;
-            for (var i = 1; i < 7; i++) {
-              expect(
-                tester
-                    .getTopLeft(find.byKey(Key('plan-detail-day-tab-$i')))
-                    .dy,
-                firstTabY,
-              );
-            }
-
             // Switch to T5 (scheduledDate 2026-11-12)
-            final thursdayTab = find.byKey(const Key('plan-detail-day-tab-3'));
+            final thursdayTab = find.text('T5');
             await tester.ensureVisible(thursdayTab);
             await tester.pumpAndSettle();
             await tester.tap(thursdayTab);
             await tester.pumpAndSettle();
-            expect(find.text('1. Wide-Grip Lat Pulldown'), findsOneWidget);
+            expect(find.text('Wide-Grip Lat Pulldown'), findsOneWidget);
 
             // Switch to empty weekday T4 -> shows Rest Day card
-            final wednesdayTab = find.byKey(const Key('plan-detail-day-tab-2'));
+            final wednesdayTab = find.text('T4');
             await tester.ensureVisible(wednesdayTab);
             await tester.pumpAndSettle();
             await tester.tap(wednesdayTab);
             await tester.pumpAndSettle();
-            expect(
-              find.text('Thứ 4 · Ngày nghỉ phục hồi'),
-              findsOneWidget,
-            );
+            expect(find.text('Ngày nghỉ phục hồi'), findsOneWidget);
           },
         );
       },

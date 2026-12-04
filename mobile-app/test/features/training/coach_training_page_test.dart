@@ -74,7 +74,13 @@ void main() {
     await tester.tap(find.text('Xem trước'));
     await tester.pumpAndSettle();
     expect(find.text('Xem trước giáo trình'), findsOneWidget);
-    expect(find.text('Thứ 2: Toàn thân'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Toàn thân'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Đóng'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -92,7 +98,7 @@ void main() {
     expect(savedDay['scheduledDate'], isNull);
     expect(savedDay['meals'], isNull);
     expect(find.text('Sức mạnh cơ bản'), findsOneWidget);
-    expect(find.text('Thứ 2: Toàn thân'), findsOneWidget);
+    expect(find.text('Toàn thân'), findsOneWidget);
     await tester.tap(find.text('Sửa bản nháp'));
     await tester.pumpAndSettle();
     expect(find.text('Sức mạnh cơ bản'), findsOneWidget);

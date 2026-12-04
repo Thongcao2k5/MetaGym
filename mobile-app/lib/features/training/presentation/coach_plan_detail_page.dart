@@ -396,10 +396,6 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final memberTag = widget.memberName?.trim();
-    final eyebrow = memberTag != null && memberTag.isNotEmpty
-        ? 'GIÁO ÁN TẬP · ${memberTag.toUpperCase()}'
-        : 'GIÁO ÁN TẬP LUYỆN';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
@@ -415,35 +411,17 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Chi tiết giáo trình',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Giáo án tập luyện',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
           if (showHistory) ...[
@@ -540,6 +518,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                       if (plan != null)
                                         TrainingPlanContent(
                                           plan: plan,
+                                          memberName: widget.memberName,
                                           useSolidGlassFallback:
                                               widget.useSolidGlassFallback,
                                         )
