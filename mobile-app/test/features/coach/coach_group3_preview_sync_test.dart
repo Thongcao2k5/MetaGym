@@ -586,6 +586,11 @@ void main() {
           scrollable: formScroll2,
         );
         await tester.ensureVisible(addCustomBtn);
+        await tester.pumpAndSettle();
+        if (tester.getCenter(addCustomBtn).dy >= 800) {
+          await tester.drag(formScroll2, const Offset(0, -320));
+          await tester.pumpAndSettle();
+        }
         await tester.tap(addCustomBtn);
         await tester.pumpAndSettle();
 

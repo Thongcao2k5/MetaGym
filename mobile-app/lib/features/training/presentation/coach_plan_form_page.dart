@@ -28,6 +28,8 @@ class CoachPlanFormPage extends StatefulWidget {
     this.plan,
     this.memberName,
     this.useSolidGlassFallback = false,
+    this.initialWeekday,
+    this.addSessionWithPeriod,
     super.key,
   });
 
@@ -36,6 +38,8 @@ class CoachPlanFormPage extends StatefulWidget {
   final TrainingPlan? plan;
   final String? memberName;
   final bool useSolidGlassFallback;
+  final int? initialWeekday;
+  final TrainingSessionPeriod? addSessionWithPeriod;
 
   @override
   State<CoachPlanFormPage> createState() => _CoachPlanFormPageState();
@@ -60,7 +64,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     _goal = TextEditingController(text: widget.plan?.goal);
     _weekSessions = List.generate(7, (_) => <_DayDraft>[]);
     final sourceDays = [...(widget.plan?.days ?? const <TrainingDay>[])]
-      ..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+      ..sort(TrainingPlan.compareSessionsChronologically);
     if (sourceDays.isNotEmpty) {
       for (final day in sourceDays) {
         final slot = (day.recurringWeekday - 1).clamp(0, 6);
@@ -80,6 +84,28 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         _weekSessions[i].add(_DayDraft());
       }
       _weekSessions[0][0].exercises.add(_ExerciseDraft());
+    }
+    if (widget.initialWeekday != null) {
+      _selectedDayIndex = (widget.initialWeekday! - 1).clamp(0, 6);
+    }
+    if (widget.addSessionWithPeriod != null) {
+      final targetPeriod = widget.addSessionWithPeriod!;
+      final sessions = _weekSessions[_selectedDayIndex];
+      if (sessions.length == 1 &&
+          sessions.first.exercises.isEmpty &&
+          sessions.first.title.text.trim().isEmpty) {
+        sessions.first.sessionPeriod = targetPeriod;
+        sessions.first.scheduledTime = targetPeriod.defaultTime;
+        _selectedSessionIndex = 0;
+      } else if (sessions.length < 4) {
+        sessions.add(
+          _DayDraft(
+            sessionPeriod: targetPeriod,
+            scheduledTime: targetPeriod.defaultTime,
+          ),
+        );
+        _selectedSessionIndex = sessions.length - 1;
+      }
     }
     _loadExercises();
   }
@@ -217,9 +243,14 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             isCustom: true,
           ),
     ];
-    return encodeDayNotesWithCustomExercises(
+    return encodeDayNotesWithMetadata(
       session.notes.text,
-      customExercises,
+      sessionMeta: TrainingSessionMeta(
+        period: session.sessionPeriod,
+        scheduledTime: session.scheduledTime,
+        focusKey: session.selectedFocusKey,
+      ),
+      customExercises: customExercises,
     );
   }
 
@@ -833,7 +864,10 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   ) {
     final raw = day.title.text.trim();
     if (raw.isNotEmpty) return raw;
-    final prefix = totalSessions > 1
+    final periodLabel = day.sessionPeriod?.label;
+    final prefix = periodLabel != null
+        ? '$periodLabel · ${_weekdayFull(dayIndex + 1)}'
+        : totalSessions > 1
         ? '${_weekdayFull(dayIndex + 1)} (Buổi ${sessionIndex + 1})'
         : _weekdayFull(dayIndex + 1);
     if (day.selectedFocusKey != null) {
@@ -842,9 +876,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         return '$prefix · ${summarizeMuscleFocuses(explicit)}';
       }
     }
-    return totalSessions > 1
-        ? 'Buổi ${sessionIndex + 1} · ${_weekdayFull(dayIndex + 1)}'
-        : 'Buổi tập ${_weekdayFull(dayIndex + 1)}';
+    return prefix;
   }
 
   String _draftPrescriptionLabel(_ExerciseDraft draft) {
@@ -1139,6 +1171,55 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     );
   }
 
+  Future<void> _pickSessionTime(int dayIndex, int sessionIndex) async {
+    final day = _weekSessions[dayIndex][sessionIndex];
+    final initial = _parseTimeOfDay(
+      day.scheduledTime ?? day.sessionPeriod?.defaultTime ?? '06:30',
+    );
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      final hh = picked.hour.toString().padLeft(2, '0');
+      final mm = picked.minute.toString().padLeft(2, '0');
+      setState(() => day.scheduledTime = '$hh:$mm');
+    }
+  }
+
+  TimeOfDay _parseTimeOfDay(String raw) {
+    final parts = raw.split(':');
+    final h = int.tryParse(parts.first) ?? 6;
+    final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 30) : 30;
+    return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+  }
+
+  String _sessionTabLabel(int sessionIndex, _DayDraft draft) {
+    final base = draft.sessionPeriod?.shortLabel ?? 'Buổi ${sessionIndex + 1}';
+    final time = draft.scheduledTime?.trim();
+    return time != null && time.isNotEmpty ? '$base · $time' : base;
+  }
+
+  void _selectSessionPeriod(_DayDraft day, TrainingSessionPeriod period) {
+    setState(() {
+      if (day.sessionPeriod == period) {
+        day.sessionPeriod = null;
+        return;
+      }
+      final prevDefault = day.sessionPeriod?.defaultTime;
+      day.sessionPeriod = period;
+      if (day.scheduledTime == null ||
+          day.scheduledTime!.trim().isEmpty ||
+          day.scheduledTime == prevDefault) {
+        day.scheduledTime = period.defaultTime;
+      }
+    });
+  }
+
   Widget _buildDayCard(
     MetaGymColors colors,
     bool isLight,
@@ -1207,19 +1288,27 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                   if (s > 0) const SizedBox(width: 6),
                   _PickerMuscleFilterChip(
                     key: Key('plan-session-tab-$dayIndex-$s'),
-                    label: 'Buổi ${s + 1}',
+                    label: _sessionTabLabel(s, sessions[s]),
                     selected: s == sessionIndex,
                     onTap: () => setState(() => _selectedSessionIndex = s),
                   ),
                 ],
-                if (sessions.length < 3) ...[
+                if (sessions.length < 4) ...[
                   const SizedBox(width: 6),
                   OutlinedButton.icon(
                     key: Key('plan-add-session-$dayIndex'),
                     onPressed: _busy
                         ? null
                         : () => setState(() {
-                            sessions.add(_DayDraft());
+                            final nextPeriod = TrainingSessionPeriod.suggestNext(
+                              sessions.map((item) => item.sessionPeriod),
+                            );
+                            sessions.add(
+                              _DayDraft(
+                                sessionPeriod: nextPeriod,
+                                scheduledTime: nextPeriod.defaultTime,
+                              ),
+                            );
                             _selectedSessionIndex = sessions.length - 1;
                           }),
                     style: OutlinedButton.styleFrom(
@@ -1275,34 +1364,116 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
           ),
           const SizedBox(height: 10),
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: colors.metricPanelBg,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: colors.metricPanelBorder),
             ),
-            child: MuscleFocusPicker(
-              key: Key('plan-day-muscle-picker-$dayIndex-$sessionIndex'),
-              title: 'Nhóm cơ minh họa buổi tập',
-              selectedKey: day.selectedFocusKey,
-              inferredTargets: _resolveDayFocuses(day, includeExplicit: false),
-              onSelected: (value) =>
-                  setState(() => day.selectedFocusKey = value),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'THÔNG TIN BUỔI TẬP',
+                  style: TextStyle(
+                    color: colors.textWarmMuted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final period in TrainingSessionPeriod.values)
+                      _PickerMuscleFilterChip(
+                        key: Key(
+                          'plan-session-period-$dayIndex-$sessionIndex-${period.key}',
+                        ),
+                        label: period.shortLabel,
+                        selected: day.sessionPeriod == period,
+                        onTap: () => _selectSessionPeriod(day, period),
+                      ),
+                    OutlinedButton.icon(
+                      key: Key('plan-session-time-$dayIndex-$sessionIndex'),
+                      onPressed: _busy
+                          ? null
+                          : () => _pickSessionTime(dayIndex, sessionIndex),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: day.scheduledTime != null
+                            ? colors.primaryText
+                            : colors.textSecondary,
+                        backgroundColor: colors.surfaceRaised,
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(
+                          color: day.scheduledTime != null
+                              ? MetaGymTheme.brandOrange.withValues(alpha: 0.45)
+                              : colors.metricPanelBorder,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                      ),
+                      icon: const Icon(Icons.schedule_rounded, size: 16),
+                      label: Text(
+                        day.scheduledTime ?? 'Chọn giờ',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (day.scheduledTime != null)
+                      IconButton(
+                        tooltip: 'Xóa giờ tập',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () => setState(() => day.scheduledTime = null),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 16,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                MuscleFocusPicker(
+                  key: Key('plan-day-muscle-picker-$dayIndex-$sessionIndex'),
+                  title: 'Nhóm cơ minh họa buổi tập',
+                  selectedKey: day.selectedFocusKey,
+                  inferredTargets: _resolveDayFocuses(day, includeExplicit: false),
+                  onSelected: (value) =>
+                      setState(() => day.selectedFocusKey = value),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: dayTitleKey,
+                  controller: day.title,
+                  maxLength: 120,
+                  style: _fieldTextStyle(colors),
+                  onChanged: (_) => setState(() {}),
+                  decoration: _inputDecoration(
+                    colors,
+                    labelText: 'Tên buổi tập (tùy chọn)',
+                    hintText:
+                        'VD: Sáng · Cardio giảm mỡ hoặc Chiều · Ngực & Vai',
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
-          TextField(
-            key: dayTitleKey,
-            controller: day.title,
-            maxLength: 120,
-            style: _fieldTextStyle(colors),
-            onChanged: (_) => setState(() {}),
-            decoration: _inputDecoration(
-              colors,
-              labelText: 'Tên buổi tập (tùy chọn)',
-              hintText: 'VD: Sáng · Cardio giảm mỡ hoặc Chiều · Ngực & Vai',
-            ),
-          ),
+          Divider(color: colors.border.withValues(alpha: 0.7), height: 1),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -1483,14 +1654,6 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             targetMuscles: selectedItem.targetMuscles,
           );
     final prescriptionSummary = _draftPrescriptionLabel(draft);
-    final muscleSubtitle =
-        selectedItem != null && selectedItem.targetMuscles.isNotEmpty
-        ? 'Nhóm cơ: ${selectedItem.targetMuscles.join(', ')}'
-        : exerciseFocuses.isNotEmpty
-        ? 'Nhóm cơ: ${summarizeMuscleFocuses(exerciseFocuses)}'
-        : (draft.isCustom
-              ? 'Bài ngoài thư viện · Nhập tên để tô màu cơ'
-              : 'Chọn bài tập để minh họa nhóm cơ');
     final keyPrefix = sessionIndex == 0
         ? '$dayIndex-$exerciseIndex'
         : '$dayIndex-s$sessionIndex-$exerciseIndex';
@@ -1596,19 +1759,6 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                             ),
                           ),
                       ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      muscleSubtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: exerciseFocuses.isNotEmpty
-                            ? colors.reflection
-                            : colors.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
                     ),
                   ],
                 ),
@@ -2065,7 +2215,7 @@ class _FormSectionHeader extends StatelessWidget {
 }
 
 class _DayDraft {
-  _DayDraft()
+  _DayDraft({this.sessionPeriod, this.scheduledTime})
     : title = TextEditingController(),
       notes = TextEditingController(),
       exercises = [];
@@ -2073,11 +2223,16 @@ class _DayDraft {
   _DayDraft.fromPlan(TrainingDay day)
     : title = TextEditingController(text: day.title),
       notes = TextEditingController(text: day.displayNotes),
-      exercises = day.effectiveExercises.map(_ExerciseDraft.fromPlan).toList();
+      exercises = day.effectiveExercises.map(_ExerciseDraft.fromPlan).toList(),
+      sessionPeriod = day.effectiveSessionPeriod,
+      scheduledTime = day.sessionTime,
+      selectedFocusKey = day.explicitFocusKey;
 
   final TextEditingController title;
   final TextEditingController notes;
   final List<_ExerciseDraft> exercises;
+  TrainingSessionPeriod? sessionPeriod;
+  String? scheduledTime;
   String? selectedFocusKey;
 
   void dispose() {

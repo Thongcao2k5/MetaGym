@@ -1,6 +1,126 @@
 import 'dart:convert';
 
+const String kSessionMetaMarker = '[[MG_SESSION_META]]';
 const String kCustomExercisesMarker = '[[MG_CUSTOM_EXERCISES]]';
+
+enum TrainingSessionPeriod {
+  morning(
+    key: 'morning',
+    label: 'Buổi sáng',
+    shortLabel: 'Sáng',
+    defaultTime: '06:30',
+    sortOrder: 0,
+  ),
+  noon(
+    key: 'noon',
+    label: 'Buổi trưa',
+    shortLabel: 'Trưa',
+    defaultTime: '12:00',
+    sortOrder: 1,
+  ),
+  afternoon(
+    key: 'afternoon',
+    label: 'Buổi chiều',
+    shortLabel: 'Chiều',
+    defaultTime: '17:30',
+    sortOrder: 2,
+  ),
+  evening(
+    key: 'evening',
+    label: 'Buổi tối',
+    shortLabel: 'Tối',
+    defaultTime: '19:30',
+    sortOrder: 3,
+  );
+
+  const TrainingSessionPeriod({
+    required this.key,
+    required this.label,
+    required this.shortLabel,
+    required this.defaultTime,
+    required this.sortOrder,
+  });
+
+  final String key;
+  final String label;
+  final String shortLabel;
+  final String defaultTime;
+  final int sortOrder;
+
+  static const List<TrainingSessionPeriod> suggestionOrder = [
+    TrainingSessionPeriod.morning,
+    TrainingSessionPeriod.afternoon,
+    TrainingSessionPeriod.evening,
+    TrainingSessionPeriod.noon,
+  ];
+
+  static TrainingSessionPeriod suggestNext(
+    Iterable<TrainingSessionPeriod?> existing,
+  ) {
+    final used = existing.whereType<TrainingSessionPeriod>().toSet();
+    for (final candidate in suggestionOrder) {
+      if (!used.contains(candidate)) return candidate;
+    }
+    return TrainingSessionPeriod.morning;
+  }
+
+  static TrainingSessionPeriod? fromKey(String? raw) {
+    final normalized = raw?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return null;
+    for (final value in values) {
+      if (value.key == normalized) return value;
+    }
+    return null;
+  }
+
+  static TrainingSessionPeriod? inferFromTitle(String? title) {
+    final normalized = title?.trim().toLowerCase() ?? '';
+    if (normalized.isEmpty) return null;
+    if (normalized.contains('buổi sáng') ||
+        normalized.startsWith('sáng') ||
+        RegExp(r'\b(sáng|morning)\b', caseSensitive: false).hasMatch(normalized)) {
+      return TrainingSessionPeriod.morning;
+    }
+    if (normalized.contains('buổi trưa') ||
+        RegExp(r'\b(trưa|noon)\b', caseSensitive: false).hasMatch(normalized)) {
+      return TrainingSessionPeriod.noon;
+    }
+    if (normalized.contains('buổi chiều') ||
+        RegExp(r'\b(chiều|afternoon)\b', caseSensitive: false)
+            .hasMatch(normalized)) {
+      return TrainingSessionPeriod.afternoon;
+    }
+    if (normalized.contains('buổi tối') ||
+        RegExp(r'\b(tối|evening|night)\b', caseSensitive: false)
+            .hasMatch(normalized)) {
+      return TrainingSessionPeriod.evening;
+    }
+    return null;
+  }
+}
+
+class TrainingSessionMeta {
+  const TrainingSessionMeta({this.period, this.scheduledTime, this.focusKey});
+
+  final TrainingSessionPeriod? period;
+  final String? scheduledTime;
+  final String? focusKey;
+
+  bool get isEmpty =>
+      period == null &&
+      (scheduledTime == null || scheduledTime!.trim().isEmpty) &&
+      (focusKey == null || focusKey!.trim().isEmpty);
+
+  @override
+  bool operator ==(Object other) =>
+      other is TrainingSessionMeta &&
+      other.period == period &&
+      other.scheduledTime == scheduledTime &&
+      other.focusKey == focusKey;
+
+  @override
+  int get hashCode => Object.hash(period, scheduledTime, focusKey);
+}
 
 final RegExp _externalUrlPattern = RegExp(
   r'https?://[^\s<>"\)\]]+',
@@ -23,79 +143,155 @@ List<String> extractExternalUrls(String? raw) {
   return urls;
 }
 
-String? encodeDayNotesWithCustomExercises(
-  String? plainNotes,
-  List<TrainingExercise> customExercises,
-) {
+String? encodeDayNotesWithMetadata(
+  String? plainNotes, {
+  TrainingSessionMeta? sessionMeta,
+  List<TrainingExercise> customExercises = const [],
+}) {
+  final parts = <String>[];
   final trimmed = plainNotes?.trim() ?? '';
-  if (customExercises.isEmpty) {
-    return trimmed.isEmpty ? null : trimmed;
+  if (trimmed.isNotEmpty) parts.add(trimmed);
+
+  if (sessionMeta != null && !sessionMeta.isEmpty) {
+    final metaJson = <String, Object?>{
+      if (sessionMeta.period != null) 'p': sessionMeta.period!.key,
+      if (sessionMeta.scheduledTime?.trim().isNotEmpty == true)
+        't': sessionMeta.scheduledTime!.trim(),
+      if (sessionMeta.focusKey?.trim().isNotEmpty == true)
+        'f': sessionMeta.focusKey!.trim(),
+    };
+    if (metaJson.isNotEmpty) {
+      parts.add('$kSessionMetaMarker${jsonEncode(metaJson)}');
+    }
   }
-  final payload = [
-    for (final e in customExercises)
-      {
-        'o': e.displayOrder,
-        'n': e.exerciseName.trim(),
-        if (e.sets != null) 's': e.sets,
-        if (e.reps?.trim().isNotEmpty == true) 'r': e.reps!.trim(),
-        if (e.durationSeconds != null) 'd': e.durationSeconds,
-        if (e.restSeconds != null) 'rs': e.restSeconds,
-        if (e.weightGuidance?.trim().isNotEmpty == true)
-          'w': e.weightGuidance!.trim(),
-        if (e.notes?.trim().isNotEmpty == true) 'nt': e.notes!.trim(),
-      },
-  ];
-  final encoded = '$kCustomExercisesMarker${jsonEncode(payload)}';
-  return trimmed.isEmpty ? encoded : '$trimmed\n$encoded';
+
+  if (customExercises.isNotEmpty) {
+    final payload = [
+      for (final e in customExercises)
+        {
+          'o': e.displayOrder,
+          'n': e.exerciseName.trim(),
+          if (e.sets != null) 's': e.sets,
+          if (e.reps?.trim().isNotEmpty == true) 'r': e.reps!.trim(),
+          if (e.durationSeconds != null) 'd': e.durationSeconds,
+          if (e.restSeconds != null) 'rs': e.restSeconds,
+          if (e.weightGuidance?.trim().isNotEmpty == true)
+            'w': e.weightGuidance!.trim(),
+          if (e.notes?.trim().isNotEmpty == true) 'nt': e.notes!.trim(),
+        },
+    ];
+    parts.add('$kCustomExercisesMarker${jsonEncode(payload)}');
+  }
+
+  if (parts.isEmpty) return null;
+  return parts.join('\n');
 }
 
-({String? displayNotes, List<TrainingExercise> customExercises})
-decodeDayNotesAndCustomExercises(String? rawNotes, int dayNumber) {
+({
+  String? displayNotes,
+  TrainingSessionMeta sessionMeta,
+  List<TrainingExercise> customExercises,
+})
+decodeDayNotesMetadata(String? rawNotes, int dayNumber) {
   if (rawNotes == null) {
-    return (displayNotes: null, customExercises: const []);
-  }
-  final markerIndex = rawNotes.indexOf(kCustomExercisesMarker);
-  if (markerIndex < 0) {
-    final trimmed = rawNotes.trim();
     return (
-      displayNotes: trimmed.isEmpty ? null : trimmed,
+      displayNotes: null,
+      sessionMeta: const TrainingSessionMeta(),
       customExercises: const [],
     );
   }
-  final plain = rawNotes.substring(0, markerIndex).trim();
-  final rawJson = rawNotes
-      .substring(markerIndex + kCustomExercisesMarker.length)
-      .trim();
-  final parsed = <TrainingExercise>[];
-  try {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is List) {
-      for (var i = 0; i < decoded.length; i++) {
-        final item = decoded[i];
-        if (item is! Map) continue;
-        final name = item['n']?.toString().trim() ?? '';
-        if (name.isEmpty) continue;
-        final order = (item['o'] as num?)?.toInt() ?? (i + 1);
-        parsed.add(
-          TrainingExercise(
-            exerciseId: 'custom-$dayNumber-$order',
-            exerciseName: name,
-            displayOrder: order,
-            sets: (item['s'] as num?)?.toInt(),
-            reps: item['r']?.toString().trim(),
-            durationSeconds: (item['d'] as num?)?.toInt(),
-            restSeconds: (item['rs'] as num?)?.toInt(),
-            weightGuidance: item['w']?.toString().trim(),
-            notes: item['nt']?.toString().trim(),
-            isCustom: true,
-          ),
+  final metaIndex = rawNotes.indexOf(kSessionMetaMarker);
+  final customIndex = rawNotes.indexOf(kCustomExercisesMarker);
+  final markerIndices = [
+    if (metaIndex >= 0) metaIndex,
+    if (customIndex >= 0) customIndex,
+  ];
+  if (markerIndices.isEmpty) {
+    final trimmed = rawNotes.trim();
+    return (
+      displayNotes: trimmed.isEmpty ? null : trimmed,
+      sessionMeta: const TrainingSessionMeta(),
+      customExercises: const [],
+    );
+  }
+
+  markerIndices.sort();
+  final plain = rawNotes.substring(0, markerIndices.first).trim();
+
+  var sessionMeta = const TrainingSessionMeta();
+  if (metaIndex >= 0) {
+    final metaStart = metaIndex + kSessionMetaMarker.length;
+    final metaEnd = customIndex > metaIndex ? customIndex : rawNotes.length;
+    final rawMeta = rawNotes.substring(metaStart, metaEnd).trim();
+    try {
+      final decoded = jsonDecode(rawMeta);
+      if (decoded is Map) {
+        final period = TrainingSessionPeriod.fromKey(decoded['p']?.toString());
+        final timeRaw = decoded['t']?.toString().trim();
+        final focusRaw = decoded['f']?.toString().trim();
+        sessionMeta = TrainingSessionMeta(
+          period: period,
+          scheduledTime: timeRaw?.isNotEmpty == true ? timeRaw : null,
+          focusKey: focusRaw?.isNotEmpty == true ? focusRaw : null,
         );
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
+
+  final parsed = <TrainingExercise>[];
+  if (customIndex >= 0) {
+    final customStart = customIndex + kCustomExercisesMarker.length;
+    final customEnd = metaIndex > customIndex ? metaIndex : rawNotes.length;
+    final rawJson = rawNotes.substring(customStart, customEnd).trim();
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is List) {
+        for (var i = 0; i < decoded.length; i++) {
+          final item = decoded[i];
+          if (item is! Map) continue;
+          final name = item['n']?.toString().trim() ?? '';
+          if (name.isEmpty) continue;
+          final order = (item['o'] as num?)?.toInt() ?? (i + 1);
+          parsed.add(
+            TrainingExercise(
+              exerciseId: 'custom-$dayNumber-$order',
+              exerciseName: name,
+              displayOrder: order,
+              sets: (item['s'] as num?)?.toInt(),
+              reps: item['r']?.toString().trim(),
+              durationSeconds: (item['d'] as num?)?.toInt(),
+              restSeconds: (item['rs'] as num?)?.toInt(),
+              weightGuidance: item['w']?.toString().trim(),
+              notes: item['nt']?.toString().trim(),
+              isCustom: true,
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
   return (
     displayNotes: plain.isEmpty ? null : plain,
+    sessionMeta: sessionMeta,
     customExercises: parsed,
+  );
+}
+
+String? encodeDayNotesWithCustomExercises(
+  String? plainNotes,
+  List<TrainingExercise> customExercises,
+) => encodeDayNotesWithMetadata(
+  plainNotes,
+  customExercises: customExercises,
+);
+
+({String? displayNotes, List<TrainingExercise> customExercises})
+decodeDayNotesAndCustomExercises(String? rawNotes, int dayNumber) {
+  final decoded = decodeDayNotesMetadata(rawNotes, dayNumber);
+  return (
+    displayNotes: decoded.displayNotes,
+    customExercises: decoded.customExercises,
   );
 }
 
@@ -192,11 +388,32 @@ class TrainingDay {
 
   int get sessionSlotIndex => (dayNumber - 1) ~/ DateTime.daysPerWeek;
 
+  TrainingSessionMeta get sessionMeta =>
+      decodeDayNotesMetadata(notes, dayNumber).sessionMeta;
+
+  TrainingSessionPeriod? get effectiveSessionPeriod =>
+      sessionMeta.period ?? TrainingSessionPeriod.inferFromTitle(title);
+
+  String? get sessionTime => sessionMeta.scheduledTime;
+
+  String? get explicitFocusKey => sessionMeta.focusKey;
+
+  String? get sessionScheduleBadge {
+    final period = effectiveSessionPeriod;
+    final time = sessionTime?.trim();
+    if (period != null && time != null && time.isNotEmpty) {
+      return '${period.label} · $time';
+    }
+    if (period != null) return period.label;
+    if (time != null && time.isNotEmpty) return 'Giờ tập · $time';
+    return null;
+  }
+
   String? get displayNotes =>
-      decodeDayNotesAndCustomExercises(notes, dayNumber).displayNotes;
+      decodeDayNotesMetadata(notes, dayNumber).displayNotes;
 
   List<TrainingExercise> get customExercises =>
-      decodeDayNotesAndCustomExercises(notes, dayNumber).customExercises;
+      decodeDayNotesMetadata(notes, dayNumber).customExercises;
 
   List<TrainingExercise> get effectiveExercises {
     final extra = customExercises;
@@ -304,6 +521,17 @@ class TrainingPlan {
   final String? publishedAt;
   final List<TrainingDay> days;
 
+  static int compareSessionsChronologically(TrainingDay a, TrainingDay b) {
+    final periodCompare = (a.effectiveSessionPeriod?.sortOrder ?? 99)
+        .compareTo(b.effectiveSessionPeriod?.sortOrder ?? 99);
+    if (periodCompare != 0) return periodCompare;
+    final timeCompare = (a.sessionTime ?? '99:99').compareTo(
+      b.sessionTime ?? '99:99',
+    );
+    if (timeCompare != 0) return timeCompare;
+    return a.dayNumber.compareTo(b.dayNumber);
+  }
+
   List<TrainingDay> daysForDate(DateTime date) {
     if (days.isEmpty) return const [];
     final iso =
@@ -318,13 +546,13 @@ class TrainingPlan {
           day,
     ];
     if (explicitMatches.isNotEmpty) {
-      explicitMatches.sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+      explicitMatches.sort(compareSessionsChronologically);
       return explicitMatches;
     }
     final weeklyMatches = <TrainingDay>[
       for (final day in days)
         if (day.recurringWeekday == date.weekday) day,
-    ]..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+    ]..sort(compareSessionsChronologically);
     return weeklyMatches;
   }
 

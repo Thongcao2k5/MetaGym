@@ -138,7 +138,10 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     if (saved != null && mounted) await _load();
   }
 
-  Future<void> _edit() async {
+  Future<void> _edit({
+    int? initialWeekday,
+    TrainingSessionPeriod? addSessionWithPeriod,
+  }) async {
     final plan = _plan;
     if (widget.readOnly ||
         plan == null ||
@@ -156,6 +159,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
           useSolidGlassFallback: widget.useSolidGlassFallback,
           plan: plan,
           service: widget.service,
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
         ),
       ),
     );
@@ -540,6 +545,15 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                           catalogById: _catalogById,
                                           useSolidGlassFallback:
                                               widget.useSolidGlassFallback,
+                                          onAddSessionForDate:
+                                              (canEditActive ||
+                                                  canEditOrPublishDraft)
+                                              ? (date, suggestedPeriod) => _edit(
+                                                  initialWeekday: date.weekday,
+                                                  addSessionWithPeriod:
+                                                      suggestedPeriod,
+                                                )
+                                              : null,
                                         )
                                       else if (_error == null)
                                         MetaGymGlassCard(
