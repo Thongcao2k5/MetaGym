@@ -37,6 +37,7 @@ void main() {
 
       expect(find.text('Thiết kế thực đơn'), findsOneWidget);
       expect(find.text('Thực đơn tuần'), findsNothing);
+      expect(find.text('+ Chọn món'), findsNothing);
       // Initial selection jumps to the first day/meal that has dishes (T2 · Trưa).
       expect(find.byKey(const Key('meal-panel-LUNCH')), findsOneWidget);
       expect(find.text('Ức gà áp chảo'), findsOneWidget);

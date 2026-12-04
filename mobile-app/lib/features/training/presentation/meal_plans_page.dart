@@ -1003,28 +1003,11 @@ class _MealPlansPageState extends State<MealPlansPage> {
                       stops: const [0.0, 0.30, 1.0],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: CoachingSecondaryButton(
-                          label: '+ Chọn món',
-                          onPressed:
-                              _busy || _foods.isEmpty || _items.length >= 210
-                              ? null
-                              : _add,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: CoachingPrimaryButton(
-                          label: 'Lưu thực đơn',
-                          icon: Icons.check_rounded,
-                          loading: _busy,
-                          onPressed: _busy ? null : _save,
-                        ),
-                      ),
-                    ],
+                  child: CoachingPrimaryButton(
+                    label: 'Lưu thực đơn',
+                    icon: Icons.check_rounded,
+                    loading: _busy,
+                    onPressed: _busy ? null : _save,
                   ),
                 ),
               ),
