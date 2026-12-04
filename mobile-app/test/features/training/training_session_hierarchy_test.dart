@@ -227,6 +227,9 @@ void main() {
               reps: '10',
               restSeconds: 60,
               weightGuidance: '[TEST] light',
+              notes: 'Giữ lưng thẳng. https://youtu.be/dQw4w9WgXcQ',
+              instructions: 'Bước 1: Nắm thanh đòn.\nBước 2: Đẩy thẳng qua đầu.',
+              safetyNotes: 'Siết chặt cơ mông và cơ bụng.',
             ),
           ],
         );
@@ -241,56 +244,104 @@ void main() {
 
         TrainingSessionPeriod? tappedSuggestedPeriod;
 
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: MetaGymTheme.dark,
-            home: MediaQuery(
-              data: const MediaQueryData(
-                size: Size(375, 812),
-                textScaler: TextScaler.linear(1.3),
-              ),
-              child: Scaffold(
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: TrainingPlanContent(
-                    plan: plan,
-                    catalogById: catalog,
-                    useSolidGlassFallback: true,
-                    onAddSessionForDate: (_, period) =>
-                        tappedSuggestedPeriod = period,
+        for (final theme in [MetaGymTheme.dark, MetaGymTheme.light]) {
+          tappedSuggestedPeriod = null;
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey(theme.brightness),
+              theme: theme,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: Scaffold(
+                  body: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: TrainingPlanContent(
+                      plan: plan,
+                      catalogById: catalog,
+                      useSolidGlassFallback: true,
+                      onAddSessionForDate: (_, period) =>
+                          tappedSuggestedPeriod = period,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
+          );
+          await tester.pumpAndSettle();
 
-        // Both chronological sessions and clear nested exercise sections render.
-        expect(find.text('Buổi sáng · 06:30'), findsOneWidget);
-        expect(find.text('Buổi chiều · 17:30'), findsOneWidget);
-        expect(find.text('DANH SÁCH BÀI TẬP (1)'), findsNWidgets(2));
+          // Top plan-title hero card (test_0112 style) is removed from overview.
+          expect(find.text('Giáo trình tổng hợp'), findsNothing);
+          expect(find.text('Đã công bố · Phiên bản 1'), findsNothing);
 
-        // Exercise cards show only numbers (01), never target muscle names!
-        expect(find.text('01'), findsNWidgets(2));
-        expect(find.text('Đẩy tạ đòn đứng qua đầu'), findsOneWidget);
-        expect(find.text('Plank cơ bản'), findsOneWidget);
-        expect(
-          find.text('Vai · Vai trước · Tay sau · Cơ trọng tâm'),
-          findsNothing,
-        );
-        expect(find.text('Bụng · Cơ trọng tâm'), findsNothing);
+          // Both chronological sessions and clear nested exercise sections render.
+          expect(find.text('Buổi sáng · 06:30'), findsOneWidget);
+          expect(find.text('Buổi chiều · 17:30'), findsOneWidget);
+          expect(find.text('DANH SÁCH BÀI TẬP (1)'), findsNWidgets(2));
 
-        // Quick CTA triggers suggestion when a day already has Morning + Afternoon -> suggests Evening.
-        final addSessionBtn = find.byKey(
-          const Key('plan-detail-add-session-btn'),
-        );
-        expect(addSessionBtn, findsOneWidget);
-        await tester.ensureVisible(addSessionBtn);
-        await tester.tap(addSessionBtn);
-        await tester.pumpAndSettle();
-        expect(tappedSuggestedPeriod, equals(TrainingSessionPeriod.evening));
-        expect(tester.takeException(), isNull);
+          // Overview exercise card shows only number, name, and sets/reps (no inline details or muscle text).
+          expect(find.text('01'), findsNWidgets(2));
+          expect(find.text('Đẩy tạ đòn đứng qua đầu'), findsOneWidget);
+          expect(find.text('3 hiệp · 10 lần'), findsOneWidget);
+          expect(find.text('Plank cơ bản'), findsOneWidget);
+          expect(find.text('3 hiệp · 45 giây'), findsOneWidget);
+          expect(find.text('Hướng dẫn thực hiện'), findsNothing);
+          expect(find.text('Lưu ý an toàn'), findsNothing);
+          expect(find.text('MỨC TẠ'), findsNothing);
+          expect(
+            find.text('Vai · Vai trước · Tay sau · Cơ trọng tâm'),
+            findsNothing,
+          );
+          expect(find.text('Bụng · Cơ trọng tâm'), findsNothing);
+
+          // Quick CTA triggers suggestion when a day already has Morning + Afternoon -> suggests Evening.
+          final addSessionBtn = find.byKey(
+            const Key('plan-detail-add-session-btn'),
+          );
+          expect(addSessionBtn, findsOneWidget);
+          await tester.ensureVisible(addSessionBtn);
+          await tester.tap(addSessionBtn);
+          await tester.pumpAndSettle();
+          expect(tappedSuggestedPeriod, equals(TrainingSessionPeriod.evening));
+
+          // Tapping compact exercise card opens dedicated full PlanExerciseDetailPage.
+          final ohpCard = find.byKey(const Key('plan-exercise-card-ex-ohp'));
+          await tester.ensureVisible(ohpCard);
+          await tester.pumpAndSettle();
+          await tester.tap(ohpCard);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Chi tiết bài tập'), findsOneWidget);
+          expect(find.text('KHỐI LƯỢNG'), findsOneWidget);
+          expect(find.text('NGHỈ'), findsOneWidget);
+          expect(find.text('MỨC TẠ'), findsOneWidget);
+          expect(find.text('Hướng dẫn thực hiện'), findsOneWidget);
+          expect(find.text('2 bước'), findsOneWidget);
+          expect(find.text('Lưu ý an toàn'), findsOneWidget);
+          expect(find.text('Ghi chú của Coach'), findsOneWidget);
+          final detailListScrollable = find.byType(Scrollable).last;
+          final externalLinkFinder = find.byKey(
+            const Key('plan-exercise-external-link-ex-ohp-0'),
+          );
+          await tester.scrollUntilVisible(
+            externalLinkFinder,
+            180,
+            scrollable: detailListScrollable,
+          );
+          expect(externalLinkFinder, findsOneWidget);
+          final guideFinder = find.byKey(
+            const Key('plan-exercise-guide-ex-ohp'),
+          );
+          await tester.scrollUntilVisible(
+            guideFinder,
+            180,
+            scrollable: detailListScrollable,
+          );
+          expect(guideFinder, findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
       },
     );
 

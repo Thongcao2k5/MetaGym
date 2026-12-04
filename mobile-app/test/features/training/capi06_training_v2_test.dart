@@ -223,7 +223,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Giáo án V2 Active'), findsOneWidget);
+      expect(find.text('Giáo án V2 Active'), findsNothing);
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.text('Bữa ăn'), findsNothing);
       expect(find.text('Lịch ăn'), findsNothing);
@@ -239,7 +239,8 @@ void main() {
 
       await tester.tap(find.text('Giáo án V1 Archived'));
       await tester.pumpAndSettle();
-      expect(find.text('Giáo án V1 Archived'), findsWidgets);
+      expect(find.text('Ngày 1'), findsOneWidget);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
       expect(find.byKey(const Key('plan-detail-create-btn')), findsNothing);
 

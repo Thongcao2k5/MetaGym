@@ -344,7 +344,7 @@ void main() {
           label: '3.3 CoachPlanDetailPage',
           verifyPerViewport: (isDark) async {
             expect(find.text('Giáo án tập luyện'), findsOneWidget);
-            expect(find.text('Đã công bố · Phiên bản 3'), findsOneWidget);
+            expect(find.text('Đã công bố · Phiên bản 3'), findsNothing);
             expect(find.byType(MetaGymScheduleCalendar), findsOneWidget);
             expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
             expect(find.text('Incline Dumbbell Press'), findsOneWidget);
@@ -527,12 +527,20 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final guideBtn = find.byKey(const Key('plan-exercise-guide-ex-1'));
+        final exerciseCard = find.byKey(const Key('plan-exercise-card-ex-1'));
         await tester.scrollUntilVisible(
-          guideBtn,
+          exerciseCard,
           160,
           scrollable: verticalScrollable().first,
         );
+        await tester.ensureVisible(exerciseCard);
+        await tester.pumpAndSettle();
+        await tester.tap(exerciseCard);
+        await tester.pumpAndSettle();
+        expect(find.text('Chi tiết bài tập'), findsOneWidget);
+        expect(find.textContaining('Kiểm soát pha hạ tạ'), findsWidgets);
+
+        final guideBtn = find.byKey(const Key('plan-exercise-guide-ex-1'));
         await tester.ensureVisible(guideBtn);
         await tester.pumpAndSettle();
         await tester.tap(guideBtn);

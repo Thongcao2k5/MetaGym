@@ -13,7 +13,7 @@ void main() {
         MaterialApp(home: MemberTrainingPage(service: service)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Sức bền cơ bản'), findsOneWidget);
+      expect(find.text('Sức bền cơ bản'), findsNothing);
       expect(find.text('Bản nháp bí mật'), findsNothing);
       expect(find.text('Ngày 1'), findsNothing);
       expect(find.text('Toàn thân'), findsOneWidget);
@@ -22,17 +22,17 @@ void main() {
       expect(find.text('Tuần'), findsOneWidget);
       expect(find.text('Tháng'), findsOneWidget);
       expect(find.text('Đang áp dụng'), findsNothing);
-      await tester.tap(find.text('Sức bền cơ bản'));
-      await tester.pumpAndSettle();
-      expect(find.text('Đang áp dụng'), findsOneWidget);
-      expect(find.text('1 ngày tập'), findsOneWidget);
-      await tester.tap(find.text('Sức bền cơ bản'));
-      await tester.pumpAndSettle();
-      expect(find.text('Đang áp dụng'), findsNothing);
       // Workout curriculum is cleanly separated from the Nutrition plan tab.
       expect(find.text('Dinh dưỡng'), findsNothing);
       expect(find.textContaining('Phiên bản'), findsNothing);
       expect(find.text('Lịch sử đến gym'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('member-exercise-card-exercise-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chi tiết bài tập'), findsOneWidget);
+      await tester.tap(find.byTooltip('Quay lại'));
+      await tester.pumpAndSettle();
+
       await tester.scrollUntilVisible(
         find.text('Giáo trình cũ'),
         200,

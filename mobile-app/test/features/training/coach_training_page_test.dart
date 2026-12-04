@@ -97,7 +97,7 @@ void main() {
     expect(savedDay['dayNumber'], 1);
     expect(savedDay['scheduledDate'], isNull);
     expect(savedDay['meals'], isNull);
-    expect(find.text('Sức mạnh cơ bản'), findsOneWidget);
+    expect(find.text('Sức mạnh cơ bản'), findsNothing);
     expect(find.text('Toàn thân'), findsOneWidget);
     await tester.tap(find.text('Sửa bản nháp'));
     await tester.pumpAndSettle();
@@ -116,7 +116,9 @@ void main() {
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
     expect(service.updated, true);
-    expect(find.text('Phiên bản đã sửa'), findsOneWidget);
+    expect(service.lastPayload?['title'], 'Phiên bản đã sửa');
+    expect(find.text('Phiên bản đã sửa'), findsNothing);
+    expect(find.text('Toàn thân'), findsOneWidget);
   });
 
   testWidgets('requires replacement for an exercise removed from catalog', (
