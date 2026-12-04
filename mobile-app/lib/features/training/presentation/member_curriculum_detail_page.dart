@@ -914,12 +914,16 @@ class _MemberCurriculumDetailPageState
             exercise.instructions?.trim().isNotEmpty == true ||
             exercise.safetyNotes?.trim().isNotEmpty == true);
     final hasLibraryVideo = catalogItem?.videoUrl?.trim().isNotEmpty == true;
+    final hasMetrics =
+        exercise.prescription.isNotEmpty ||
+        exercise.restSeconds != null ||
+        exercise.weightGuidance?.trim().isNotEmpty == true;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: MetaGymGlassCard(
         solid: false,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -928,8 +932,8 @@ class _MemberCurriculumDetailPageState
               children: [
                 MuscleAnatomyTile(
                   focuses: exerciseFocuses,
-                  width: 48,
-                  height: 58,
+                  width: 50,
+                  height: 60,
                   selected: exerciseFocuses.isNotEmpty,
                 ),
                 const SizedBox(width: 12),
@@ -937,111 +941,154 @@ class _MemberCurriculumDetailPageState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
                           _smallChip(number.toString().padLeft(2, '0')),
-                          if (muscleTag != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              exercise.exerciseName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: _palette.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                height: 1.3,
                               ),
-                              decoration: BoxDecoration(
-                                color: _palette.surfaceRaised,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: _palette.metricPanelBorder,
-                                ),
-                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (muscleTag != null || exercise.isCustom) ...[
+                        const SizedBox(height: 5),
+                        Row(
+                          children: [
+                            Expanded(
                               child: Text(
-                                muscleTag,
+                                muscleTag ?? 'Bài tự nhập',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: _palette.textSecondary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
+                                  color: _palette.textWarmMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
-                          if (exercise.isCustom) _smallChip('Bài tự nhập'),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        exercise.exerciseName,
-                        style: TextStyle(
-                          color: _palette.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.35,
+                            if (muscleTag != null && exercise.isCustom) ...[
+                              const SizedBox(width: 6),
+                              _smallChip('Tự nhập'),
+                            ],
+                          ],
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),
               ],
             ),
-            if (exercise.prescription.isNotEmpty ||
-                exercise.restSeconds != null ||
-                exercise.weightGuidance?.trim().isNotEmpty == true) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  if (exercise.prescription.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _palette.chipActiveBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: MetaGymTheme.brandOrange.withValues(
-                            alpha: 0.35,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        exercise.prescription,
-                        style: TextStyle(
-                          color: _palette.primaryText,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: MetaGymTheme.tabularFigures,
-                        ),
-                      ),
-                    ),
-                  if (exercise.restSeconds != null)
-                    _smallChip('Nghỉ ${exercise.restSeconds} giây'),
-                  if (exercise.weightGuidance?.trim().isNotEmpty == true)
-                    _smallChip('Mức tạ ${exercise.weightGuidance!.trim()}'),
-                ],
-              ),
+            if (hasMetrics) ...[
+              const SizedBox(height: 12),
+              _exerciseMetricsStrip(exercise),
             ],
             if (exercise.instructions?.trim().isNotEmpty == true) ...[
-              const SizedBox(height: 10),
-              _labeledNote(
-                'Hướng dẫn thực hiện',
-                exercise.instructions!.trim(),
-              ),
+              const SizedBox(height: 12),
+              _instructionsBlock(exercise.instructions!.trim()),
             ],
             if (exercise.safetyNotes?.trim().isNotEmpty == true) ...[
               const SizedBox(height: 10),
-              _labeledNote(
-                'Lưu ý an toàn',
-                exercise.safetyNotes!.trim(),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: _palette.warning.withValues(alpha: 0.11),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: _palette.warning.withValues(alpha: 0.34),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          size: 16,
+                          color: _palette.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Lưu ý an toàn',
+                            style: TextStyle(
+                              color: _palette.warning,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      exercise.safetyNotes!.trim(),
+                      style: TextStyle(
+                        color: _palette.textPrimary.withValues(alpha: 0.88),
+                        fontSize: 12,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
             if (exercise.notes?.trim().isNotEmpty == true) ...[
               const SizedBox(height: 10),
-              _labeledNote(
-                'Ghi chú chi tiết từ Coach',
-                exercise.notes!.trim(),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: _palette.metricPanelBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: _palette.metricPanelBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.edit_note_rounded,
+                          size: 16,
+                          color: _palette.primaryText,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Ghi chú của Coach',
+                            style: TextStyle(
+                              color: _palette.textPrimary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      exercise.notes!.trim(),
+                      style: TextStyle(
+                        color: _palette.textSecondary,
+                        fontSize: 12,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
             if (externalUrls.isNotEmpty) ...[
@@ -1072,7 +1119,7 @@ class _MemberCurriculumDetailPageState
                   side: BorderSide(
                     color: MetaGymTheme.brandOrange.withValues(alpha: 0.42),
                   ),
-                  minimumSize: const Size(0, 44),
+                  minimumSize: const Size(double.infinity, 44),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(11),
                   ),
@@ -1098,6 +1145,201 @@ class _MemberCurriculumDetailPageState
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  List<({String number, String body})> _parseInstructionSteps(String raw) {
+    final lines = raw
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return const [];
+    final pattern = RegExp(
+      r'^(bước\s*)?(\d+)\s*[:.\-–]\s*(.+)$',
+      caseSensitive: false,
+    );
+    final parsed = <({String number, String body})>[];
+    var hasExplicitBuoc = false;
+    for (final line in lines) {
+      final match = pattern.firstMatch(line);
+      if (match != null) {
+        if (match.group(1) != null) hasExplicitBuoc = true;
+        parsed.add((number: match.group(2)!, body: match.group(3)!.trim()));
+      }
+    }
+    if (parsed.length == lines.length &&
+        (parsed.length >= 2 || hasExplicitBuoc)) {
+      return parsed;
+    }
+    return const [];
+  }
+
+  Widget _exerciseMetricsStrip(TrainingExercise exercise) {
+    final items = <({String label, String value, bool highlight})>[
+      if (exercise.prescription.isNotEmpty)
+        (label: 'KHỐI LƯỢNG', value: exercise.prescription, highlight: true),
+      if (exercise.restSeconds != null)
+        (
+          label: 'NGHỈ',
+          value: '${exercise.restSeconds} giây',
+          highlight: false,
+        ),
+      if (exercise.weightGuidance?.trim().isNotEmpty == true)
+        (
+          label: 'MỨC TẠ',
+          value: exercise.weightGuidance!.trim(),
+          highlight: false,
+        ),
+    ];
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: _palette.metricPanelBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _palette.metricPanelBorder),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0)
+                VerticalDivider(
+                  width: 14,
+                  thickness: 1,
+                  color: _palette.metricPanelBorder,
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      items[i].label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _palette.textWarmMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        items[i].value,
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: items[i].highlight
+                              ? _palette.primaryText
+                              : _palette.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: MetaGymTheme.tabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _instructionsBlock(String raw) {
+    final steps = _parseInstructionSteps(raw);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _palette.metricPanelBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _palette.metricPanelBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.format_list_numbered_rounded,
+                size: 16,
+                color: MetaGymTheme.brandOrange,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Hướng dẫn thực hiện',
+                  style: TextStyle(
+                    color: _palette.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (steps.length >= 2) _smallChip('${steps.length} bước'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (steps.isEmpty)
+            Text(
+              raw,
+              style: TextStyle(
+                color: _palette.textPrimary.withValues(alpha: 0.88),
+                fontSize: 13,
+                height: 1.45,
+              ),
+            )
+          else
+            for (var i = 0; i < steps.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _palette.chipActiveBg,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: MetaGymTheme.brandOrange.withValues(alpha: 0.36),
+                      ),
+                    ),
+                    child: Text(
+                      steps[i].number,
+                      style: TextStyle(
+                        color: _palette.primaryText,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: MetaGymTheme.tabularFigures,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      steps[i].body,
+                      style: TextStyle(
+                        color: _palette.textPrimary.withValues(alpha: 0.90),
+                        fontSize: 13,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+        ],
       ),
     );
   }
@@ -1230,38 +1472,6 @@ class _MemberCurriculumDetailPageState
         fontSize: 12,
         height: 1.45,
       ),
-    ),
-  );
-
-  Widget _labeledNote(String label, String value) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: _palette.metricPanelBg,
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: _palette.metricPanelBorder),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: _palette.textPrimary,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-            color: _palette.textSecondary,
-            fontSize: 12,
-            height: 1.45,
-          ),
-        ),
-      ],
     ),
   );
 
