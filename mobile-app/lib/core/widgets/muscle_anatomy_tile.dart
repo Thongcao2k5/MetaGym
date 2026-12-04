@@ -349,12 +349,14 @@ class MuscleFocusPicker extends StatelessWidget {
     required this.selectedKey,
     required this.onSelected,
     this.inferredTargets = const {},
+    this.title = 'Biểu tượng card tập',
     super.key,
   });
 
   final String? selectedKey;
   final ValueChanged<String?> onSelected;
   final Set<MuscleFocus> inferredTargets;
+  final String title;
 
   void _toggleMuscle(Set<MuscleFocus> current, MuscleFocus toggled) {
     if (toggled == MuscleFocus.full || toggled == MuscleFocus.cardio) {
@@ -407,10 +409,10 @@ class MuscleFocusPicker extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Biểu tượng card tập',
+                    title,
                     style: TextStyle(
                       color: palette.textPrimary,
-                      fontSize: 13.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

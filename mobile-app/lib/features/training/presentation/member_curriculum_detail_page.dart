@@ -689,6 +689,10 @@ class _MemberCurriculumDetailPageState
       day.title,
       exerciseNames: day.exercises.map((e) => e.exerciseName).toList(),
     );
+    final totalSets = day.exercises.fold<int>(
+      0,
+      (sum, e) => sum + (e.sets ?? 0),
+    );
     return MetaGymGlassCard(
       solid: false,
       padding: const EdgeInsets.all(16),
@@ -702,6 +706,7 @@ class _MemberCurriculumDetailPageState
                 focuses: dayFocuses,
                 width: 56,
                 height: 68,
+                selected: dayFocuses.isNotEmpty,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -731,7 +736,7 @@ class _MemberCurriculumDetailPageState
                     Text(
                       day.isRestOrRecovery
                           ? 'Ngày nghỉ ngơi · hồi phục (không đặt lịch PT)'
-                          : '${day.exercises.length} bài tập theo giáo án Coach',
+                          : '${day.exercises.length} bài tập${totalSets > 0 ? ' · $totalSets hiệp/ngày' : ' theo giáo án Coach'}',
                       style: TextStyle(
                         color: day.isRestOrRecovery
                             ? _palette.reflection
@@ -739,10 +744,36 @@ class _MemberCurriculumDetailPageState
                         fontSize: 12,
                         fontWeight: day.isRestOrRecovery
                             ? FontWeight.w600
-                            : FontWeight.w400,
+                            : FontWeight.w500,
                         fontFeatures: MetaGymTheme.tabularFigures,
                       ),
                     ),
+                    if (dayFocuses.isNotEmpty && !day.isRestOrRecovery) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _palette.metricPanelBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _palette.metricPanelBorder,
+                          ),
+                        ),
+                        child: Text(
+                          '${summarizeMuscleFocuses(dayFocuses)} · ${isPosteriorMuscleView(dayFocuses) ? 'Mặt sau' : 'Mặt trước'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: _palette.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -757,84 +788,141 @@ class _MemberCurriculumDetailPageState
     );
   }
 
-  Widget _exercise(TrainingExercise exercise, int number) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: MetaGymGlassCard(
-      solid: false,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _smallChip(number.toString().padLeft(2, '0')),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  exercise.exerciseName,
-                  style: TextStyle(
-                    color: _palette.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    height: 1.35,
+  Widget _exercise(TrainingExercise exercise, int number) {
+    final exerciseFocuses = resolveMuscleFocusSet(exercise.exerciseName);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: MetaGymGlassCard(
+        solid: false,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                MuscleAnatomyTile(
+                  focuses: exerciseFocuses,
+                  width: 48,
+                  height: 58,
+                  selected: exerciseFocuses.isNotEmpty,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _smallChip(number.toString().padLeft(2, '0')),
+                          if (exerciseFocuses.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _palette.surfaceRaised,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: _palette.metricPanelBorder,
+                                ),
+                              ),
+                              child: Text(
+                                summarizeMuscleFocuses(exerciseFocuses),
+                                style: TextStyle(
+                                  color: _palette.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        exercise.exerciseName,
+                        style: TextStyle(
+                          color: _palette.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-            ],
-          ),
-          if (exercise.prescription.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: _palette.chipActiveBg,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: MetaGymTheme.brandOrange.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Text(
-                exercise.prescription,
-                style: TextStyle(
-                  color: _palette.primaryText,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: MetaGymTheme.tabularFigures,
-                ),
-              ),
+              ],
             ),
-          ],
-          if (exercise.restSeconds != null ||
-              exercise.weightGuidance?.isNotEmpty == true) ...[
-            const SizedBox(height: 6),
-            Text(
-              [
-                if (exercise.restSeconds != null)
-                  'Nghỉ ${exercise.restSeconds} giây',
-                if (exercise.weightGuidance?.isNotEmpty == true)
-                  'Mức tạ ${exercise.weightGuidance}',
-              ].join(' · '),
-              style: TextStyle(
-                color: _palette.textWarmMuted,
-                fontSize: 12.5,
-                fontFeatures: MetaGymTheme.tabularFigures,
-              ),
-            ),
-          ],
-          for (final note in [
-            exercise.instructions,
-            exercise.safetyNotes,
-            exercise.notes,
-          ])
-            if (note?.trim().isNotEmpty == true) ...[
+            if (exercise.prescription.isNotEmpty ||
+                exercise.restSeconds != null ||
+                exercise.weightGuidance?.trim().isNotEmpty == true) ...[
               const SizedBox(height: 10),
-              _note(note!),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (exercise.prescription.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _palette.chipActiveBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: MetaGymTheme.brandOrange.withValues(
+                            alpha: 0.35,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        exercise.prescription,
+                        style: TextStyle(
+                          color: _palette.primaryText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: MetaGymTheme.tabularFigures,
+                        ),
+                      ),
+                    ),
+                  if (exercise.restSeconds != null)
+                    _smallChip('Nghỉ ${exercise.restSeconds} giây'),
+                  if (exercise.weightGuidance?.trim().isNotEmpty == true)
+                    _smallChip('Mức tạ ${exercise.weightGuidance!.trim()}'),
+                ],
+              ),
             ],
-        ],
+            if (exercise.instructions?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              _labeledNote(
+                'Hướng dẫn thực hiện',
+                exercise.instructions!.trim(),
+              ),
+            ],
+            if (exercise.safetyNotes?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              _labeledNote(
+                'Lưu ý an toàn',
+                exercise.safetyNotes!.trim(),
+              ),
+            ],
+            if (exercise.notes?.trim().isNotEmpty == true) ...[
+              const SizedBox(height: 10),
+              _labeledNote(
+                'Ghi chú chi tiết từ Coach',
+                exercise.notes!.trim(),
+              ),
+            ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _archivedPlans() => MetaGymGlassCard(
     solid: false,
@@ -939,9 +1027,41 @@ class _MemberCurriculumDetailPageState
       value,
       style: TextStyle(
         color: _palette.textSecondary,
-        fontSize: 12.5,
+        fontSize: 12,
         height: 1.45,
       ),
+    ),
+  );
+
+  Widget _labeledNote(String label, String value) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: _palette.metricPanelBg,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _palette.metricPanelBorder),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: _palette.textPrimary,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            color: _palette.textSecondary,
+            fontSize: 12,
+            height: 1.45,
+          ),
+        ),
+      ],
     ),
   );
 

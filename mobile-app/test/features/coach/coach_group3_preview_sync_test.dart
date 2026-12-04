@@ -11,6 +11,7 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
+import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
@@ -344,6 +345,7 @@ void main() {
             expect(find.text('Giáo án tập luyện'), findsOneWidget);
             expect(find.text('Đã công bố · Phiên bản 3'), findsOneWidget);
             expect(find.byType(MetaGymScheduleCalendar), findsOneWidget);
+            expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
             expect(find.text('Incline Dumbbell Press'), findsOneWidget);
             expect(find.text('Bữa ăn'), findsNothing);
             expect(find.text('Lịch ăn'), findsNothing);
@@ -466,6 +468,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Cable Chest Fly'), findsWidgets);
+        expect(find.byType(MuscleFocusPicker), findsOneWidget);
+        expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
 
         final restField = find.byKey(const Key('exercise-rest-0-0'));
         await tester.scrollUntilVisible(
@@ -478,6 +482,13 @@ void main() {
           find.byKey(const Key('exercise-weight-0-0')),
           '24 kg/tay',
         );
+        final notesField = find.byKey(const Key('exercise-notes-0-0'));
+        await tester.scrollUntilVisible(
+          notesField,
+          160,
+          scrollable: formScroll,
+        );
+        await tester.enterText(notesField, 'Hạ tạ chậm 3 giây');
 
         await tester.scrollUntilVisible(
           find.text('Lưu giáo trình'),
@@ -496,6 +507,7 @@ void main() {
             (savedDays.first as Map)['exercises'].first as Map;
         expect(savedFirstEx['restSeconds'], 75);
         expect(savedFirstEx['weightGuidance'], '24 kg/tay');
+        expect(savedFirstEx['notes'], 'Hạ tạ chậm 3 giây');
       },
     );
 

@@ -207,7 +207,8 @@ void main() {
 
       await tester.tap(find.text('Sửa bản nháp'));
       await tester.pumpAndSettle();
-      expect(find.byType(MuscleAnatomyTile), findsOneWidget);
+      expect(find.byType(MuscleFocusPicker), findsOneWidget);
+      expect(find.byType(MuscleAnatomyTile), findsNWidgets(2));
 
       await tester.enterText(
         find.byKey(const Key('day-title-2')),
