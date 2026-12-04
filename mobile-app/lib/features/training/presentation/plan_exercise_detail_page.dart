@@ -27,6 +27,7 @@ bool _isPlayableVideoUrl(String rawUrl) {
       host.endsWith('.youtube-nocookie.com');
   if (isYouTube) return true;
   final path = uri.path.toLowerCase();
+  if (path.contains('/media/videos/')) return true;
   return path.endsWith('.mp4') ||
       path.endsWith('.mov') ||
       path.endsWith('.m4v') ||
@@ -147,33 +148,52 @@ class PlanExerciseDetailPage extends StatelessWidget {
       targetMuscles: catalogItem?.targetMuscles ?? const [],
     );
     final externalUrls = extractExternalUrls(exercise.notes);
-    final String? effectiveVideoUrl = () {
-      if (!exercise.isCustom) {
-        final catalogVideo = catalogItem?.videoUrl?.trim();
-        if (catalogVideo != null && catalogVideo.isNotEmpty) {
-          return catalogVideo;
+    String? effectiveVideoUrl;
+    var videoFromExplicitField = false;
+    if (!exercise.isCustom) {
+      final catalogVideo = catalogItem?.videoUrl?.trim();
+      final exerciseVideo = exercise.videoUrl?.trim();
+      if (catalogVideo != null && catalogVideo.isNotEmpty) {
+        effectiveVideoUrl = catalogVideo;
+        videoFromExplicitField = true;
+      } else if (exerciseVideo != null && exerciseVideo.isNotEmpty) {
+        effectiveVideoUrl = exerciseVideo;
+        videoFromExplicitField = true;
+      } else {
+        for (final candidate in externalUrls) {
+          if (_isPlayableVideoUrl(candidate)) {
+            effectiveVideoUrl = candidate;
+            break;
+          }
         }
-        final exerciseVideo = exercise.videoUrl?.trim();
-        if (exerciseVideo != null && exerciseVideo.isNotEmpty) {
-          return exerciseVideo;
-        }
-        return null;
       }
+    } else {
       final customVideo = exercise.videoUrl?.trim();
       if (customVideo != null && customVideo.isNotEmpty) {
-        return customVideo;
+        effectiveVideoUrl = customVideo;
+        videoFromExplicitField = true;
+      } else {
+        for (final candidate in externalUrls) {
+          if (_isPlayableVideoUrl(candidate)) {
+            effectiveVideoUrl = candidate;
+            break;
+          }
+        }
       }
-      for (final candidate in externalUrls) {
-        if (_isPlayableVideoUrl(candidate)) return candidate;
-      }
-      return null;
-    }();
+    }
+    final isPlayableInlineVideo =
+        effectiveVideoUrl != null && _isPlayableVideoUrl(effectiveVideoUrl);
     final showCustomExternalVideoButton =
         exercise.isCustom &&
         effectiveVideoUrl != null &&
+        isPlayableInlineVideo &&
         _isExternalHttpUrl(effectiveVideoUrl);
+    final hideResolvedVideoFromNotes =
+        exercise.isCustom &&
+        effectiveVideoUrl != null &&
+        videoFromExplicitField;
     final noteExternalUrls = externalUrls
-        .where((url) => !showCustomExternalVideoButton || url != effectiveVideoUrl)
+        .where((url) => !hideResolvedVideoFromNotes || url != effectiveVideoUrl)
         .toList();
     final hasLibraryGuide =
         !exercise.isCustom &&
@@ -342,40 +362,46 @@ class PlanExerciseDetailPage extends StatelessWidget {
                               ),
                               if (hasMetrics) ...[
                                 const SizedBox(height: 14),
-                                _buildMetricsStrip(colors),
+                                _buildMetricsStrip(colors, isLight: isLight),
                               ],
                             ],
                           ),
                         ),
                         if (effectiveVideoUrl != null) ...[
                           const SizedBox(height: 12),
-                          KeyedSubtree(
-                            key: Key(
-                              'plan-exercise-video-${exercise.exerciseId}',
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                ExerciseVideoPlayer(
-                                  url: effectiveVideoUrl,
-                                  loop: true,
-                                  autoPlay: true,
-                                ),
-                                if (showCustomExternalVideoButton) ...[
-                                  const SizedBox(height: 8),
-                                  _buildExternalLinkButton(
-                                    colors,
-                                    key: Key(
-                                      'plan-exercise-video-external-${exercise.exerciseId}',
-                                    ),
+                          if (isPlayableInlineVideo)
+                            KeyedSubtree(
+                              key: Key(
+                                'plan-exercise-video-${exercise.exerciseId}',
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ExerciseVideoPlayer(
                                     url: effectiveVideoUrl,
-                                    label: 'Mở video ngoài',
-                                    fullWidth: true,
+                                    loop: true,
+                                    autoPlay: true,
                                   ),
+                                  if (showCustomExternalVideoButton) ...[
+                                    const SizedBox(height: 8),
+                                    _buildExternalLinkButton(
+                                      colors,
+                                      key: Key(
+                                        'plan-exercise-video-external-${exercise.exerciseId}',
+                                      ),
+                                      url: effectiveVideoUrl,
+                                      label: 'Mở video ngoài',
+                                      fullWidth: true,
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
+                            )
+                          else if (_isExternalHttpUrl(effectiveVideoUrl))
+                            _buildExternalVideoCard(
+                              colors,
+                              url: effectiveVideoUrl,
                             ),
-                          ),
                         ],
                         const SizedBox(height: 12),
                         _buildInstructionsCard(colors, resolvedInstructions),
@@ -533,83 +559,295 @@ class PlanExerciseDetailPage extends StatelessWidget {
     );
   }
 
-  Widget _buildMetricsStrip(MetaGymColors colors) {
-    final items = <({String label, String value, bool highlight})>[
-      if (exercise.prescription.isNotEmpty)
-        (label: 'KHỐI LƯỢNG', value: exercise.prescription, highlight: true),
-      if (exercise.restSeconds != null)
-        (
-          label: 'NGHỈ',
-          value: '${exercise.restSeconds} giây',
-          highlight: false,
-        ),
-      if (exercise.weightGuidance?.trim().isNotEmpty == true)
-        (
-          label: 'MỨC TẠ',
-          value: exercise.weightGuidance!.trim(),
-          highlight: false,
-        ),
-    ];
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: BoxDecoration(
-        color: colors.metricPanelBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.metricPanelBorder),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0)
-                VerticalDivider(
-                  width: 14,
-                  thickness: 1,
-                  color: colors.metricPanelBorder,
+  Widget _buildExternalVideoCard(MetaGymColors colors, {required String url}) {
+    final host = Uri.tryParse(url)?.host ?? 'Liên kết video';
+    return MetaGymGlassCard(
+      key: Key('plan-exercise-video-card-${exercise.exerciseId}'),
+      solid: useSolidGlassFallback,
+      padding: const EdgeInsets.all(15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: colors.chipActiveBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.42),
+                  ),
                 ),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  size: 20,
+                  color: MetaGymTheme.brandOrange,
+                ),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      items[i].label,
+                      'Video hướng dẫn',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      host,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textWarmMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        items[i].value,
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: items[i].highlight
-                              ? colors.primaryText
-                              : colors.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: MetaGymTheme.tabularFigures,
-                        ),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
             ],
-          ],
-        ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            url,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 12.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: Key('plan-exercise-video-external-${exercise.exerciseId}'),
+            onPressed: () => _openExternalUrl(url),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: colors.primaryText,
+              backgroundColor: colors.chipActiveBg,
+              side: BorderSide(
+                color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
+              ),
+              minimumSize: const Size(double.infinity, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text(
+              'Mở video ngoài',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _buildMetricsStrip(MetaGymColors colors, {required bool isLight}) {
+    final hasPrescription = exercise.prescription.isNotEmpty;
+    final hasRest = exercise.restSeconds != null;
+    final weightText = exercise.weightGuidance?.trim();
+    final hasWeight = weightText != null && weightText.isNotEmpty;
+
+    final tokens = <({String value, String unit})>[
+      if (exercise.sets != null) (value: '${exercise.sets}', unit: 'hiệp'),
+      if (exercise.reps?.trim().isNotEmpty == true)
+        (value: exercise.reps!.trim(), unit: 'lần'),
+      if (exercise.durationSeconds != null)
+        (value: '${exercise.durationSeconds}', unit: 'giây'),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasPrescription)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
+            decoration: BoxDecoration(
+              color: MetaGymTheme.brandOrange.withValues(
+                alpha: isLight ? 0.08 : 0.11,
+              ),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: MetaGymTheme.brandOrange.withValues(alpha: 0.36),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.local_fire_department_rounded,
+                      size: 14,
+                      color: MetaGymTheme.brandOrange,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'KHỐI LƯỢNG',
+                      style: TextStyle(
+                        color: colors.textWarmMuted,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (tokens.isEmpty)
+                  Text(
+                    exercise.prescription,
+                    style: TextStyle(
+                      color: colors.primaryText,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (var i = 0; i < tokens.length; i++) ...[
+                        if (i > 0)
+                          Container(
+                            width: 1,
+                            height: 16,
+                            color: MetaGymTheme.brandOrange.withValues(
+                              alpha: 0.28,
+                            ),
+                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              tokens[i].value,
+                              style: TextStyle(
+                                color: colors.primaryText,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                                height: 1.1,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              tokens[i].unit,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                height: 1.1,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        if (hasRest || hasWeight) ...[
+          if (hasPrescription) const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hasRest)
+                Expanded(
+                  child: _secondaryMetricTile(
+                    colors,
+                    icon: Icons.timer_outlined,
+                    label: 'NGHỈ',
+                    value: '${exercise.restSeconds} giây',
+                  ),
+                ),
+              if (hasRest && hasWeight) const SizedBox(width: 8),
+              if (hasWeight)
+                Expanded(
+                  child: _secondaryMetricTile(
+                    colors,
+                    icon: Icons.fitness_center_rounded,
+                    label: 'MỨC TẠ',
+                    value: weightText,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _secondaryMetricTile(
+    MetaGymColors colors, {
+    required IconData icon,
+    required String label,
+    required String value,
+  }) => Container(
+    padding: const EdgeInsets.fromLTRB(13, 10, 13, 11),
+    decoration: BoxDecoration(
+      color: colors.metricPanelBg,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: colors.metricPanelBorder),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 13.5, color: colors.textWarmMuted),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.textWarmMuted,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            fontFeatures: MetaGymTheme.tabularFigures,
+            height: 1.2,
+          ),
+        ),
+      ],
+    ),
+  );
 
   Widget _buildInstructionsCard(MetaGymColors colors, String? instructions) {
     final steps = instructions != null && instructions.isNotEmpty

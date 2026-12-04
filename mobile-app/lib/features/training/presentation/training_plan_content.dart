@@ -582,6 +582,11 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
       exercise.exerciseName,
       targetMuscles: catalogItem?.targetMuscles ?? const [],
     );
+    final hasVideo =
+        (!exercise.isCustom &&
+            catalogItem?.videoUrl?.trim().isNotEmpty == true) ||
+        exercise.videoUrl?.trim().isNotEmpty == true ||
+        extractExternalUrls(exercise.notes).isNotEmpty;
 
     return Material(
       color: Colors.transparent,
@@ -657,18 +662,63 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                         ],
                       ],
                     ),
-                    if (exercise.prescription.isNotEmpty) ...[
+                    if (exercise.prescription.isNotEmpty || hasVideo) ...[
                       const SizedBox(height: 5),
-                      Text(
-                        exercise.prescription,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.primaryText,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: MetaGymTheme.tabularFigures,
-                        ),
+                      Row(
+                        children: [
+                          if (exercise.prescription.isNotEmpty)
+                            Flexible(
+                              child: Text(
+                                exercise.prescription,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.primaryText,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: MetaGymTheme.tabularFigures,
+                                ),
+                              ),
+                            ),
+                          if (hasVideo) ...[
+                            if (exercise.prescription.isNotEmpty)
+                              const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.chipActiveBg,
+                                borderRadius: BorderRadius.circular(7),
+                                border: Border.all(
+                                  color: MetaGymTheme.brandOrange.withValues(
+                                    alpha: 0.36,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.play_circle_outline_rounded,
+                                    size: 12,
+                                    color: colors.primaryText,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'Video',
+                                    style: TextStyle(
+                                      color: colors.primaryText,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ],

@@ -122,7 +122,12 @@ class _ExerciseVideoPlayerState extends State<ExerciseVideoPlayer>
         host == 'youtube-nocookie.com' ||
         host.endsWith('.youtube-nocookie.com');
     if (isYouTube) {
-      final id = YoutubePlayerController.convertUrlToId(trimmed);
+      final id =
+          YoutubePlayerController.convertUrlToId(trimmed) ??
+          RegExp(
+            r'youtube(?:-nocookie)?\.com/(?:shorts|embed|live)/([A-Za-z0-9_-]{11})',
+            caseSensitive: false,
+          ).firstMatch(trimmed)?.group(1);
       if (id == null) {
         _error = 'Không nhận diện được video YouTube.';
         return;

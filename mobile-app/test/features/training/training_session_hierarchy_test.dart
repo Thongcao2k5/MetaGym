@@ -307,10 +307,11 @@ void main() {
           expect(find.text('Buổi chiều · 17:30'), findsOneWidget);
           expect(find.text('DANH SÁCH BÀI TẬP (1)'), findsNWidgets(2));
 
-          // Overview exercise card shows only number, name, and sets/reps (no inline details or muscle text).
+          // Overview exercise card shows only number, name, sets/reps, and subtle Video pill when present (no inline details or muscle text).
           expect(find.text('01'), findsNWidgets(2));
           expect(find.text('Đẩy tạ đòn đứng qua đầu'), findsOneWidget);
           expect(find.text('3 hiệp · 10 lần'), findsOneWidget);
+          expect(find.text('Video'), findsOneWidget);
           expect(find.text('Plank cơ bản'), findsOneWidget);
           expect(find.text('3 hiệp · 45 giây'), findsOneWidget);
           expect(find.text('Hướng dẫn thực hiện'), findsNothing);
@@ -343,11 +344,25 @@ void main() {
           expect(find.text('KHỐI LƯỢNG'), findsOneWidget);
           expect(find.text('NGHỈ'), findsOneWidget);
           expect(find.text('MỨC TẠ'), findsOneWidget);
+          expect(
+            find.byKey(const Key('plan-exercise-video-ex-ohp')),
+            findsOneWidget,
+          );
+          final detailListScrollable = find.byType(Scrollable).last;
+          await tester.scrollUntilVisible(
+            find.text('Hướng dẫn thực hiện'),
+            180,
+            scrollable: detailListScrollable,
+          );
           expect(find.text('Hướng dẫn thực hiện'), findsOneWidget);
           expect(find.text('2 bước'), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.text('Ghi chú của Coach'),
+            180,
+            scrollable: detailListScrollable,
+          );
           expect(find.text('Lưu ý an toàn'), findsOneWidget);
           expect(find.text('Ghi chú của Coach'), findsOneWidget);
-          final detailListScrollable = find.byType(Scrollable).last;
           final externalLinkFinder = find.byKey(
             const Key('plan-exercise-external-link-ex-ohp-0'),
           );
@@ -463,18 +478,19 @@ void main() {
 
         const libraryExercise = TrainingExercise(
           exerciseId: 'ex-bench',
-          exerciseName: 'Đẩy ngực với tạ đơn',
-          displayOrder: 1,
-          sets: 4,
-          reps: '10',
-          restSeconds: 75,
-          weightGuidance: '22 kg/tay',
+          exerciseName: 'Hít đất cơ bản',
+          displayOrder: 2,
+          sets: 3,
+          reps: '10-12',
+          durationSeconds: 40,
+          restSeconds: 30,
+          weightGuidance: '0',
         );
         const libraryCatalog = CatalogItem(
           id: 'ex-bench',
-          name: 'Đẩy ngực với tạ đơn',
-          targetMuscles: ['Ngực giữa', 'Tay sau'],
-          instructions: 'Bước 1: Nằm trên ghế.\nBước 2: Đẩy tạ thẳng lên.',
+          name: 'Hít đất cơ bản',
+          targetMuscles: ['Ngực', 'Vai', 'Tay', 'Bụng'],
+          instructions: 'Bước 1: Chống tay.\nBước 2: Hạ ngực.',
           videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
         );
         const customExercise = TrainingExercise(
@@ -485,8 +501,17 @@ void main() {
           reps: '15',
           instructions:
               'Bước 1: Đặt hai bàn tay sát nhau tạo hình kim cương.\nBước 2: Hạ ngực chậm trong 3 giây.\nBước 3: Đẩy mạnh lên và siết tay sau.',
-          videoUrl: 'https://youtu.be/dQw4w9WgXcQ',
+          videoUrl: 'https://www.youtube.com/shorts/dQw4w9WgXcQ',
           notes: 'Giữ thân người thẳng từ đầu tới gót chân.',
+          isCustom: true,
+        );
+        const customTikTokExercise = TrainingExercise(
+          exerciseId: 'custom-1-2',
+          exerciseName: 'Plank kéo tạ ngoài thư viện',
+          displayOrder: 3,
+          sets: 3,
+          durationSeconds: 45,
+          videoUrl: 'https://www.tiktok.com/@metagym/video/123456',
           isCustom: true,
         );
 
@@ -516,6 +541,15 @@ void main() {
 
           expect(find.text('Ngực'), findsNothing);
           expect(find.text('Buổi chiều · 17:30'), findsOneWidget);
+          // Redesigned KHỐI LƯỢNG 2-tier Bento tokens render cleanly at large size (no FittedBox squeezing).
+          expect(find.text('KHỐI LƯỢNG'), findsOneWidget);
+          expect(find.text('hiệp'), findsOneWidget);
+          expect(find.text('10-12'), findsOneWidget);
+          expect(find.text('lần'), findsOneWidget);
+          expect(find.text('40'), findsOneWidget);
+          expect(find.text('giây'), findsOneWidget);
+          expect(find.text('30 giây'), findsOneWidget);
+          expect(find.text('0'), findsOneWidget);
           expect(
             find.byKey(const Key('plan-exercise-video-ex-bench')),
             findsOneWidget,
@@ -584,6 +618,35 @@ void main() {
             find.byKey(const Key('plan-exercise-guide-custom-1-1')),
             findsNothing,
           );
+          expect(tester.takeException(), isNull);
+
+          // 3. Custom exercise with non-streamable external link (TikTok) renders clean external video card instead of ExerciseVideoPlayer
+          await tester.pumpWidget(
+            MaterialApp(
+              key: ValueKey('detail-tiktok-${theme.brightness}'),
+              theme: theme,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(375, 812),
+                  textScaler: TextScaler.linear(1.3),
+                ),
+                child: const PlanExerciseDetailPage(
+                  exercise: customTikTokExercise,
+                  orderNumber: 3,
+                  sessionScheduleBadge: 'Buổi chiều · 17:30',
+                  useSolidGlassFallback: true,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const Key('plan-exercise-video-card-custom-1-2')),
+            findsOneWidget,
+          );
+          expect(find.byType(ExerciseVideoPlayer), findsNothing);
+          expect(find.text('Mở video ngoài'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
       },
