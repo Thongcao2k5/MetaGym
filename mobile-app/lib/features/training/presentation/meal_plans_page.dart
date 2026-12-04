@@ -1280,18 +1280,20 @@ class _MealPlansPageState extends State<MealPlansPage> {
     ];
 
     return [
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+      Row(
         children: [
-          for (var d = 1; d <= 7; d++)
-            _MealDayChip(
-              key: Key('meal-day-tab-$d'),
-              label: _dayShort(d),
-              selected: _selectedDay == d,
-              hasDot: items.any((item) => item['day'] == d),
-              onTap: () => setState(() => _selectedDay = d),
+          for (var d = 1; d <= 7; d++) ...[
+            if (d > 1) const SizedBox(width: 4),
+            Expanded(
+              child: _MealDayChip(
+                key: Key('meal-day-tab-$d'),
+                label: _dayShort(d),
+                selected: _selectedDay == d,
+                hasDot: items.any((item) => item['day'] == d),
+                onTap: () => setState(() => _selectedDay = d),
+              ),
             ),
+          ],
         ],
       ),
       const SizedBox(height: 14),
@@ -1551,37 +1553,47 @@ class _MealDayChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: selected
-                        ? (isLight ? colors.primaryText : colors.chipActiveText)
-                        : colors.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-                if (hasDot && !selected) ...[
-                  const SizedBox(width: 4),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: colors.success,
-                      shape: BoxShape.circle,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: selected
+                            ? (isLight
+                                  ? colors.primaryText
+                                  : colors.chipActiveText)
+                            : colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        height: 1.2,
+                        fontFeatures: MetaGymTheme.tabularFigures,
+                      ),
                     ),
-                  ),
-                ],
-              ],
+                    if (hasDot && !selected) ...[
+                      const SizedBox(width: 3),
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: colors.success,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),

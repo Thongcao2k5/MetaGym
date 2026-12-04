@@ -346,19 +346,36 @@ void main() {
             expect(find.text('Bữa ăn'), findsNothing);
             expect(find.text('Lịch ăn'), findsNothing);
 
-            final day1Tab = find.byKey(const Key('plan-detail-day-tab-0'));
-            final day2Tab = find.byKey(const Key('plan-detail-day-tab-1'));
-            expect(
-              tester.getTopLeft(day2Tab).dy,
-              tester.getTopLeft(day1Tab).dy,
-            );
+            final firstTabY = tester
+                .getTopLeft(find.byKey(const Key('plan-detail-day-tab-0')))
+                .dy;
+            for (var i = 1; i < 7; i++) {
+              expect(
+                tester
+                    .getTopLeft(find.byKey(Key('plan-detail-day-tab-$i')))
+                    .dy,
+                firstTabY,
+              );
+            }
 
-            // Switch to Day 2
-            await tester.ensureVisible(day2Tab);
+            // Switch to T5 (scheduledDate 2026-11-12)
+            final thursdayTab = find.byKey(const Key('plan-detail-day-tab-3'));
+            await tester.ensureVisible(thursdayTab);
             await tester.pumpAndSettle();
-            await tester.tap(day2Tab);
+            await tester.tap(thursdayTab);
             await tester.pumpAndSettle();
             expect(find.text('1. Wide-Grip Lat Pulldown'), findsOneWidget);
+
+            // Switch to empty weekday T4 -> shows Rest Day card
+            final wednesdayTab = find.byKey(const Key('plan-detail-day-tab-2'));
+            await tester.ensureVisible(wednesdayTab);
+            await tester.pumpAndSettle();
+            await tester.tap(wednesdayTab);
+            await tester.pumpAndSettle();
+            expect(
+              find.text('Thứ 4 · Ngày nghỉ phục hồi'),
+              findsOneWidget,
+            );
           },
         );
       },
@@ -437,6 +454,15 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first;
+        final mondayTab = find.byKey(const Key('plan-form-day-tab-0'));
+        await tester.scrollUntilVisible(
+          mondayTab,
+          -200,
+          scrollable: formScroll,
+        );
+        await tester.tap(mondayTab);
+        await tester.pumpAndSettle();
+
         final pickerBtn = find.byKey(const Key('plan-open-catalog-picker-0'));
         await tester.scrollUntilVisible(
           pickerBtn,
@@ -448,7 +474,7 @@ void main() {
         await tester.tap(pickerBtn);
         await tester.pumpAndSettle();
 
-        expect(find.text('Thêm bài tập · Ngày 1'), findsOneWidget);
+        expect(find.text('Thêm bài tập · Thứ 2'), findsOneWidget);
         await tester.tap(find.text('Cable Chest Fly').last);
         await tester.pumpAndSettle();
 
@@ -476,8 +502,8 @@ void main() {
         await tester.tap(find.text('Lưu giáo trình'));
         await tester.pumpAndSettle();
         expect(adapter.savedTrainingCurrentCount, 1);
-        expect(adapter.lastTrainingPayload?['startDate'], '2026-11-10');
-        expect(adapter.lastTrainingPayload?['endDate'], '2026-12-08');
+        expect(adapter.lastTrainingPayload?['startDate'], isNull);
+        expect(adapter.lastTrainingPayload?['endDate'], isNull);
         final savedDays = adapter.lastTrainingPayload?['days'] as List;
         final savedFirstEx =
             (savedDays.first as Map)['exercises'].first as Map;
@@ -510,6 +536,20 @@ void main() {
               scrollable: verticalScrollable().first,
             );
             expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
+            final mealTab1 = find.byKey(const Key('meal-day-tab-1'));
+            await tester.scrollUntilVisible(
+              mealTab1,
+              160,
+              scrollable: verticalScrollable().first,
+            );
+            await tester.pumpAndSettle();
+            final firstMealTabY = tester.getTopLeft(mealTab1).dy;
+            for (var d = 2; d <= 7; d++) {
+              expect(
+                tester.getTopLeft(find.byKey(Key('meal-day-tab-$d'))).dy,
+                firstMealTabY,
+              );
+            }
           },
         );
 

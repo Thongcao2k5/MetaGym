@@ -17,7 +17,6 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:meta_gym_app/features/calls/data/calls_service.dart';
 import 'package:meta_gym_app/features/calls/presentation/live_call_page.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
-import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
@@ -27,7 +26,7 @@ import 'package:meta_gym_app/features/messaging/presentation/chat_message_image.
 import 'package:meta_gym_app/features/messaging/presentation/messaging_session_cache.dart';
 import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 
 /// Màn hình **5.2 Chi tiết tin nhắn (Coach ↔ HV)** & chat 1:1 cho Member.
 class ConversationDetailPage extends StatefulWidget {
@@ -716,18 +715,15 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
       _showCallNotice('Không mở được giáo trình học viên lúc này.');
       return;
     }
-    final summary = CoachMemberSummary(
-      relationshipId:
-          widget.conversation.relationshipId ?? widget.conversation.id,
-      memberId: memberId,
-      memberFullName: peerName,
-      status: widget.conversation.status,
-    );
     MetaGymNavigation.pushOnce<void>(
       context,
       MetaGymPageRoute(
-        builder: (_) =>
-            CoachMemberPlansPage(member: summary, service: resolvedTraining),
+        builder: (_) => CoachPlanDetailPage(
+          service: resolvedTraining,
+          memberId: memberId,
+          memberName: peerName,
+          readOnly: widget.conversation.status != 'ACTIVE',
+        ),
       ),
     );
   }

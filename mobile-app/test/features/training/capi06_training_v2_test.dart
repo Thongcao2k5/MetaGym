@@ -302,20 +302,11 @@ void main() {
         'Giáo án V2 Chân & Mông',
       );
       await tester.scrollUntilVisible(
-        find.byKey(const Key('day-date-0')),
-        200,
-        scrollable: listFinder,
-      );
-      await tester.tap(find.byKey(const Key('day-date-0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
         find.byKey(const Key('day-title-0')),
         200,
         scrollable: listFinder,
       );
-      await tester.enterText(find.byKey(const Key('day-title-0')), 'Ngày 1 Chân');
+      await tester.enterText(find.byKey(const Key('day-title-0')), 'Chân & Mông');
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('exercise-choice-0-0')),
@@ -327,20 +318,6 @@ void main() {
       await tester.tap(find.text('Barbell Squat').last);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('exercise-reps-0-0')), '10');
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('day-meal-0-0')),
-        200,
-        scrollable: listFinder,
-      );
-      await tester.enterText(
-        find
-            .descendant(
-              of: find.byKey(const Key('day-meal-0-0')),
-              matching: find.byType(TextField),
-            )
-            .at(1),
-        'Ức gà và cơm',
-      );
 
       await tester.scrollUntilVisible(
         find.text('Lưu giáo trình'),
@@ -354,8 +331,14 @@ void main() {
       expect(adapter.savedCurrentPayloads.length, 1);
       final sent = adapter.savedCurrentPayloads.first;
       expect(sent['title'], 'Giáo án V2 Chân & Mông');
+      expect(sent['startDate'], isNull);
+      expect(sent['endDate'], isNull);
       final days = sent['days'] as List;
-      expect((days.first as Map)['exercises'][0]['exerciseId'], 'ex-squat');
+      final firstDay = days.first as Map;
+      expect(firstDay['dayNumber'], 1);
+      expect(firstDay['scheduledDate'], isNull);
+      expect(firstDay['meals'], isNull);
+      expect(firstDay['exercises'][0]['exerciseId'], 'ex-squat');
     },
   );
 }

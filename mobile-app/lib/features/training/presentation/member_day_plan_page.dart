@@ -80,9 +80,11 @@ class _MemberDayPlanPageState extends State<MemberDayPlanPage> {
     final palette = MetaGymTheme.paletteOf(context);
     final colors = MetaGymColors.of(context);
     final date = widget.day.scheduledDate;
+    final weekday = widget.day.recurringWeekday;
+    final weekdayFull = weekday == 7 ? 'Chủ nhật' : 'Thứ ${weekday + 1}';
     final dateLabel = date != null && date.length == 10
         ? '${date.substring(8, 10)}/${date.substring(5, 7)}/${date.substring(0, 4)}'
-        : 'Chưa chọn ngày';
+        : '$weekdayFull · Lịch hàng tuần';
     final status = widget.session?.statusLabel ?? 'Đã lên lịch';
     final statusColor = switch (widget.session?.status) {
       'CANCELLED' || 'MEMBER_ABSENT' => palette.warning,
@@ -347,67 +349,6 @@ class _MemberDayPlanPageState extends State<MemberDayPlanPage> {
                             ),
                           ],
                         ),
-                      ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _section(
-                colors: colors,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _heading(
-                      context,
-                      Icons.restaurant_menu_rounded,
-                      'Lịch ăn',
-                      color: palette.success,
-                    ),
-                    const SizedBox(height: 12),
-                    if (widget.day.meals.isEmpty)
-                      Text(
-                        'Coach chưa xếp bữa ăn cho ngày này.',
-                        style: TextStyle(
-                          color: palette.textWarmMuted,
-                          fontSize: 13.5,
-                        ),
-                      )
-                    else
-                      for (final (index, meal) in widget.day.meals.indexed) ...[
-                        if (index > 0)
-                          Divider(
-                            color: palette.borderSolid.withValues(alpha: 0.7),
-                            height: 20,
-                          ),
-                        Text(
-                          '${meal.typeLabel}${meal.scheduledTime == null ? '' : ' · ${meal.scheduledTime}'}',
-                          style: TextStyle(
-                            color: palette.success,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: MetaGymTheme.tabularFigures,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          meal.title,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (meal.notes?.isNotEmpty == true) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            meal.notes!,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 13,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
                       ],
                   ],
                 ),

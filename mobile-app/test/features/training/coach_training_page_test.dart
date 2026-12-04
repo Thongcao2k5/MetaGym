@@ -51,15 +51,6 @@ void main() {
     );
     await tester.enterText(find.byKey(const Key('plan-goal')), 'Tăng cơ');
     await tester.scrollUntilVisible(
-      find.byKey(const Key('day-date-0')),
-      250,
-      scrollable: formScroll,
-    );
-    await tester.tap(find.byKey(const Key('day-date-0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
       find.byKey(const Key('day-title-0')),
       250,
       scrollable: formScroll,
@@ -76,20 +67,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('exercise-reps-0-0')), '12');
     await tester.scrollUntilVisible(
-      find.byKey(const Key('day-meal-0-0')),
-      250,
-      scrollable: formScroll,
-    );
-    await tester.enterText(
-      find
-          .descendant(
-            of: find.byKey(const Key('day-meal-0-0')),
-            matching: find.byType(TextField),
-          )
-          .at(1),
-      'Ức gà và cơm',
-    );
-    await tester.scrollUntilVisible(
       find.text('Xem trước'),
       250,
       scrollable: formScroll,
@@ -97,7 +74,7 @@ void main() {
     await tester.tap(find.text('Xem trước'));
     await tester.pumpAndSettle();
     expect(find.text('Xem trước giáo trình'), findsOneWidget);
-    expect(find.text('Ngày 1: Toàn thân'), findsOneWidget);
+    expect(find.text('Thứ 2: Toàn thân'), findsOneWidget);
     await tester.tap(find.text('Đóng'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -105,14 +82,17 @@ void main() {
       250,
       scrollable: formScroll,
     );
+    await tester.ensureVisible(find.text('Lưu bản nháp'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
     expect(service.lastPayload?['title'], 'Sức mạnh cơ bản');
     final savedDay = (service.lastPayload!['days'] as List).first as Map;
-    expect(savedDay['scheduledDate'], isNotNull);
-    expect(((savedDay['meals'] as List).first as Map)['title'], 'Ức gà và cơm');
+    expect(savedDay['dayNumber'], 1);
+    expect(savedDay['scheduledDate'], isNull);
+    expect(savedDay['meals'], isNull);
     expect(find.text('Sức mạnh cơ bản'), findsOneWidget);
-    expect(find.text('Ngày 1: Toàn thân'), findsOneWidget);
+    expect(find.text('Thứ 2: Toàn thân'), findsOneWidget);
     await tester.tap(find.text('Sửa bản nháp'));
     await tester.pumpAndSettle();
     expect(find.text('Sức mạnh cơ bản'), findsOneWidget);
@@ -125,6 +105,8 @@ void main() {
       250,
       scrollable: formScroll,
     );
+    await tester.ensureVisible(find.text('Lưu bản nháp'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
     expect(service.updated, true);
@@ -177,6 +159,8 @@ void main() {
       250,
       scrollable: formScroll,
     );
+    await tester.ensureVisible(find.text('Lưu bản nháp'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Lưu bản nháp'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -220,7 +204,7 @@ void main() {
       expect(find.byType(MuscleAnatomyTile), findsOneWidget);
 
       await tester.enterText(
-        find.byKey(const Key('day-title-0')),
+        find.byKey(const Key('day-title-2')),
         'Ngực · Vai',
       );
       await tester.pump();
@@ -281,7 +265,7 @@ class _CoachTrainingFixture implements CoachTrainingService {
   TrainingPlan _fromPayload(Map<String, Object?> payload) {
     final day = (payload['days'] as List).first as Map;
     final exercise = (day['exercises'] as List).first as Map;
-    final meal = (day['meals'] as List).first as Map;
+    final rawMeals = (day['meals'] as List?) ?? const [];
     return TrainingPlan(
       id: 'plan-1',
       title: payload['title'] as String,
@@ -290,7 +274,7 @@ class _CoachTrainingFixture implements CoachTrainingService {
       version: 1,
       days: [
         TrainingDay(
-          dayNumber: 1,
+          dayNumber: (day['dayNumber'] as int?) ?? 1,
           scheduledDate: day['scheduledDate'] as String?,
           title: day['title'] as String,
           exercises: [
@@ -302,11 +286,12 @@ class _CoachTrainingFixture implements CoachTrainingService {
             ),
           ],
           meals: [
-            PlannedMeal(
-              displayOrder: 1,
-              mealType: meal['mealType'] as String,
-              title: meal['title'] as String,
-            ),
+            for (final rawMeal in rawMeals)
+              PlannedMeal(
+                displayOrder: 1,
+                mealType: (rawMeal as Map)['mealType'] as String,
+                title: rawMeal['title'] as String,
+              ),
           ],
         ),
       ],

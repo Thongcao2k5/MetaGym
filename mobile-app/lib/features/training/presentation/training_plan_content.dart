@@ -65,6 +65,11 @@ String _mealAssetFor(String mealType) => switch (mealType) {
   _ => MetaGymIcons.mealSnack,
 };
 
+String _weekdayShort(int weekday) => weekday == 7 ? 'CN' : 'T${weekday + 1}';
+
+String _weekdayFull(int weekday) =>
+    weekday == 7 ? 'Chủ nhật' : 'Thứ ${weekday + 1}';
+
 class TrainingPlanContent extends StatefulWidget {
   const TrainingPlanContent({
     required this.plan,
@@ -82,15 +87,35 @@ class TrainingPlanContent extends StatefulWidget {
 }
 
 class _TrainingPlanContentState extends State<TrainingPlanContent> {
-  int _selectedDayIndex = 0;
+  late int _selectedWeekday = _initialWeekday(widget.plan);
+
+  int _initialWeekday(TrainingPlan plan) {
+    final byWeekday = _mapDaysByWeekday(plan);
+    for (var weekday = 1; weekday <= 7; weekday++) {
+      final day = byWeekday[weekday];
+      if (day != null && day.exercises.isNotEmpty) return weekday;
+    }
+    return byWeekday.isNotEmpty ? byWeekday.keys.first : 1;
+  }
+
+  Map<int, TrainingDay> _mapDaysByWeekday(TrainingPlan plan) {
+    final map = <int, TrainingDay>{};
+    for (final day in plan.days) {
+      map.putIfAbsent(day.recurringWeekday, () => day);
+    }
+    return map;
+  }
 
   @override
   void didUpdateWidget(covariant TrainingPlanContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.plan.days.isEmpty) {
-      _selectedDayIndex = 0;
-    } else if (_selectedDayIndex >= widget.plan.days.length) {
-      _selectedDayIndex = widget.plan.days.length - 1;
+    if (oldWidget.plan.id != widget.plan.id) {
+      _selectedWeekday = _initialWeekday(widget.plan);
+    } else {
+      final byWeekday = _mapDaysByWeekday(widget.plan);
+      if (!byWeekday.containsKey(_selectedWeekday) && byWeekday.isNotEmpty) {
+        _selectedWeekday = _initialWeekday(widget.plan);
+      }
     }
   }
 
@@ -105,6 +130,10 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final plan = widget.plan;
+    final daysByWeekday = _mapDaysByWeekday(plan);
+    final trainingDaysCount = daysByWeekday.values
+        .where((day) => day.exercises.isNotEmpty)
+        .length;
     final totalExercises = plan.days.fold<int>(
       0,
       (sum, day) => sum + day.exercises.length,
@@ -114,9 +143,9 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
       (sum, day) => sum + day.meals.length,
     );
 
-    final selectedDay = plan.days.isEmpty
-        ? null
-        : plan.days[_selectedDayIndex.clamp(0, plan.days.length - 1)];
+    final selectedDay = daysByWeekday[_selectedWeekday];
+    final hasWorkoutSelected =
+        selectedDay != null && selectedDay.exercises.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,7 +173,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                           : Icons.edit_note_rounded,
                     ),
                     Text(
-                      '${plan.days.length} ngày/tuần',
+                      '$trainingDaysCount/7 ngày tập',
                       style: TextStyle(
                         color: colors.textWarmMuted,
                         fontSize: 12,
@@ -167,8 +196,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                 ),
                 if (plan.startDate != null ||
                     plan.endDate != null ||
-                    plan.goal?.isNotEmpty == true ||
-                    plan.publishedAt != null) ...[
+                    plan.goal?.trim().isNotEmpty == true) ...[
                   const SizedBox(height: 6),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -193,10 +221,6 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                               'Kết thúc: ${_formatIsoToDisplay(plan.endDate)}',
                             if (plan.goal?.trim().isNotEmpty == true)
                               plan.goal!.trim(),
-                            if (plan.publishedAt != null &&
-                                plan.startDate == null &&
-                                plan.endDate == null)
-                              'Công bố: ${_formatIsoToDisplay(plan.publishedAt)}',
                           ].join(' · '),
                           style: TextStyle(
                             color: colors.textWarmMuted,
@@ -214,8 +238,8 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                   children: [
                     Expanded(
                       child: _HeroMetricTile(
-                        value: '${plan.days.length}',
-                        label: 'Ngày tập',
+                        value: '$trainingDaysCount/7',
+                        label: 'Ngày tập/tuần',
                         valueColor: colors.textPrimary,
                       ),
                     ),
@@ -258,33 +282,81 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
             ),
           )
         else ...[
-          // Single-row Day Switcher Pill Rail
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                for (var i = 0; i < plan.days.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  _DayFilterChip(
-                    key: Key('plan-detail-day-tab-$i'),
-                    label: 'Ngày ${plan.days[i].dayNumber}',
-                    subtitle: plan.days[i].title.trim(),
-                    selected: _selectedDayIndex == i,
-                    onTap: () => setState(() => _selectedDayIndex = i),
+          // Single-row 7-day T2–CN Switcher Rail
+          Row(
+            children: [
+              for (var weekday = 1; weekday <= 7; weekday++) ...[
+                if (weekday > 1) const SizedBox(width: 4),
+                Expanded(
+                  child: _DayFilterChip(
+                    key: Key('plan-detail-day-tab-${weekday - 1}'),
+                    label: _weekdayShort(weekday),
+                    selected: _selectedWeekday == weekday,
+                    hasDot: daysByWeekday[weekday]?.exercises.isNotEmpty == true,
+                    onTap: () => setState(() => _selectedWeekday = weekday),
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
           const SizedBox(height: 14),
-          if (selectedDay != null)
+          if (hasWorkoutSelected)
             _SelectedDaySection(
               useSolidGlassFallback: widget.useSolidGlassFallback,
+              weekday: _selectedWeekday,
               day: selectedDay,
               showMeals: widget.showMeals,
               colors: colors,
               isLight: isLight,
+            )
+          else
+            MetaGymGlassCard(
+              solid: widget.useSolidGlassFallback,
+              padding: const EdgeInsets.all(18),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: colors.metricPanelBorder),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.hotel_outlined,
+                      size: 20,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_weekdayFull(_selectedWeekday)} · Ngày nghỉ phục hồi',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Ngày nghỉ giúp cơ bắp hồi phục hoặc tập giãn cơ nhẹ.',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
         ],
       ],
@@ -344,16 +416,16 @@ class _HeroMetricTile extends StatelessWidget {
 class _DayFilterChip extends StatelessWidget {
   const _DayFilterChip({
     required this.label,
-    this.subtitle = '',
     required this.selected,
     required this.onTap,
+    this.hasDot = false,
     super.key,
   });
 
   final String label;
-  final String subtitle;
   final bool selected;
   final VoidCallback onTap;
+  final bool hasDot;
 
   @override
   Widget build(BuildContext context) {
@@ -382,47 +454,40 @@ class _DayFilterChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44, maxWidth: 210),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
             child: Center(
-              widthFactor: 1.0,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    Flexible(
-                      child: Text(
-                        ' · $subtitle',
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: selected
-                              ? textColor
-                              : colors.textWarmMuted,
-                          fontSize: 12,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          height: 1.2,
-                        ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                        fontFeatures: MetaGymTheme.tabularFigures,
                       ),
                     ),
+                    if (hasDot && !selected) ...[
+                      const SizedBox(width: 3),
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: const BoxDecoration(
+                          color: MetaGymTheme.brandOrange,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -435,12 +500,14 @@ class _DayFilterChip extends StatelessWidget {
 class _SelectedDaySection extends StatelessWidget {
   const _SelectedDaySection({
     required this.useSolidGlassFallback,
+    required this.weekday,
     required this.day,
     required this.showMeals,
     required this.colors,
     required this.isLight,
   });
 
+  final int weekday;
   final TrainingDay day;
   final bool showMeals;
   final MetaGymColors colors;
@@ -488,7 +555,7 @@ class _SelectedDaySection extends StatelessWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Ngày ${day.dayNumber}: ${day.title}',
+                            '${_weekdayFull(weekday)}: ${day.title}',
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontSize: 15,
@@ -536,7 +603,7 @@ class _SelectedDaySection extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  'Bài tập Ngày ${day.dayNumber} (${day.exercises.length} bài)',
+                  'Bài tập ${_weekdayFull(weekday)} (${day.exercises.length} bài)',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 15,
