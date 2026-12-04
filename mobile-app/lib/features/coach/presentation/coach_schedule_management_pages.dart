@@ -1738,12 +1738,11 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
 
 class _SchedulePageHeader extends StatelessWidget {
   const _SchedulePageHeader({
-    required this.eyebrow,
+    String? eyebrow,
     required this.title,
     this.onBack,
   });
 
-  final String eyebrow;
   final String title;
   final VoidCallback? onBack;
 
@@ -1769,34 +1768,17 @@ class _SchedulePageHeader extends StatelessWidget {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
         ],

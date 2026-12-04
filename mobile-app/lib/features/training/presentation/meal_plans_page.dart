@@ -758,12 +758,6 @@ class _MealPlansPageState extends State<MealPlansPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final memberTag = widget.memberName?.trim();
-    final eyebrow = widget.editable
-        ? (memberTag != null && memberTag.isNotEmpty
-              ? '${memberTag.toUpperCase()} · MEAL PLAN'
-              : 'MEAL PLAN · COACH')
-        : 'DINH DƯỠNG HÀNG TUẦN';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
@@ -779,35 +773,17 @@ class _MealPlansPageState extends State<MealPlansPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.editable ? 'Thiết kế thực đơn' : 'Thực đơn 7 ngày',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              widget.editable ? 'Thiết kế thực đơn' : 'Thực đơn 7 ngày',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
           if (widget.editable) ...[

@@ -1,3 +1,104 @@
+import 'dart:convert';
+
+const String kCustomExercisesMarker = '[[MG_CUSTOM_EXERCISES]]';
+
+final RegExp _externalUrlPattern = RegExp(
+  r'https?://[^\s<>"\)\]]+',
+  caseSensitive: false,
+);
+
+List<String> extractExternalUrls(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  final seen = <String>{};
+  final urls = <String>[];
+  for (final match in _externalUrlPattern.allMatches(raw)) {
+    var candidate = match.group(0)?.trim() ?? '';
+    candidate = candidate.replaceFirst(RegExp(r'[.,;!?]+$'), '');
+    if (candidate.isEmpty || seen.contains(candidate)) continue;
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) continue;
+    seen.add(candidate);
+    urls.add(candidate);
+  }
+  return urls;
+}
+
+String? encodeDayNotesWithCustomExercises(
+  String? plainNotes,
+  List<TrainingExercise> customExercises,
+) {
+  final trimmed = plainNotes?.trim() ?? '';
+  if (customExercises.isEmpty) {
+    return trimmed.isEmpty ? null : trimmed;
+  }
+  final payload = [
+    for (final e in customExercises)
+      {
+        'o': e.displayOrder,
+        'n': e.exerciseName.trim(),
+        if (e.sets != null) 's': e.sets,
+        if (e.reps?.trim().isNotEmpty == true) 'r': e.reps!.trim(),
+        if (e.durationSeconds != null) 'd': e.durationSeconds,
+        if (e.restSeconds != null) 'rs': e.restSeconds,
+        if (e.weightGuidance?.trim().isNotEmpty == true)
+          'w': e.weightGuidance!.trim(),
+        if (e.notes?.trim().isNotEmpty == true) 'nt': e.notes!.trim(),
+      },
+  ];
+  final encoded = '$kCustomExercisesMarker${jsonEncode(payload)}';
+  return trimmed.isEmpty ? encoded : '$trimmed\n$encoded';
+}
+
+({String? displayNotes, List<TrainingExercise> customExercises})
+decodeDayNotesAndCustomExercises(String? rawNotes, int dayNumber) {
+  if (rawNotes == null) {
+    return (displayNotes: null, customExercises: const []);
+  }
+  final markerIndex = rawNotes.indexOf(kCustomExercisesMarker);
+  if (markerIndex < 0) {
+    final trimmed = rawNotes.trim();
+    return (
+      displayNotes: trimmed.isEmpty ? null : trimmed,
+      customExercises: const [],
+    );
+  }
+  final plain = rawNotes.substring(0, markerIndex).trim();
+  final rawJson = rawNotes
+      .substring(markerIndex + kCustomExercisesMarker.length)
+      .trim();
+  final parsed = <TrainingExercise>[];
+  try {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is List) {
+      for (var i = 0; i < decoded.length; i++) {
+        final item = decoded[i];
+        if (item is! Map) continue;
+        final name = item['n']?.toString().trim() ?? '';
+        if (name.isEmpty) continue;
+        final order = (item['o'] as num?)?.toInt() ?? (i + 1);
+        parsed.add(
+          TrainingExercise(
+            exerciseId: 'custom-$dayNumber-$order',
+            exerciseName: name,
+            displayOrder: order,
+            sets: (item['s'] as num?)?.toInt(),
+            reps: item['r']?.toString().trim(),
+            durationSeconds: (item['d'] as num?)?.toInt(),
+            restSeconds: (item['rs'] as num?)?.toInt(),
+            weightGuidance: item['w']?.toString().trim(),
+            notes: item['nt']?.toString().trim(),
+            isCustom: true,
+          ),
+        );
+      }
+    }
+  } catch (_) {}
+  return (
+    displayNotes: plain.isEmpty ? null : plain,
+    customExercises: parsed,
+  );
+}
+
 class TrainingExercise {
   const TrainingExercise({
     required this.exerciseId,
@@ -11,6 +112,7 @@ class TrainingExercise {
     this.notes,
     this.instructions,
     this.safetyNotes,
+    this.isCustom = false,
   });
 
   factory TrainingExercise.fromJson(Object? value) {
@@ -41,6 +143,7 @@ class TrainingExercise {
   final String? notes;
   final String? instructions;
   final String? safetyNotes;
+  final bool isCustom;
 
   String get prescription => [
     if (sets != null) '$sets hiệp',
@@ -87,8 +190,26 @@ class TrainingDay {
   final List<TrainingExercise> exercises;
   final List<PlannedMeal> meals;
 
+  int get sessionSlotIndex => (dayNumber - 1) ~/ DateTime.daysPerWeek;
+
+  String? get displayNotes =>
+      decodeDayNotesAndCustomExercises(notes, dayNumber).displayNotes;
+
+  List<TrainingExercise> get customExercises =>
+      decodeDayNotesAndCustomExercises(notes, dayNumber).customExercises;
+
+  List<TrainingExercise> get effectiveExercises {
+    final extra = customExercises;
+    if (extra.isEmpty) return exercises;
+    final merged = [...exercises, ...extra]
+      ..sort((a, b) => a.displayOrder.compareTo(b.displayOrder));
+    return merged;
+  }
+
+  bool get hasWorkoutExercises => effectiveExercises.isNotEmpty;
+
   bool get isRestOrRecovery =>
-      exercises.isEmpty || _restOrRecoveryTitlePattern.hasMatch(title);
+      !hasWorkoutExercises || _restOrRecoveryTitlePattern.hasMatch(title);
 
   bool get isTrainingDay => !isRestOrRecovery;
 
@@ -183,25 +304,31 @@ class TrainingPlan {
   final String? publishedAt;
   final List<TrainingDay> days;
 
-  TrainingDay? dayForDate(DateTime date) {
-    if (days.isEmpty) return null;
+  List<TrainingDay> daysForDate(DateTime date) {
+    if (days.isEmpty) return const [];
     final iso =
         '${date.year.toString().padLeft(4, '0')}-'
         '${date.month.toString().padLeft(2, '0')}-'
         '${date.day.toString().padLeft(2, '0')}';
-    for (final day in days) {
-      final scheduled = day.scheduledDate;
-      if (scheduled != null &&
-          scheduled.length >= 10 &&
-          scheduled.substring(0, 10) == iso) {
-        return day;
-      }
+    final explicitMatches = <TrainingDay>[
+      for (final day in days)
+        if (day.scheduledDate != null &&
+            day.scheduledDate!.length >= 10 &&
+            day.scheduledDate!.substring(0, 10) == iso)
+          day,
+    ];
+    if (explicitMatches.isNotEmpty) {
+      explicitMatches.sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+      return explicitMatches;
     }
-    for (final day in days) {
-      if (day.recurringWeekday == date.weekday) return day;
-    }
-    return null;
+    final weeklyMatches = <TrainingDay>[
+      for (final day in days)
+        if (day.recurringWeekday == date.weekday) day,
+    ]..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
+    return weeklyMatches;
   }
+
+  TrainingDay? dayForDate(DateTime date) => daysForDate(date).firstOrNull;
 
   bool isRestOrRecoveryDate(DateTime date) {
     if (days.isEmpty) return false;

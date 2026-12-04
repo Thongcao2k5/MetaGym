@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
@@ -7,7 +8,10 @@ import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
+import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
+import 'package:meta_gym_app/features/catalog/presentation/exercise_library_page.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 String _mealAssetFor(String mealType) => switch (mealType) {
   'BREAKFAST' => MetaGymIcons.mealBreakfast,
@@ -20,6 +24,7 @@ class TrainingPlanContent extends StatefulWidget {
   const TrainingPlanContent({
     required this.plan,
     this.memberName,
+    this.catalogById = const {},
     this.showMeals = false,
     this.useSolidGlassFallback = false,
     super.key,
@@ -27,6 +32,7 @@ class TrainingPlanContent extends StatefulWidget {
 
   final TrainingPlan plan;
   final String? memberName;
+  final Map<String, CatalogItem> catalogById;
   final bool showMeals;
   final bool useSolidGlassFallback;
 
@@ -50,10 +56,57 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
 
   DateTime _resolveInitialSelectedDate(TrainingPlan plan) {
     final today = metaGymDateOnly(DateTime.now());
-    if (plan.dayForDate(today) != null || plan.days.isEmpty) {
+    final activeToday = plan
+        .daysForDate(today)
+        .any((day) => day.hasWorkoutExercises);
+    if (activeToday || plan.days.isEmpty) {
       return today;
     }
-    return _anchorDateForDay(plan.days.first, reference: today);
+    final firstWorkout =
+        plan.days.where((day) => day.hasWorkoutExercises).firstOrNull ??
+        plan.days.first;
+    return _anchorDateForDay(firstWorkout, reference: today);
+  }
+
+  Future<void> _openExternalUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  void _openExerciseLibraryDetail(
+    TrainingExercise exercise,
+    CatalogItem? catalogItem,
+  ) {
+    final resolved = catalogItem == null
+        ? CatalogItem(
+            id: exercise.exerciseId,
+            name: exercise.exerciseName,
+            instructions: exercise.instructions,
+            safetyNotes: exercise.safetyNotes,
+          )
+        : CatalogItem(
+            id: catalogItem.id,
+            name: catalogItem.name,
+            status: catalogItem.status,
+            description: catalogItem.description,
+            category: catalogItem.category,
+            instructions: catalogItem.instructions?.trim().isNotEmpty == true
+                ? catalogItem.instructions
+                : exercise.instructions,
+            usageSteps: catalogItem.usageSteps,
+            safetyNotes: catalogItem.safetyNotes?.trim().isNotEmpty == true
+                ? catalogItem.safetyNotes
+                : exercise.safetyNotes,
+            targetMuscles: catalogItem.targetMuscles,
+            videoUrl: catalogItem.videoUrl,
+          );
+    MetaGymNavigation.pushOnce<void>(
+      context,
+      MetaGymPageRoute(builder: (_) => ExerciseDetailPage(item: resolved)),
+    );
   }
 
   DateTime _anchorDateForDay(TrainingDay day, {DateTime? reference}) {
@@ -119,10 +172,10 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
     };
     final totalExercises = plan.days.fold<int>(
       0,
-      (sum, day) => sum + day.exercises.length,
+      (sum, day) => sum + day.effectiveExercises.length,
     );
     final weeklyDaysCount = plan.days
-        .where((day) => day.exercises.isNotEmpty)
+        .where((day) => day.hasWorkoutExercises)
         .map((day) => day.recurringWeekday)
         .toSet()
         .length;
@@ -289,19 +342,24 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           day.month != _selectedDate.month) {
         continue;
       }
-      final mapped = plan.dayForDate(day);
-      if (mapped != null && mapped.exercises.isNotEmpty) {
+      if (plan.daysForDate(day).any((item) => item.hasWorkoutExercises)) {
         activeDaysInPeriod++;
       }
     }
 
     final weeklyDaysCount = plan.days
-        .where((day) => day.exercises.isNotEmpty)
+        .where((day) => day.hasWorkoutExercises)
         .map((day) => day.recurringWeekday)
         .toSet()
         .length;
-    final selectedDay = plan.dayForDate(_selectedDate);
-    final selectedExercises = selectedDay?.exercises.length ?? 0;
+    final selectedDays = plan
+        .daysForDate(_selectedDate)
+        .where((day) => day.hasWorkoutExercises)
+        .toList();
+    final selectedExercises = selectedDays.fold<int>(
+      0,
+      (sum, day) => sum + day.effectiveExercises.length,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -311,15 +369,17 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           mode: _calendarMode,
           onSelectDate: (date) => setState(() => _selectedDate = date),
           onModeChanged: (mode) => setState(() => _calendarMode = mode),
-          badgeCountForDay: (day) =>
-              (plan.dayForDate(day)?.exercises.length ?? 0).clamp(0, 3),
+          badgeCountForDay: (day) => plan
+              .daysForDate(day)
+              .fold<int>(0, (sum, item) => sum + item.effectiveExercises.length)
+              .clamp(0, 3),
           badgeColorForDay: (_) => colors.success,
           stats: [
             MetaGymCalendarStat(
               label: _calendarMode == MetaGymCalendarMode.week
                   ? 'Tuần này'
                   : 'Tháng này',
-              value: '$activeDaysInPeriod buổi',
+              value: '$activeDaysInPeriod ngày',
               accent: colors.primaryText,
             ),
             MetaGymCalendarStat(
@@ -335,22 +395,29 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           ],
         ),
         const SizedBox(height: 12),
-        if (selectedDay == null || selectedDay.exercises.isEmpty)
+        if (selectedDays.isEmpty)
           _buildRestDayCard(colors, plan)
-        else ...[
-          _buildDayFocusCard(colors, selectedDay),
-          const SizedBox(height: 10),
-          for (final (index, exercise) in selectedDay.exercises.indexed)
-            _buildExerciseCard(colors, exercise, index + 1),
-          if (widget.showMeals) ..._buildMealsSection(colors, selectedDay),
-        ],
+        else
+          for (var s = 0; s < selectedDays.length; s++) ...[
+            if (s > 0) const SizedBox(height: 14),
+            _buildDayFocusCard(
+              colors,
+              selectedDays[s],
+              sessionNumber: selectedDays.length > 1 ? s + 1 : null,
+            ),
+            const SizedBox(height: 10),
+            for (final (index, exercise)
+                in selectedDays[s].effectiveExercises.indexed)
+              _buildExerciseCard(colors, exercise, index + 1),
+            if (widget.showMeals) ..._buildMealsSection(colors, selectedDays[s]),
+          ],
       ],
     );
   }
 
   Widget _buildRestDayCard(MetaGymColors colors, TrainingPlan plan) {
     final firstTrainingDay = plan.days
-        .where((day) => day.exercises.isNotEmpty)
+        .where((day) => day.hasWorkoutExercises)
         .firstOrNull;
     return MetaGymGlassCard(
       solid: widget.useSolidGlassFallback,
@@ -416,15 +483,30 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
     );
   }
 
-  Widget _buildDayFocusCard(MetaGymColors colors, TrainingDay day) {
+  Widget _buildDayFocusCard(
+    MetaGymColors colors,
+    TrainingDay day, {
+    int? sessionNumber,
+  }) {
+    final exercises = day.effectiveExercises;
+    final targetMuscles = exercises
+        .expand(
+          (e) =>
+              (e.isCustom
+                  ? null
+                  : widget.catalogById[e.exerciseId]?.targetMuscles) ??
+              const <String>[],
+        )
+        .toList();
     final dayFocuses = resolveMuscleFocusSet(
       day.title,
-      exerciseNames: day.exercises.map((e) => e.exerciseName).toList(),
+      exerciseNames: exercises.map((e) => e.exerciseName).toList(),
+      targetMuscles: targetMuscles,
     );
-    final totalSets = day.exercises.fold<int>(
-      0,
-      (sum, e) => sum + (e.sets ?? 0),
-    );
+    final totalSets = exercises.fold<int>(0, (sum, e) => sum + (e.sets ?? 0));
+    final visibleNotes = day.displayNotes;
+    final dayLinks = extractExternalUrls(visibleNotes);
+
     return MetaGymGlassCard(
       solid: widget.useSolidGlassFallback,
       padding: const EdgeInsets.all(16),
@@ -445,15 +527,47 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _dateHeading(_selectedDate).toUpperCase(),
-                      style: TextStyle(
-                        color: colors.primaryText,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        fontFeatures: MetaGymTheme.tabularFigures,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          _dateHeading(_selectedDate).toUpperCase(),
+                          style: TextStyle(
+                            color: colors.primaryText,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                            fontFeatures: MetaGymTheme.tabularFigures,
+                          ),
+                        ),
+                        if (sessionNumber != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.chipActiveBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: MetaGymTheme.brandOrange.withValues(
+                                  alpha: 0.36,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              'Buổi $sessionNumber',
+                              style: TextStyle(
+                                color: colors.primaryText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -466,7 +580,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${day.exercises.length} bài tập${totalSets > 0 ? ' · $totalSets hiệp/ngày' : ' trong giáo án'}',
+                      '${exercises.length} bài tập${totalSets > 0 ? ' · $totalSets hiệp/buổi' : ' trong giáo án'}',
                       style: TextStyle(
                         color: colors.textWarmMuted,
                         fontSize: 12,
@@ -503,9 +617,20 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
               ),
             ],
           ),
-          if (day.notes?.trim().isNotEmpty == true) ...[
+          if (visibleNotes != null) ...[
             const SizedBox(height: 12),
-            _buildNote(colors, day.notes!.trim()),
+            _buildNote(colors, visibleNotes),
+          ],
+          if (dayLinks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final url in dayLinks)
+                  _buildExternalLinkButton(colors, url: url),
+              ],
+            ),
           ],
         ],
       ),
@@ -517,7 +642,26 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
     TrainingExercise exercise,
     int number,
   ) {
-    final exerciseFocuses = resolveMuscleFocusSet(exercise.exerciseName);
+    final catalogItem = exercise.isCustom
+        ? null
+        : widget.catalogById[exercise.exerciseId];
+    final exerciseFocuses = resolveMuscleFocusSet(
+      exercise.exerciseName,
+      targetMuscles: catalogItem?.targetMuscles ?? const [],
+    );
+    final muscleTag = catalogItem != null && catalogItem.targetMuscles.isNotEmpty
+        ? catalogItem.targetMuscles.join(' · ')
+        : exerciseFocuses.isNotEmpty
+        ? summarizeMuscleFocuses(exerciseFocuses)
+        : null;
+    final externalUrls = extractExternalUrls(exercise.notes);
+    final hasLibraryGuide =
+        !exercise.isCustom &&
+        (catalogItem != null ||
+            exercise.instructions?.trim().isNotEmpty == true ||
+            exercise.safetyNotes?.trim().isNotEmpty == true);
+    final hasLibraryVideo = catalogItem?.videoUrl?.trim().isNotEmpty == true;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: MetaGymGlassCard(
@@ -546,7 +690,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _smallChip(colors, number.toString().padLeft(2, '0')),
-                          if (exerciseFocuses.isNotEmpty)
+                          if (muscleTag != null)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -560,7 +704,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                                 ),
                               ),
                               child: Text(
-                                summarizeMuscleFocuses(exerciseFocuses),
+                                muscleTag,
                                 style: TextStyle(
                                   color: colors.textSecondary,
                                   fontSize: 11,
@@ -568,6 +712,8 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                                 ),
                               ),
                             ),
+                          if (exercise.isCustom)
+                            _smallChip(colors, 'Bài tự nhập'),
                         ],
                       ),
                       const SizedBox(height: 5),
@@ -680,8 +826,87 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                 value: exercise.notes!.trim(),
               ),
             ],
+            if (externalUrls.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (var idx = 0; idx < externalUrls.length; idx++)
+                    _buildExternalLinkButton(
+                      colors,
+                      key: Key(
+                        'plan-exercise-external-link-${exercise.exerciseId}-$idx',
+                      ),
+                      url: externalUrls[idx],
+                    ),
+                ],
+              ),
+            ],
+            if (hasLibraryGuide) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: Key('plan-exercise-guide-${exercise.exerciseId}'),
+                onPressed: () =>
+                    _openExerciseLibraryDetail(exercise, catalogItem),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.primaryText,
+                  backgroundColor: colors.metricPanelBg,
+                  side: BorderSide(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.42),
+                  ),
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                icon: Icon(
+                  hasLibraryVideo
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.menu_book_outlined,
+                  size: 18,
+                ),
+                label: Text(
+                  hasLibraryVideo
+                      ? 'Xem video & hướng dẫn thư viện'
+                      : 'Xem hướng dẫn từ thư viện',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildExternalLinkButton(
+    MetaGymColors colors, {
+    required String url,
+    Key? key,
+  }) {
+    final host = Uri.tryParse(url)?.host ?? 'Link';
+    return OutlinedButton.icon(
+      key: key,
+      onPressed: () => _openExternalUrl(url),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: colors.reflection,
+        backgroundColor: colors.metricPanelBg,
+        side: BorderSide(color: colors.metricPanelBorder),
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+      label: Text(
+        'Mở video tham khảo ($host)',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }

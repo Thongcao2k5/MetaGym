@@ -183,7 +183,8 @@ void main() {
       await flushAsyncAndPump(tester);
 
       expect(find.text('Máy chủ trả về dữ liệu không đúng định dạng.'), findsNothing);
-      expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsOneWidget);
+      expect(find.text('Chọn hội viên tập luyện'), findsOneWidget);
+      expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsNothing);
       expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
       expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
       expect(find.text('Đã có giáo án (2)'), findsOneWidget);
@@ -215,7 +216,8 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsOneWidget);
+      expect(find.text('Dinh dưỡng học viên'), findsOneWidget);
+      expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsNothing);
       expect(find.text('Đã có thực đơn (1)'), findsOneWidget);
       expect(find.text('Chưa có thực đơn (1)'), findsOneWidget);
 
@@ -404,7 +406,7 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(find.text('Thông báo'), findsOneWidget);
       final targetCard = find.byKey(const Key('notification-card-cnoti-001'));
       expect(targetCard, findsOneWidget);

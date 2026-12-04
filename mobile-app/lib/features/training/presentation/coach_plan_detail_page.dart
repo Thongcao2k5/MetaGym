@@ -6,6 +6,7 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
@@ -40,6 +41,7 @@ class CoachPlanDetailPage extends StatefulWidget {
 class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   TrainingPlan? _plan;
   List<TrainingPlan> _archivedPlans = const [];
+  Map<String, CatalogItem> _catalogById = const {};
   bool _loading = true;
   String? _error;
   String? _actionError;
@@ -49,6 +51,18 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final catalog = await widget.service.getExercises();
+      if (!mounted) return;
+      setState(() {
+        _catalogById = {for (final item in catalog) item.id: item};
+      });
+    } catch (_) {
+      // Catalog lookup enriches anatomy & guide links without blocking the plan.
+    }
   }
 
   Future<void> _load() async {
@@ -65,6 +79,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
             _plan = plan;
             _archivedPlans = const [];
           });
+          await _loadCatalog();
         }
         return;
       }
@@ -94,6 +109,9 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
           _plan = current;
           _archivedPlans = archived;
         });
+        if (current != null) {
+          await _loadCatalog();
+        }
       }
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -519,6 +537,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                         TrainingPlanContent(
                                           plan: plan,
                                           memberName: widget.memberName,
+                                          catalogById: _catalogById,
                                           useSolidGlassFallback:
                                               widget.useSolidGlassFallback,
                                         )

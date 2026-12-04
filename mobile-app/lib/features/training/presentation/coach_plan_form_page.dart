@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
+import 'package:meta_gym_app/features/catalog/presentation/exercise_library_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
@@ -43,8 +44,9 @@ class CoachPlanFormPage extends StatefulWidget {
 class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   late final TextEditingController _title;
   late final TextEditingController _goal;
-  late final List<_DayDraft> _days;
+  late final List<List<_DayDraft>> _weekSessions;
   int _selectedDayIndex = 0;
+  int _selectedSessionIndex = 0;
   List<CatalogItem> _catalog = const [];
   Set<String> _activeExerciseIds = const {};
   String? _error;
@@ -56,18 +58,28 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     super.initState();
     _title = TextEditingController(text: widget.plan?.title);
     _goal = TextEditingController(text: widget.plan?.goal);
-    _days = List.generate(7, (_) => _DayDraft());
-    final sourceDays = widget.plan?.days ?? const <TrainingDay>[];
+    _weekSessions = List.generate(7, (_) => <_DayDraft>[]);
+    final sourceDays = [...(widget.plan?.days ?? const <TrainingDay>[])]
+      ..sort((a, b) => a.dayNumber.compareTo(b.dayNumber));
     if (sourceDays.isNotEmpty) {
       for (final day in sourceDays) {
         final slot = (day.recurringWeekday - 1).clamp(0, 6);
-        _days[slot].dispose();
-        _days[slot] = _DayDraft.fromPlan(day);
+        _weekSessions[slot].add(_DayDraft.fromPlan(day));
       }
-      final firstActive = _days.indexWhere((d) => d.exercises.isNotEmpty);
+      for (var i = 0; i < 7; i++) {
+        if (_weekSessions[i].isEmpty) {
+          _weekSessions[i].add(_DayDraft());
+        }
+      }
+      final firstActive = _weekSessions.indexWhere(
+        (sessions) => sessions.any((s) => s.exercises.isNotEmpty),
+      );
       _selectedDayIndex = firstActive >= 0 ? firstActive : 0;
     } else {
-      _days[0].exercises.add(_ExerciseDraft());
+      for (var i = 0; i < 7; i++) {
+        _weekSessions[i].add(_DayDraft());
+      }
+      _weekSessions[0][0].exercises.add(_ExerciseDraft());
     }
     _loadExercises();
   }
@@ -76,8 +88,10 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   void dispose() {
     _title.dispose();
     _goal.dispose();
-    for (final day in _days) {
-      day.dispose();
+    for (final sessions in _weekSessions) {
+      for (final day in sessions) {
+        day.dispose();
+      }
     }
     super.dispose();
   }
@@ -114,44 +128,99 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     }
   }
 
-  (int? dayIndex, String? message) _validateWithDay() {
-    if (_title.text.trim().isEmpty) return (null, 'Vui lòng nhập tiêu đề.');
-    if (_catalog.isEmpty) return (null, 'Chưa có bài tập để chọn.');
-    final activeIndices = <int>[
-      for (var i = 0; i < _days.length; i++)
-        if (_days[i].exercises.isNotEmpty) i,
-    ];
-    if (activeIndices.isEmpty) {
-      return (null, 'Cần ít nhất một ngày có bài tập trong tuần.');
+  (int? dayIndex, int? sessionIndex, String? message) _validateWithDay() {
+    if (_title.text.trim().isEmpty) {
+      return (null, null, 'Vui lòng nhập tiêu đề.');
     }
-    for (final i in activeIndices) {
-      final day = _days[i];
+    final activeSessions = <(int dayIndex, int sessionIndex, _DayDraft draft)>[
+      for (var d = 0; d < _weekSessions.length; d++)
+        for (var s = 0; s < _weekSessions[d].length; s++)
+          if (_weekSessions[d][s].exercises.isNotEmpty)
+            (d, s, _weekSessions[d][s]),
+    ];
+    if (activeSessions.isEmpty) {
+      return (null, null, 'Cần ít nhất một ngày có bài tập trong tuần.');
+    }
+    if (activeSessions.length > 30) {
+      return (null, null, 'Giáo trình tối đa 30 buổi tập.');
+    }
+    for (final (d, s, day) in activeSessions) {
       for (final exercise in day.exercises) {
-        if (exercise.exerciseId == null) return (i, 'Vui lòng chọn bài tập.');
-        if (!_activeExerciseIds.contains(exercise.exerciseId)) {
-          return (i, 'Bài tập không còn trong danh mục.');
+        if (exercise.isCustom) {
+          if (exercise.customName.text.trim().isEmpty) {
+            return (d, s, 'Vui lòng nhập tên bài tập.');
+          }
+        } else {
+          if (_catalog.isEmpty) {
+            return (d, s, 'Chưa có bài tập để chọn.');
+          }
+          if (exercise.exerciseId == null) {
+            return (d, s, 'Vui lòng chọn bài tập.');
+          }
+          if (!_activeExerciseIds.contains(exercise.exerciseId)) {
+            return (d, s, 'Bài tập không còn trong danh mục.');
+          }
         }
         final reps = exercise.reps.text.trim();
         final duration = int.tryParse(exercise.duration.text.trim());
         if (reps.isEmpty && duration == null) {
-          return (i, 'Cần số lần lặp hoặc thời lượng.');
+          return (d, s, 'Cần số lần lặp hoặc thời lượng.');
         }
         if (exercise.duration.text.trim().isNotEmpty &&
             (duration == null || duration <= 0)) {
-          return (i, 'Thời lượng phải là số dương.');
+          return (d, s, 'Thời lượng phải là số dương.');
         }
         if (exercise.sets.text.trim().isNotEmpty &&
             (int.tryParse(exercise.sets.text.trim()) ?? 0) <= 0) {
-          return (i, 'Số hiệp phải là số dương.');
+          return (d, s, 'Số hiệp phải là số dương.');
         }
         final restRaw = exercise.rest.text.trim();
         final restVal = int.tryParse(restRaw);
         if (restRaw.isNotEmpty && (restVal == null || restVal < 0)) {
-          return (i, 'Thời gian nghỉ phải là số nguyên không âm.');
+          return (d, s, 'Thời gian nghỉ phải là số nguyên không âm.');
         }
       }
+      final encodedNotes = _encodeSessionNotes(day);
+      if (encodedNotes != null && encodedNotes.length > 2000) {
+        return (
+          d,
+          s,
+          'Ghi chú & bài tự nhập trong buổi tập vượt quá 2000 ký tự.',
+        );
+      }
     }
-    return (null, null);
+    return (null, null, null);
+  }
+
+  String? _encodeSessionNotes(_DayDraft session) {
+    final customExercises = <TrainingExercise>[
+      for (var i = 0; i < session.exercises.length; i++)
+        if (session.exercises[i].isCustom)
+          TrainingExercise(
+            exerciseId: 'custom-session-${i + 1}',
+            exerciseName: session.exercises[i].customName.text.trim(),
+            displayOrder: i + 1,
+            sets: int.tryParse(session.exercises[i].sets.text.trim()),
+            reps: session.exercises[i].reps.text.trim().isEmpty
+                ? null
+                : session.exercises[i].reps.text.trim(),
+            durationSeconds: int.tryParse(
+              session.exercises[i].duration.text.trim(),
+            ),
+            restSeconds: int.tryParse(session.exercises[i].rest.text.trim()),
+            weightGuidance: session.exercises[i].weight.text.trim().isEmpty
+                ? null
+                : session.exercises[i].weight.text.trim(),
+            notes: session.exercises[i].notes.text.trim().isEmpty
+                ? null
+                : session.exercises[i].notes.text.trim(),
+            isCustom: true,
+          ),
+    ];
+    return encodeDayNotesWithCustomExercises(
+      session.notes.text,
+      customExercises,
+    );
   }
 
   Map<String, Object?> _payload() => {
@@ -160,69 +229,117 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     'startDate': null,
     'endDate': null,
     'days': [
-      for (var dayIndex = 0; dayIndex < _days.length; dayIndex++)
-        if (_days[dayIndex].exercises.isNotEmpty)
-          {
-            'dayNumber': dayIndex + 1,
-            'scheduledDate': null,
-            'title': _effectiveDayTitle(dayIndex, _days[dayIndex]),
-            'notes': _days[dayIndex].notes.text.trim().isEmpty
-                ? null
-                : _days[dayIndex].notes.text.trim(),
-            'exercises': [
-              for (
-                var exerciseIndex = 0;
-                exerciseIndex < _days[dayIndex].exercises.length;
-                exerciseIndex++
-              )
-                {
-                  'exerciseId':
-                      _days[dayIndex].exercises[exerciseIndex].exerciseId,
-                  'displayOrder': exerciseIndex + 1,
-                  'sets': int.tryParse(
-                    _days[dayIndex].exercises[exerciseIndex].sets.text.trim(),
-                  ),
-                  'reps':
-                      _days[dayIndex].exercises[exerciseIndex].reps.text
-                          .trim()
-                          .isEmpty
-                      ? null
-                      : _days[dayIndex].exercises[exerciseIndex].reps.text
+      for (var dayIndex = 0; dayIndex < _weekSessions.length; dayIndex++)
+        for (
+          var sessionIndex = 0;
+          sessionIndex < _weekSessions[dayIndex].length;
+          sessionIndex++
+        )
+          if (_weekSessions[dayIndex][sessionIndex].exercises.isNotEmpty)
+            {
+              'dayNumber':
+                  sessionIndex * DateTime.daysPerWeek + (dayIndex + 1),
+              'scheduledDate': null,
+              'title': _effectiveDayTitle(
+                dayIndex,
+                sessionIndex,
+                _weekSessions[dayIndex].length,
+                _weekSessions[dayIndex][sessionIndex],
+              ),
+              'notes': _encodeSessionNotes(
+                _weekSessions[dayIndex][sessionIndex],
+              ),
+              'exercises': [
+                for (
+                  var exerciseIndex = 0;
+                  exerciseIndex <
+                      _weekSessions[dayIndex][sessionIndex].exercises.length;
+                  exerciseIndex++
+                )
+                  if (!_weekSessions[dayIndex][sessionIndex]
+                      .exercises[exerciseIndex]
+                      .isCustom)
+                    {
+                      'exerciseId': _weekSessions[dayIndex][sessionIndex]
+                          .exercises[exerciseIndex]
+                          .exerciseId,
+                      'displayOrder': exerciseIndex + 1,
+                      'sets': int.tryParse(
+                        _weekSessions[dayIndex][sessionIndex]
+                            .exercises[exerciseIndex]
+                            .sets
+                            .text
                             .trim(),
-                  'durationSeconds': int.tryParse(
-                    _days[dayIndex].exercises[exerciseIndex].duration.text
-                        .trim(),
-                  ),
-                  'restSeconds': int.tryParse(
-                    _days[dayIndex].exercises[exerciseIndex].rest.text.trim(),
-                  ),
-                  'weightGuidance':
-                      _days[dayIndex].exercises[exerciseIndex].weight.text
-                          .trim()
-                          .isEmpty
-                      ? null
-                      : _days[dayIndex].exercises[exerciseIndex].weight.text
+                      ),
+                      'reps':
+                          _weekSessions[dayIndex][sessionIndex]
+                              .exercises[exerciseIndex]
+                              .reps
+                              .text
+                              .trim()
+                              .isEmpty
+                          ? null
+                          : _weekSessions[dayIndex][sessionIndex]
+                                .exercises[exerciseIndex]
+                                .reps
+                                .text
+                                .trim(),
+                      'durationSeconds': int.tryParse(
+                        _weekSessions[dayIndex][sessionIndex]
+                            .exercises[exerciseIndex]
+                            .duration
+                            .text
                             .trim(),
-                  'notes':
-                      _days[dayIndex].exercises[exerciseIndex].notes.text
-                          .trim()
-                          .isEmpty
-                      ? null
-                      : _days[dayIndex].exercises[exerciseIndex].notes.text
+                      ),
+                      'restSeconds': int.tryParse(
+                        _weekSessions[dayIndex][sessionIndex]
+                            .exercises[exerciseIndex]
+                            .rest
+                            .text
                             .trim(),
-                },
-            ],
-          },
+                      ),
+                      'weightGuidance':
+                          _weekSessions[dayIndex][sessionIndex]
+                              .exercises[exerciseIndex]
+                              .weight
+                              .text
+                              .trim()
+                              .isEmpty
+                          ? null
+                          : _weekSessions[dayIndex][sessionIndex]
+                                .exercises[exerciseIndex]
+                                .weight
+                                .text
+                                .trim(),
+                      'notes':
+                          _weekSessions[dayIndex][sessionIndex]
+                              .exercises[exerciseIndex]
+                              .notes
+                              .text
+                              .trim()
+                              .isEmpty
+                          ? null
+                          : _weekSessions[dayIndex][sessionIndex]
+                                .exercises[exerciseIndex]
+                                .notes
+                                .text
+                                .trim(),
+                    },
+              ],
+            },
     ],
   };
 
   Future<void> _save() async {
     if (_busy) return;
-    final (errorDay, validation) = _validateWithDay();
+    final (errorDay, errorSession, validation) = _validateWithDay();
     if (validation != null) {
       setState(() {
         _error = validation;
-        if (errorDay != null) _selectedDayIndex = errorDay;
+        if (errorDay != null) {
+          _selectedDayIndex = errorDay;
+          _selectedSessionIndex = errorSession ?? 0;
+        }
       });
       return;
     }
@@ -249,11 +366,14 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   }
 
   Future<void> _preview() async {
-    final (errorDay, validation) = _validateWithDay();
+    final (errorDay, errorSession, validation) = _validateWithDay();
     if (validation != null) {
       setState(() {
         _error = validation;
-        if (errorDay != null) _selectedDayIndex = errorDay;
+        if (errorDay != null) {
+          _selectedDayIndex = errorDay;
+          _selectedSessionIndex = errorSession ?? 0;
+        }
       });
       return;
     }
@@ -265,47 +385,64 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
       status: 'DRAFT',
       version: widget.plan?.version ?? 1,
       days: [
-        for (var dayIndex = 0; dayIndex < _days.length; dayIndex++)
-          if (_days[dayIndex].exercises.isNotEmpty)
-            TrainingDay(
-              dayNumber: dayIndex + 1,
-              title: _effectiveDayTitle(dayIndex, _days[dayIndex]),
-              notes: _days[dayIndex].notes.text.trim(),
-              exercises: [
-                for (
-                  var exerciseIndex = 0;
-                  exerciseIndex < _days[dayIndex].exercises.length;
-                  exerciseIndex++
-                )
-                  () {
-                    final draft = _days[dayIndex].exercises[exerciseIndex];
-                    final selectedItem = _catalog
-                        .where((item) => item.id == draft.exerciseId)
-                        .firstOrNull;
-                    return TrainingExercise(
-                      exerciseId: draft.exerciseId!,
-                      exerciseName: selectedItem?.name ?? '',
-                      displayOrder: exerciseIndex + 1,
-                      sets: int.tryParse(draft.sets.text.trim()),
-                      reps: draft.reps.text.trim().isEmpty
-                          ? null
-                          : draft.reps.text.trim(),
-                      durationSeconds: int.tryParse(
-                        draft.duration.text.trim(),
-                      ),
-                      restSeconds: int.tryParse(draft.rest.text.trim()),
-                      weightGuidance: draft.weight.text.trim().isEmpty
-                          ? null
-                          : draft.weight.text.trim(),
-                      notes: draft.notes.text.trim().isEmpty
-                          ? null
-                          : draft.notes.text.trim(),
-                      instructions: selectedItem?.instructions,
-                      safetyNotes: selectedItem?.safetyNotes,
-                    );
-                  }(),
-              ],
-            ),
+        for (var dayIndex = 0; dayIndex < _weekSessions.length; dayIndex++)
+          for (
+            var sessionIndex = 0;
+            sessionIndex < _weekSessions[dayIndex].length;
+            sessionIndex++
+          )
+            if (_weekSessions[dayIndex][sessionIndex].exercises.isNotEmpty)
+              TrainingDay(
+                dayNumber: sessionIndex * DateTime.daysPerWeek + (dayIndex + 1),
+                title: _effectiveDayTitle(
+                  dayIndex,
+                  sessionIndex,
+                  _weekSessions[dayIndex].length,
+                  _weekSessions[dayIndex][sessionIndex],
+                ),
+                notes: _encodeSessionNotes(
+                  _weekSessions[dayIndex][sessionIndex],
+                ),
+                exercises: [
+                  for (
+                    var exerciseIndex = 0;
+                    exerciseIndex <
+                        _weekSessions[dayIndex][sessionIndex].exercises.length;
+                    exerciseIndex++
+                  )
+                    if (!_weekSessions[dayIndex][sessionIndex]
+                        .exercises[exerciseIndex]
+                        .isCustom)
+                      () {
+                        final draft = _weekSessions[dayIndex][sessionIndex]
+                            .exercises[exerciseIndex];
+                        final selectedItem = _catalog
+                            .where((item) => item.id == draft.exerciseId)
+                            .firstOrNull;
+                        return TrainingExercise(
+                          exerciseId: draft.exerciseId!,
+                          exerciseName: selectedItem?.name ?? '',
+                          displayOrder: exerciseIndex + 1,
+                          sets: int.tryParse(draft.sets.text.trim()),
+                          reps: draft.reps.text.trim().isEmpty
+                              ? null
+                              : draft.reps.text.trim(),
+                          durationSeconds: int.tryParse(
+                            draft.duration.text.trim(),
+                          ),
+                          restSeconds: int.tryParse(draft.rest.text.trim()),
+                          weightGuidance: draft.weight.text.trim().isEmpty
+                              ? null
+                              : draft.weight.text.trim(),
+                          notes: draft.notes.text.trim().isEmpty
+                              ? null
+                              : draft.notes.text.trim(),
+                          instructions: selectedItem?.instructions,
+                          safetyNotes: selectedItem?.safetyNotes,
+                        );
+                      }(),
+                ],
+              ),
       ],
     );
     final colors = MetaGymColors.of(context);
@@ -333,6 +470,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
           child: SingleChildScrollView(
             child: TrainingPlanContent(
               plan: plan,
+              catalogById: {for (final item in _catalog) item.id: item},
               useSolidGlassFallback: widget.useSolidGlassFallback,
             ),
           ),
@@ -356,7 +494,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     );
   }
 
-  Future<void> _openCatalogPickerSheet(int dayIndex) async {
+  Future<void> _openCatalogPickerSheet(int dayIndex, int sessionIndex) async {
     final activeCatalog = _catalog
         .where((item) => _activeExerciseIds.contains(item.id))
         .toList();
@@ -365,6 +503,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     var query = '';
+    MuscleFocus? selectedFocusFilter;
     var defaultSets = '3';
     var defaultReps = '10–12';
 
@@ -380,18 +519,20 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
       builder: (sheetCtx) => StatefulBuilder(
         builder: (context, update) {
           final q = query.trim().toLowerCase();
-          final matches = q.isEmpty
-              ? activeCatalog
-              : activeCatalog
-                    .where(
-                      (item) =>
-                          item.name.toLowerCase().contains(q) ||
-                          (item.category?.toLowerCase().contains(q) ?? false) ||
-                          item.targetMuscles.any(
-                            (m) => m.toLowerCase().contains(q),
-                          ),
-                    )
-                    .toList();
+          final matches = activeCatalog.where((item) {
+            final matchesQuery =
+                q.isEmpty ||
+                item.name.toLowerCase().contains(q) ||
+                (item.category?.toLowerCase().contains(q) ?? false) ||
+                item.targetMuscles.any((m) => m.toLowerCase().contains(q));
+            if (!matchesQuery) return false;
+            if (selectedFocusFilter == null) return true;
+            final focuses = resolveMuscleFocusSet(
+              item.name,
+              targetMuscles: item.targetMuscles,
+            );
+            return focuses.contains(selectedFocusFilter);
+          }).toList();
 
           return SafeArea(
             child: Padding(
@@ -403,7 +544,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.72,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.78,
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -433,11 +574,35 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                     TextField(
                       decoration: _inputDecoration(
                         colors,
-                        labelText: 'Tìm bài tập',
-                        hintText: 'VD: Squat, Bench Press, Row...',
+                        labelText: 'Tìm bài tập trong thư viện',
+                        hintText: 'VD: Squat, Đẩy ngực, Vai...',
                       ),
                       style: _fieldTextStyle(colors),
                       onChanged: (val) => update(() => query = val),
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _PickerMuscleFilterChip(
+                            label: 'Tất cả',
+                            selected: selectedFocusFilter == null,
+                            onTap: () => update(() => selectedFocusFilter = null),
+                          ),
+                          for (final focus in selectableMuscleFocuses) ...[
+                            const SizedBox(width: 6),
+                            _PickerMuscleFilterChip(
+                              label: muscleFocusLabel(focus),
+                              selected: selectedFocusFilter == focus,
+                              onTap: () => update(
+                                () => selectedFocusFilter =
+                                    selectedFocusFilter == focus ? null : focus,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -449,7 +614,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                             style: _fieldTextStyle(colors),
                             decoration: _inputDecoration(
                               colors,
-                              labelText: 'Số hiệp mặc định',
+                              labelText: 'Số set mặc định',
                             ),
                             onChanged: (v) => defaultSets = v,
                           ),
@@ -461,7 +626,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                             style: _fieldTextStyle(colors),
                             decoration: _inputDecoration(
                               colors,
-                              labelText: 'Số lần (Reps)',
+                              labelText: 'Số rep mặc định',
                             ),
                             onChanged: (v) => defaultReps = v,
                           ),
@@ -490,9 +655,11 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                   item.name,
                                   targetMuscles: item.targetMuscles,
                                 );
+                                final hasVideo =
+                                    item.videoUrl?.trim().isNotEmpty == true;
                                 return MetaGymMetricPanel(
                                   onTap: () => Navigator.pop(sheetCtx, item),
-                                  padding: const EdgeInsets.all(12),
+                                  padding: const EdgeInsets.all(10),
                                   child: Row(
                                     children: [
                                       MuscleAnatomyTile(
@@ -509,6 +676,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                           children: [
                                             Text(
                                               item.name,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 color: colors.textPrimary,
                                                 fontSize: 14,
@@ -518,7 +687,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                             if (item.category != null ||
                                                 item
                                                     .targetMuscles
-                                                    .isNotEmpty) ...[
+                                                    .isNotEmpty ||
+                                                hasVideo) ...[
                                               const SizedBox(height: 2),
                                               Text(
                                                 [
@@ -530,12 +700,13 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                                     item.targetMuscles.join(
                                                       ', ',
                                                     ),
+                                                  if (hasVideo) 'Có video',
                                                 ].join(' · '),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
                                                   color: colors.textWarmMuted,
-                                                  fontSize: 12,
+                                                  fontSize: 11,
                                                 ),
                                               ),
                                             ],
@@ -557,7 +728,30 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                           ],
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      IconButton(
+                                        tooltip: 'Xem hướng dẫn',
+                                        constraints: const BoxConstraints(
+                                          minWidth: 44,
+                                          minHeight: 44,
+                                        ),
+                                        onPressed: () =>
+                                            MetaGymNavigation.pushOnce<void>(
+                                              context,
+                                              MetaGymPageRoute(
+                                                builder: (_) =>
+                                                    ExerciseDetailPage(
+                                                      item: item,
+                                                    ),
+                                              ),
+                                            ),
+                                        icon: Icon(
+                                          hasVideo
+                                              ? Icons.play_circle_outline_rounded
+                                              : Icons.menu_book_outlined,
+                                          size: 20,
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
                                       const CoachingPill(
                                         label: '+ Chọn',
                                         tone: CoachingPillTone.coral,
@@ -579,9 +773,9 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
 
     if (picked != null && mounted) {
       setState(() {
-        final day = _days[dayIndex];
+        final day = _weekSessions[dayIndex][sessionIndex];
         final emptyIndex = day.exercises.indexWhere(
-          (e) => e.exerciseId == null,
+          (e) => !e.isCustom && e.exerciseId == null,
         );
         if (emptyIndex >= 0) {
           final draft = day.exercises[emptyIndex];
@@ -607,31 +801,50 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     _DayDraft day, {
     bool includeExplicit = true,
   }) {
-    final selected = day.exercises
-        .map(
-          (draft) =>
-              _catalog.where((item) => item.id == draft.exerciseId).firstOrNull,
-        )
-        .whereType<CatalogItem>()
-        .toList();
+    final exerciseNames = <String>[];
+    final targetMuscles = <String>[];
+    for (final draft in day.exercises) {
+      if (draft.isCustom) {
+        final name = draft.customName.text.trim();
+        if (name.isNotEmpty) exerciseNames.add(name);
+      } else {
+        final item = _catalog
+            .where((element) => element.id == draft.exerciseId)
+            .firstOrNull;
+        if (item != null) {
+          exerciseNames.add(item.name);
+          targetMuscles.addAll(item.targetMuscles);
+        }
+      }
+    }
     return resolveMuscleFocusSet(
       day.title.text,
-      exerciseNames: selected.map((item) => item.name).toList(),
-      targetMuscles: selected.expand((item) => item.targetMuscles).toList(),
+      exerciseNames: exerciseNames,
+      targetMuscles: targetMuscles,
       explicitKey: includeExplicit ? day.selectedFocusKey : null,
     );
   }
 
-  String _effectiveDayTitle(int dayIndex, _DayDraft day) {
+  String _effectiveDayTitle(
+    int dayIndex,
+    int sessionIndex,
+    int totalSessions,
+    _DayDraft day,
+  ) {
     final raw = day.title.text.trim();
     if (raw.isNotEmpty) return raw;
+    final prefix = totalSessions > 1
+        ? '${_weekdayFull(dayIndex + 1)} (Buổi ${sessionIndex + 1})'
+        : _weekdayFull(dayIndex + 1);
     if (day.selectedFocusKey != null) {
       final explicit = parseMuscleFocusSet(day.selectedFocusKey);
       if (explicit.isNotEmpty) {
-        return '${_weekdayFull(dayIndex + 1)} · ${summarizeMuscleFocuses(explicit)}';
+        return '$prefix · ${summarizeMuscleFocuses(explicit)}';
       }
     }
-    return 'Buổi tập ${_weekdayFull(dayIndex + 1)}';
+    return totalSessions > 1
+        ? 'Buổi ${sessionIndex + 1} · ${_weekdayFull(dayIndex + 1)}'
+        : 'Buổi tập ${_weekdayFull(dayIndex + 1)}';
   }
 
   String _draftPrescriptionLabel(_ExerciseDraft draft) {
@@ -706,10 +919,6 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final memberTag = widget.memberName?.trim();
-    final eyebrow = memberTag != null && memberTag.isNotEmpty
-        ? '${memberTag.toUpperCase()} · GIÁO TRÌNH TẬP'
-        : 'GIÁO TRÌNH TẬP LUYỆN';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 4),
@@ -725,35 +934,17 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
         ],
@@ -775,8 +966,15 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               ? 'Cập nhật giáo trình tập'
               : 'Sửa bản nháp');
 
-    final activeDayIndex = _selectedDayIndex.clamp(0, _days.length - 1);
-    final activeDaysCount = _days.where((d) => d.exercises.isNotEmpty).length;
+    final activeDayIndex = _selectedDayIndex.clamp(0, _weekSessions.length - 1);
+    final daySessions = _weekSessions[activeDayIndex];
+    final activeSessionIndex = _selectedSessionIndex.clamp(
+      0,
+      daySessions.length - 1,
+    );
+    final activeDaysCount = _weekSessions
+        .where((sessions) => sessions.any((d) => d.exercises.isNotEmpty))
+        .length;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
@@ -890,16 +1088,24 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                         key: Key('plan-form-day-tab-$i'),
                                         label: _weekdayShort(i + 1),
                                         selected: activeDayIndex == i,
-                                        hasDot: _days[i].exercises.isNotEmpty,
-                                        onTap: () => setState(
-                                          () => _selectedDayIndex = i,
+                                        hasDot: _weekSessions[i].any(
+                                          (s) => s.exercises.isNotEmpty,
                                         ),
+                                        onTap: () => setState(() {
+                                          _selectedDayIndex = i;
+                                          _selectedSessionIndex = 0;
+                                        }),
                                       ),
                                     ),
                                   ],
                                 ],
                               ),
-                              _buildDayCard(colors, isLight, activeDayIndex),
+                              _buildDayCard(
+                                colors,
+                                isLight,
+                                activeDayIndex,
+                                activeSessionIndex,
+                              ),
                               const SizedBox(height: 14),
                               Row(
                                 children: [
@@ -933,8 +1139,14 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     );
   }
 
-  Widget _buildDayCard(MetaGymColors colors, bool isLight, int dayIndex) {
-    final day = _days[dayIndex];
+  Widget _buildDayCard(
+    MetaGymColors colors,
+    bool isLight,
+    int dayIndex,
+    int sessionIndex,
+  ) {
+    final sessions = _weekSessions[dayIndex];
+    final day = sessions[sessionIndex];
     final hasExercises = day.exercises.isNotEmpty;
     final dayTotalSets = day.exercises.fold<int>(
       0,
@@ -943,8 +1155,11 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     final summaryText = !hasExercises
         ? 'Ngày nghỉ phục hồi'
         : dayTotalSets > 0
-        ? '${day.exercises.length} bài · $dayTotalSets hiệp/ngày'
-        : '${day.exercises.length} bài tập/ngày';
+        ? '${day.exercises.length} bài · $dayTotalSets hiệp/buổi'
+        : '${day.exercises.length} bài tập/buổi';
+    final dayTitleKey = sessionIndex == 0
+        ? Key('day-title-$dayIndex')
+        : Key('day-title-$dayIndex-$sessionIndex');
 
     return MetaGymGlassCard(
       solid: widget.useSolidGlassFallback,
@@ -984,6 +1199,81 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             ],
           ),
           const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var s = 0; s < sessions.length; s++) ...[
+                  if (s > 0) const SizedBox(width: 6),
+                  _PickerMuscleFilterChip(
+                    key: Key('plan-session-tab-$dayIndex-$s'),
+                    label: 'Buổi ${s + 1}',
+                    selected: s == sessionIndex,
+                    onTap: () => setState(() => _selectedSessionIndex = s),
+                  ),
+                ],
+                if (sessions.length < 3) ...[
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    key: Key('plan-add-session-$dayIndex'),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            sessions.add(_DayDraft());
+                            _selectedSessionIndex = sessions.length - 1;
+                          }),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: MetaGymTheme.brandOrange,
+                      backgroundColor: colors.metricPanelBg,
+                      minimumSize: const Size(44, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: BorderSide(
+                        color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text(
+                      'Thêm buổi',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+                if (sessions.length > 1) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: Key('plan-remove-session-$dayIndex-$sessionIndex'),
+                    tooltip: 'Xóa buổi này',
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() {
+                            sessions.removeAt(sessionIndex).dispose();
+                            _selectedSessionIndex = _selectedSessionIndex.clamp(
+                              0,
+                              sessions.length - 1,
+                            );
+                          }),
+                    icon: MetaGymSvgIcon(
+                      MetaGymIcons.commonDelete,
+                      size: 18,
+                      color: colors.error,
+                      fallbackIcon: Icons.delete_outline_rounded,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -992,7 +1282,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               border: Border.all(color: colors.metricPanelBorder),
             ),
             child: MuscleFocusPicker(
-              key: Key('plan-day-muscle-picker-$dayIndex'),
+              key: Key('plan-day-muscle-picker-$dayIndex-$sessionIndex'),
               title: 'Nhóm cơ minh họa buổi tập',
               selectedKey: day.selectedFocusKey,
               inferredTargets: _resolveDayFocuses(day, includeExplicit: false),
@@ -1002,7 +1292,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
           ),
           const SizedBox(height: 12),
           TextField(
-            key: Key('day-title-$dayIndex'),
+            key: dayTitleKey,
             controller: day.title,
             maxLength: 120,
             style: _fieldTextStyle(colors),
@@ -1010,20 +1300,10 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             decoration: _inputDecoration(
               colors,
               labelText: 'Tên buổi tập (tùy chọn)',
-              hintText: 'VD: Thân trên · Ngực & Vai',
+              hintText: 'VD: Sáng · Cardio giảm mỡ hoặc Chiều · Ngực & Vai',
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: day.notes,
-            maxLength: 2000,
-            style: _fieldTextStyle(colors),
-            decoration: _inputDecoration(
-              colors,
-              labelText: 'Ghi chú buổi tập (tùy chọn)',
-            ),
-          ),
-          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -1055,7 +1335,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           if (!hasExercises)
             Container(
               width: double.infinity,
@@ -1067,7 +1347,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                 border: Border.all(color: colors.metricPanelBorder),
               ),
               child: Text(
-                '${_weekdayFull(dayIndex + 1)} đang là ngày nghỉ phục hồi. Thêm bài tập bên dưới nếu muốn xếp lịch tập.',
+                '${_weekdayFull(dayIndex + 1)} (Buổi ${sessionIndex + 1}) chưa có bài tập. Thêm bài bên dưới hoặc để trống nếu là ngày nghỉ.',
                 style: TextStyle(
                   color: colors.textSecondary,
                   fontSize: 12,
@@ -1080,19 +1360,71 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             exerciseIndex < day.exercises.length;
             exerciseIndex++
           )
-            _exerciseFields(colors, isLight, dayIndex, exerciseIndex),
+            _exerciseFields(
+              colors,
+              isLight,
+              dayIndex,
+              sessionIndex,
+              exerciseIndex,
+            ),
           Row(
             children: [
+              if (_activeExerciseIds.isNotEmpty) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: Key(
+                      sessionIndex == 0
+                          ? 'plan-open-catalog-picker-$dayIndex'
+                          : 'plan-open-catalog-picker-$dayIndex-$sessionIndex',
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _openCatalogPickerSheet(dayIndex, sessionIndex),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: MetaGymTheme.brandOrange,
+                      backgroundColor: colors.metricPanelBg,
+                      minimumSize: const Size(48, 48),
+                      side: BorderSide(
+                        color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                      ),
+                    ),
+                    icon: const MetaGymIcon(
+                      MetaGymIcons.workoutAddExercise,
+                      size: 16,
+                      color: MetaGymTheme.brandOrange,
+                    ),
+                    label: const Text(
+                      'Chọn từ thư viện',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
+                flex: _activeExerciseIds.isNotEmpty ? 0 : 1,
                 child: OutlinedButton.icon(
+                  key: Key(
+                    sessionIndex == 0
+                        ? 'plan-add-custom-exercise-$dayIndex'
+                        : 'plan-add-custom-exercise-$dayIndex-$sessionIndex',
+                  ),
                   onPressed: _busy
                       ? null
-                      : () =>
-                            setState(() => day.exercises.add(_ExerciseDraft())),
+                      : () => setState(
+                          () => day.exercises.add(_ExerciseDraft(isCustom: true)),
+                        ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: colors.reflection,
                     backgroundColor: colors.metricPanelBg,
                     minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
                     side: BorderSide(color: colors.metricPanelBorder),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(
@@ -1104,38 +1436,26 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                     MetaGymIcons.commonAdd,
                     size: MetaGymIconSize.sm,
                   ),
-                  label: const Text('Thêm bài tập'),
+                  label: Text(
+                    _activeExerciseIds.isNotEmpty
+                        ? '+ Tự nhập'
+                        : 'Thêm bài tập',
+                  ),
                 ),
               ),
-              if (_activeExerciseIds.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  key: Key('plan-open-catalog-picker-$dayIndex'),
-                  onPressed: _busy
-                      ? null
-                      : () => _openCatalogPickerSheet(dayIndex),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: MetaGymTheme.brandOrange,
-                    backgroundColor: colors.metricPanelBg,
-                    minimumSize: const Size(48, 48),
-                    side: BorderSide(
-                      color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                    ),
-                  ),
-                  icon: const MetaGymIcon(
-                    MetaGymIcons.workoutAddExercise,
-                    size: 16,
-                    color: MetaGymTheme.brandOrange,
-                  ),
-                  label: const Text('Thư viện'),
-                ),
-              ],
             ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: day.notes,
+            maxLength: 1000,
+            maxLines: 2,
+            style: _fieldTextStyle(colors),
+            decoration: _inputDecoration(
+              colors,
+              labelText: 'Ghi chú buổi tập (tùy chọn)',
+              hintText: 'VD: Tập sáng trước ăn 30p, giữ nhịp tim vùng đốt mỡ...',
+            ),
           ),
         ],
       ),
@@ -1146,14 +1466,17 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     MetaGymColors colors,
     bool isLight,
     int dayIndex,
+    int sessionIndex,
     int exerciseIndex,
   ) {
-    final day = _days[dayIndex];
+    final day = _weekSessions[dayIndex][sessionIndex];
     final draft = day.exercises[exerciseIndex];
-    final selectedItem = _catalog
-        .where((item) => item.id == draft.exerciseId)
-        .firstOrNull;
-    final exerciseFocuses = selectedItem == null
+    final selectedItem = draft.isCustom
+        ? null
+        : _catalog.where((item) => item.id == draft.exerciseId).firstOrNull;
+    final exerciseFocuses = draft.isCustom
+        ? resolveMuscleFocusSet(draft.customName.text.trim())
+        : selectedItem == null
         ? const <MuscleFocus>{}
         : resolveMuscleFocusSet(
             selectedItem.name,
@@ -1165,12 +1488,13 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         ? 'Nhóm cơ: ${selectedItem.targetMuscles.join(', ')}'
         : exerciseFocuses.isNotEmpty
         ? 'Nhóm cơ: ${summarizeMuscleFocuses(exerciseFocuses)}'
-        : 'Chọn bài tập để minh họa nhóm cơ';
-    final hasCatalogDetails =
-        selectedItem != null &&
-        (selectedItem.targetMuscles.isNotEmpty ||
-            selectedItem.instructions?.trim().isNotEmpty == true ||
-            selectedItem.safetyNotes?.trim().isNotEmpty == true);
+        : (draft.isCustom
+              ? 'Bài ngoài thư viện · Nhập tên để tô màu cơ'
+              : 'Chọn bài tập để minh họa nhóm cơ');
+    final keyPrefix = sessionIndex == 0
+        ? '$dayIndex-$exerciseIndex'
+        : '$dayIndex-s$sessionIndex-$exerciseIndex';
+    final hasVideoUrlInNotes = extractExternalUrls(draft.notes.text).isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1208,20 +1532,46 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: colors.surfaceRaised,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: colors.metricPanelBorder),
+                            color: colors.chipActiveBg,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: MetaGymTheme.brandOrange.withValues(
+                                alpha: 0.36,
+                              ),
+                            ),
                           ),
                           child: Text(
                             'Bài #${exerciseIndex + 1}',
                             style: TextStyle(
-                              color: colors.textPrimary,
+                              color: colors.primaryText,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               fontFeatures: MetaGymTheme.tabularFigures,
                             ),
                           ),
                         ),
+                        if (draft.isCustom)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceRaised,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: colors.metricPanelBorder,
+                              ),
+                            ),
+                            child: Text(
+                              'Ngoài thư viện',
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         if (prescriptionSummary.isNotEmpty)
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -1229,18 +1579,16 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                               vertical: 3,
                             ),
                             decoration: BoxDecoration(
-                              color: colors.chipActiveBg,
-                              borderRadius: BorderRadius.circular(8),
+                              color: colors.surfaceRaised,
+                              borderRadius: BorderRadius.circular(999),
                               border: Border.all(
-                                color: MetaGymTheme.brandOrange.withValues(
-                                  alpha: 0.38,
-                                ),
+                                color: colors.metricPanelBorder,
                               ),
                             ),
                             child: Text(
                               prescriptionSummary,
                               style: TextStyle(
-                                color: colors.primaryText,
+                                color: colors.textPrimary,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                                 fontFeatures: MetaGymTheme.tabularFigures,
@@ -1277,99 +1625,141 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                         day.exercises.removeAt(exerciseIndex).dispose();
                       }),
                 icon: MetaGymSvgIcon(
-                  MetaGymIcons.commonClose,
-                  size: 20,
-                  color: colors.textSecondary,
-                  fallbackIcon: Icons.close_rounded,
+                  MetaGymIcons.commonDelete,
+                  size: 19,
+                  color: colors.error,
+                  fallbackIcon: Icons.delete_outline_rounded,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            key: Key('exercise-choice-$dayIndex-$exerciseIndex'),
-            initialValue: draft.exerciseId,
-            isExpanded: true,
-            dropdownColor: isLight ? colors.surface : colors.overlayGlass,
-            iconEnabledColor: colors.textSecondary,
-            style: _fieldTextStyle(colors),
-            decoration: _inputDecoration(colors, labelText: 'Bài tập'),
-            items: [
-              for (final item in _catalog)
-                DropdownMenuItem(
-                  value: item.id,
-                  child: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+          if (!draft.isCustom) ...[
+            DropdownButtonFormField<String>(
+              key: Key('exercise-choice-$keyPrefix'),
+              initialValue: draft.exerciseId,
+              isExpanded: true,
+              dropdownColor: isLight ? colors.surface : colors.overlayGlass,
+              iconEnabledColor: colors.textSecondary,
+              style: _fieldTextStyle(colors),
+              decoration: _inputDecoration(
+                colors,
+                labelText: 'Bài tập từ thư viện',
+              ),
+              items: [
+                for (final item in _catalog)
+                  DropdownMenuItem(
+                    value: item.id,
+                    child: Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => draft.exerciseId = value),
+            ),
+            if (selectedItem != null) ...[
+              const SizedBox(height: 8),
+              MetaGymTap(
+                key: Key('exercise-open-guide-$keyPrefix'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => MetaGymNavigation.pushOnce<void>(
+                  context,
+                  MetaGymPageRoute(
+                    builder: (_) => ExerciseDetailPage(item: selectedItem),
                   ),
                 ),
-            ],
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => draft.exerciseId = value),
-          ),
-          if (hasCatalogDetails) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.surfaceRaised,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.metricPanelBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (selectedItem.targetMuscles.isNotEmpty)
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: 'Nhóm cơ tác động: ',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w700,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceRaised,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.metricPanelBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        selectedItem.videoUrl?.trim().isNotEmpty == true
+                            ? Icons.play_circle_outline_rounded
+                            : Icons.menu_book_outlined,
+                        size: 20,
+                        color: MetaGymTheme.brandOrange,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Dùng hướng dẫn từ thư viện bài tập',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          TextSpan(
-                            text: selectedItem.targetMuscles.join(' · '),
-                            style: TextStyle(color: colors.textSecondary),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            Text(
+                              selectedItem.instructions?.trim().isNotEmpty ==
+                                      true
+                                  ? selectedItem.instructions!.trim()
+                                  : selectedItem.targetMuscles.isNotEmpty
+                                  ? selectedItem.targetMuscles.join(' · ')
+                                  : 'Chạm để xem kỹ thuật & lưu ý an toàn',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 11,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      style: const TextStyle(fontSize: 12, height: 1.4),
-                    ),
-                  if (selectedItem.instructions?.trim().isNotEmpty == true) ...[
-                    if (selectedItem.targetMuscles.isNotEmpty)
-                      const SizedBox(height: 4),
-                    Text(
-                      'Hướng dẫn: ${selectedItem.instructions!.trim()}',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                        height: 1.4,
+                      const SizedBox(width: 6),
+                      Text(
+                        'Xem',
+                        style: TextStyle(
+                          color: colors.primaryText,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
-                  if (selectedItem.safetyNotes?.trim().isNotEmpty == true) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Lưu ý an toàn: ${selectedItem.safetyNotes!.trim()}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.warning,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        height: 1.4,
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: colors.primaryText,
                       ),
-                    ),
-                  ],
-                ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ] else ...[
+            TextField(
+              key: Key('exercise-custom-name-$keyPrefix'),
+              controller: draft.customName,
+              maxLength: 120,
+              style: _fieldTextStyle(colors),
+              onChanged: (_) => setState(() {}),
+              decoration: _inputDecoration(
+                colors,
+                labelText: 'Tên bài tập ngoài thư viện',
+                hintText: 'VD: Chạy bộ ngoài trời, Hít đất kim cương...',
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Bài ngoài thư viện không có icon/video máy · Có thể dán link video ngoài vào ghi chú bên dưới.',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 11,
+                height: 1.35,
               ),
             ),
           ],
@@ -1384,7 +1774,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                   onChanged: (_) => setState(() {}),
                   decoration: _inputDecoration(
                     colors,
-                    labelText: 'Số hiệp / buổi',
+                    labelText: 'Số set',
                     hintText: 'VD: 4',
                   ),
                 ),
@@ -1392,14 +1782,14 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
-                  key: Key('exercise-reps-$dayIndex-$exerciseIndex'),
+                  key: Key('exercise-reps-$keyPrefix'),
                   controller: draft.reps,
                   style: _fieldTextStyle(colors),
                   onChanged: (_) => setState(() {}),
                   decoration: _inputDecoration(
                     colors,
-                    labelText: 'Số lần / hiệp',
-                    hintText: 'VD: 10-12',
+                    labelText: 'Số rep',
+                    hintText: 'VD: 10 hoặc 8-12',
                   ),
                 ),
               ),
@@ -1410,59 +1800,131 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             children: [
               Expanded(
                 child: TextField(
-                  controller: draft.duration,
+                  key: Key('exercise-rest-$keyPrefix'),
+                  controller: draft.rest,
                   keyboardType: TextInputType.number,
                   style: _fieldTextStyle(colors),
-                  onChanged: (_) => setState(() {}),
                   decoration: _inputDecoration(
                     colors,
-                    labelText: 'Thời lượng (giây)',
-                    hintText: 'VD: 45',
+                    labelText: 'Nghỉ (giây)',
+                    hintText: 'VD: 90',
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: TextField(
-                  key: Key('exercise-rest-$dayIndex-$exerciseIndex'),
-                  controller: draft.rest,
-                  keyboardType: TextInputType.number,
+                  key: Key('exercise-weight-$keyPrefix'),
+                  controller: draft.weight,
+                  maxLength: 100,
                   style: _fieldTextStyle(colors),
                   decoration: _inputDecoration(
                     colors,
-                    labelText: 'Nghỉ giữa hiệp (s)',
-                    hintText: 'VD: 90',
+                    labelText: 'Mức tạ gợi ý',
+                    hintText: 'VD: 60kg',
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          TextField(
-            key: Key('exercise-weight-$dayIndex-$exerciseIndex'),
-            controller: draft.weight,
-            maxLength: 100,
-            style: _fieldTextStyle(colors),
-            decoration: _inputDecoration(
-              colors,
-              labelText: 'Mức tạ gợi ý',
-              hintText: 'VD: 60kg hoặc 20kg/tay',
-            ),
-          ),
           const SizedBox(height: 6),
           TextField(
-            key: Key('exercise-notes-$dayIndex-$exerciseIndex'),
-            controller: draft.notes,
-            maxLines: 2,
-            maxLength: 2000,
+            controller: draft.duration,
+            keyboardType: TextInputType.number,
             style: _fieldTextStyle(colors),
+            onChanged: (_) => setState(() {}),
             decoration: _inputDecoration(
               colors,
-              labelText: 'Chi tiết & ghi chú bài tập',
-              hintText: 'VD: Hạ tạ chậm 3 giây, giữ lưng thẳng...',
+              labelText: 'Thời lượng (giây)',
+              hintText: 'VD: 45 (tùy chọn)',
             ),
           ),
+          const SizedBox(height: 10),
+          TextField(
+            key: Key('exercise-notes-$keyPrefix'),
+            controller: draft.notes,
+            maxLines: 2,
+            maxLength: 500,
+            style: _fieldTextStyle(colors),
+            onChanged: (_) => setState(() {}),
+            decoration: _inputDecoration(
+              colors,
+              labelText: 'Ghi chú & link video ngoài (tùy chọn)',
+              hintText:
+                  'Ghi chú kỹ thuật hoặc dán link video (YouTube, Drive...) cho học viên xem',
+            ),
+          ),
+          if (hasVideoUrlInNotes) ...[
+            const SizedBox(height: 2),
+            Text(
+              '✓ Đã gắn link video tham khảo trong ghi chú',
+              style: TextStyle(
+                color: colors.success,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _PickerMuscleFilterChip extends StatelessWidget {
+  const _PickerMuscleFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final radius = BorderRadius.circular(999);
+    return Material(
+      color: selected
+          ? (isLight
+                ? MetaGymTheme.brandOrange.withValues(alpha: 0.14)
+                : colors.chipActiveBg)
+          : colors.metricPanelBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: selected ? MetaGymTheme.brandOrange : colors.metricPanelBorder,
+          width: selected ? 1.2 : 1.0,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: MetaGymTap(
+        onTap: onTap,
+        borderRadius: radius,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 40),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Center(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selected
+                      ? (isLight ? colors.primaryText : colors.chipActiveText)
+                      : colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1610,8 +2072,8 @@ class _DayDraft {
 
   _DayDraft.fromPlan(TrainingDay day)
     : title = TextEditingController(text: day.title),
-      notes = TextEditingController(text: day.notes),
-      exercises = day.exercises.map(_ExerciseDraft.fromPlan).toList();
+      notes = TextEditingController(text: day.displayNotes),
+      exercises = day.effectiveExercises.map(_ExerciseDraft.fromPlan).toList();
 
   final TextEditingController title;
   final TextEditingController notes;
@@ -1628,8 +2090,9 @@ class _DayDraft {
 }
 
 class _ExerciseDraft {
-  _ExerciseDraft()
-    : sets = TextEditingController(),
+  _ExerciseDraft({this.isCustom = false})
+    : customName = TextEditingController(),
+      sets = TextEditingController(),
       reps = TextEditingController(),
       duration = TextEditingController(),
       rest = TextEditingController(),
@@ -1637,7 +2100,11 @@ class _ExerciseDraft {
       notes = TextEditingController();
 
   _ExerciseDraft.fromPlan(TrainingExercise exercise)
-    : exerciseId = exercise.exerciseId,
+    : isCustom = exercise.isCustom,
+      exerciseId = exercise.isCustom ? null : exercise.exerciseId,
+      customName = TextEditingController(
+        text: exercise.isCustom ? exercise.exerciseName : '',
+      ),
       sets = TextEditingController(text: exercise.sets?.toString()),
       reps = TextEditingController(text: exercise.reps),
       duration = TextEditingController(
@@ -1647,7 +2114,9 @@ class _ExerciseDraft {
       weight = TextEditingController(text: exercise.weightGuidance),
       notes = TextEditingController(text: exercise.notes);
 
+  final bool isCustom;
   String? exerciseId;
+  final TextEditingController customName;
   final TextEditingController sets;
   final TextEditingController reps;
   final TextEditingController duration;
@@ -1656,6 +2125,7 @@ class _ExerciseDraft {
   final TextEditingController notes;
 
   void dispose() {
+    customName.dispose();
     sets.dispose();
     reps.dispose();
     duration.dispose();

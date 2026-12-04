@@ -112,7 +112,14 @@ Set<MuscleFocus> resolveMuscleFocusSet(
       combined.contains('hiit') ||
       combined.contains('tim mạch') ||
       combined.contains('chạy bộ') ||
-      combined.contains('đạp xe')) {
+      combined.contains('đạp xe') ||
+      combined.contains('nhảy dây') ||
+      combined.contains('burpee') ||
+      combined.contains('jumping') ||
+      combined.contains('elliptical') ||
+      combined.contains('treadmill') ||
+      combined.contains('máy chạy') ||
+      combined.contains('mountain climber')) {
     matched.add(MuscleFocus.cardio);
   }
   if (combined.contains('thân trên') || combined.contains('upper')) {
@@ -120,12 +127,39 @@ Set<MuscleFocus> resolveMuscleFocusSet(
   }
   if (combined.contains('ngực') ||
       combined.contains('chest') ||
-      combined.contains('bench')) {
+      combined.contains('bench') ||
+      combined.contains('ép ngực') ||
+      combined.contains('đẩy ngực') ||
+      combined.contains('chống đẩy') ||
+      combined.contains('hít đất') ||
+      combined.contains('pec') ||
+      combined.contains('chest fly') ||
+      combined.contains('cable fly') ||
+      combined.contains('push up') ||
+      combined.contains('push-up') ||
+      combined.contains('xà kép') ||
+      combined.contains('dips')) {
     matched.add(MuscleFocus.chest);
   }
   if (combined.contains('vai') ||
       combined.contains('shoulder') ||
-      combined.contains('delt')) {
+      combined.contains('delt') ||
+      combined.contains('qua đầu') ||
+      combined.contains('overhead') ||
+      combined.contains('ohp') ||
+      combined.contains('nâng vai') ||
+      combined.contains('nâng tạ ngang') ||
+      combined.contains('nâng tạ trước') ||
+      combined.contains('mở vai') ||
+      combined.contains('bay vai') ||
+      combined.contains('lateral raise') ||
+      combined.contains('front raise') ||
+      combined.contains('face pull') ||
+      combined.contains('arnold') ||
+      combined.contains('military press') ||
+      combined.contains('cầu vai') ||
+      combined.contains('reverse fly') ||
+      combined.contains('reverse machine fly')) {
     matched.add(MuscleFocus.shoulders);
   }
   if (combined.contains('lưng') ||
@@ -133,24 +167,62 @@ Set<MuscleFocus> resolveMuscleFocusSet(
       combined.contains('back') ||
       combined.contains('lat') ||
       combined.contains('pull') ||
-      combined.contains('row')) {
+      combined.contains('row') ||
+      combined.contains('kéo xà') ||
+      combined.contains('kéo cáp') ||
+      combined.contains('kéo xô') ||
+      combined.contains('chèo tạ') ||
+      combined.contains('deadlift') ||
+      combined.contains('pulldown') ||
+      combined.contains('pull up') ||
+      combined.contains('pull-up') ||
+      combined.contains('chin up') ||
+      combined.contains('hyperextension')) {
     matched.add(MuscleFocus.back);
   }
+  final isLegCurl =
+      combined.contains('leg curl') || combined.contains('cuốn đùi');
   if (combined.contains('tay') ||
       combined.contains('bicep') ||
       combined.contains('tricep') ||
-      combined.contains('arm')) {
+      combined.contains('arm') ||
+      combined.contains('cuốn tạ') ||
+      combined.contains('cuốn tay') ||
+      combined.contains('duỗi tay') ||
+      (!isLegCurl && combined.contains('curl')) ||
+      combined.contains('hammer') ||
+      combined.contains('preacher') ||
+      combined.contains('skull') ||
+      combined.contains('pushdown') ||
+      combined.contains('cẳng tay') ||
+      combined.contains('nhị đầu') ||
+      combined.contains('tam đầu')) {
     matched.add(MuscleFocus.arms);
   }
   if (combined.contains('bụng') ||
       combined.contains('core') ||
       combined.contains('abs') ||
-      combined.contains('plank')) {
+      combined.contains('plank') ||
+      combined.contains('gập bụng') ||
+      combined.contains('cơ lõi') ||
+      combined.contains('crunch') ||
+      combined.contains('sit up') ||
+      combined.contains('sit-up') ||
+      combined.contains('russian twist') ||
+      combined.contains('xoay eo') ||
+      combined.contains('liên sườn') ||
+      combined.contains('ab wheel')) {
     matched.add(MuscleFocus.core);
   }
   if (combined.contains('mông') ||
       combined.contains('glute') ||
-      combined.contains('hip thrust')) {
+      combined.contains('hip thrust') ||
+      combined.contains('đẩy hông') ||
+      combined.contains('cầu mông') ||
+      combined.contains('kickback') ||
+      combined.contains('abduction') ||
+      combined.contains('romanian') ||
+      combined.contains('rdl')) {
     matched.add(MuscleFocus.glutes);
   }
   if (combined.contains('chân') ||
@@ -158,7 +230,18 @@ Set<MuscleFocus> resolveMuscleFocusSet(
       combined.contains('leg') ||
       combined.contains('squat') ||
       combined.contains('quad') ||
-      combined.contains('bắp chân')) {
+      combined.contains('bắp chân') ||
+      combined.contains('gánh tạ') ||
+      combined.contains('đạp đùi') ||
+      combined.contains('đá đùi') ||
+      combined.contains('cuốn đùi') ||
+      combined.contains('bước chùng') ||
+      combined.contains('nhón bắp') ||
+      combined.contains('lunge') ||
+      combined.contains('calf') ||
+      combined.contains('hamstring') ||
+      combined.contains('tứ đầu') ||
+      combined.contains('bắp chuối')) {
     matched.add(MuscleFocus.legs);
   }
   return matched;

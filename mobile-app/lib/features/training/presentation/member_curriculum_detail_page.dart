@@ -10,12 +10,16 @@ import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
+import 'package:meta_gym_app/features/catalog/data/catalog_service.dart';
+import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
+import 'package:meta_gym_app/features/catalog/presentation/exercise_library_page.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_coach_nutrition_page.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Read-only Member view of the Coach's weekly workout curriculum using the
 /// shared compact Week/Month Hero Calendar without legacy "Ngày 1/2" chips.
@@ -34,6 +38,7 @@ class _MemberCurriculumDetailPageState
     extends State<MemberCurriculumDetailPage> {
   TrainingPlan? _plan;
   List<TrainingPlan> _history = const [];
+  Map<String, CatalogItem> _catalogById = const {};
   String? _coachName;
   String? _error;
   bool _loading = true;
@@ -95,6 +100,19 @@ class _MemberCurriculumDetailPageState
       });
 
       if (!mounted) return;
+      final catalogService = _optional<CatalogService>();
+      if (catalogService != null) {
+        try {
+          final catalog = await catalogService.getExercises();
+          if (mounted) {
+            setState(() {
+              _catalogById = {for (final item in catalog) item.id: item};
+            });
+          }
+        } catch (_) {}
+      }
+
+      if (!mounted) return;
       final coaching = _optional<MemberCoachingService>();
       if (coaching != null) {
         try {
@@ -124,10 +142,55 @@ class _MemberCurriculumDetailPageState
 
   DateTime _resolveInitialSelectedDate(TrainingPlan plan) {
     final today = metaGymDateOnly(DateTime.now());
-    if (_dayForDate(plan, today) != null || plan.days.isEmpty) {
+    final hasToday = plan.daysForDate(today).isNotEmpty;
+    if (hasToday || plan.days.isEmpty) {
       return today;
     }
-    return _anchorDateForDay(plan.days.first, reference: today);
+    final firstWorkout =
+        plan.days.where((day) => day.hasWorkoutExercises).firstOrNull ??
+        plan.days.first;
+    return _anchorDateForDay(firstWorkout, reference: today);
+  }
+
+  Future<void> _openExternalUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+
+  void _openExerciseLibraryDetail(
+    TrainingExercise exercise,
+    CatalogItem? catalogItem,
+  ) {
+    final resolved = catalogItem == null
+        ? CatalogItem(
+            id: exercise.exerciseId,
+            name: exercise.exerciseName,
+            instructions: exercise.instructions,
+            safetyNotes: exercise.safetyNotes,
+          )
+        : CatalogItem(
+            id: catalogItem.id,
+            name: catalogItem.name,
+            status: catalogItem.status,
+            description: catalogItem.description,
+            category: catalogItem.category,
+            instructions: catalogItem.instructions?.trim().isNotEmpty == true
+                ? catalogItem.instructions
+                : exercise.instructions,
+            usageSteps: catalogItem.usageSteps,
+            safetyNotes: catalogItem.safetyNotes?.trim().isNotEmpty == true
+                ? catalogItem.safetyNotes
+                : exercise.safetyNotes,
+            targetMuscles: catalogItem.targetMuscles,
+            videoUrl: catalogItem.videoUrl,
+          );
+    MetaGymNavigation.pushOnce<void>(
+      context,
+      MetaGymPageRoute(builder: (_) => ExerciseDetailPage(item: resolved)),
+    );
   }
 
   DateTime _anchorDateForDay(TrainingDay day, {DateTime? reference}) {
@@ -143,9 +206,6 @@ class _MemberCurriculumDetailPageState
   }
 
   int _weekdayOf(TrainingDay day) => day.recurringWeekday;
-
-  TrainingDay? _dayForDate(TrainingPlan plan, DateTime date) =>
-      plan.dayForDate(date);
 
   MetaGymPalette get _palette => MetaGymTheme.paletteOf(context);
   MetaGymColors get _colors => MetaGymColors.of(context);
@@ -261,33 +321,17 @@ class _MemberCurriculumDetailPageState
           const SizedBox(width: 12),
         ],
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'GIÁO TRÌNH COACH',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: _palette.primaryText,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                'Giáo trình tập luyện',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: _palette.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-            ],
+          child: Text(
+            'Giáo trình tập luyện',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _palette.textPrimary,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+              height: 1.2,
+            ),
           ),
         ),
         if (widget.id == null && hasApi) ...[
@@ -561,12 +605,15 @@ class _MemberCurriculumDetailPageState
           day.month != _selectedDate.month) {
         continue;
       }
-      if (_dayForDate(plan, day) != null) activeDaysInPeriod++;
+      if (plan.daysForDate(day).isNotEmpty) activeDaysInPeriod++;
     }
 
     final weeklyDaysCount = days.map(_weekdayOf).toSet().length;
-    final selectedDay = _dayForDate(plan, _selectedDate);
-    final selectedExercises = selectedDay?.exercises.length ?? 0;
+    final selectedDays = plan.daysForDate(_selectedDate);
+    final selectedExercises = selectedDays.fold<int>(
+      0,
+      (sum, day) => sum + day.effectiveExercises.length,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -576,8 +623,10 @@ class _MemberCurriculumDetailPageState
           mode: _calendarMode,
           onSelectDate: (date) => setState(() => _selectedDate = date),
           onModeChanged: (mode) => setState(() => _calendarMode = mode),
-          badgeCountForDay: (day) =>
-              (_dayForDate(plan, day)?.exercises.length ?? 0).clamp(0, 3),
+          badgeCountForDay: (day) => plan
+              .daysForDate(day)
+              .fold<int>(0, (sum, item) => sum + item.effectiveExercises.length)
+              .clamp(0, 3),
           badgeColorForDay: (_) => _palette.success,
           stats: [
             MetaGymCalendarStat(
@@ -601,21 +650,27 @@ class _MemberCurriculumDetailPageState
         ),
         if (!_paused) ...[
           const SizedBox(height: 12),
-          if (selectedDay == null)
+          if (selectedDays.isEmpty)
             _restDayCard(plan)
-          else ...[
-            _dayFocusCard(selectedDay),
-            const SizedBox(height: 10),
-            if (selectedDay.exercises.isEmpty)
-              _message(
-                icon: Icons.fitness_center_outlined,
-                title: 'Chưa có bài tập',
-                body: 'Coach chưa xếp bài tập cho ngày này.',
-              )
-            else
-              for (final (index, exercise) in selectedDay.exercises.indexed)
-                _exercise(exercise, index + 1),
-          ],
+          else
+            for (var s = 0; s < selectedDays.length; s++) ...[
+              if (s > 0) const SizedBox(height: 14),
+              _dayFocusCard(
+                selectedDays[s],
+                sessionNumber: selectedDays.length > 1 ? s + 1 : null,
+              ),
+              const SizedBox(height: 10),
+              if (!selectedDays[s].hasWorkoutExercises)
+                _message(
+                  icon: Icons.fitness_center_outlined,
+                  title: 'Chưa có bài tập',
+                  body: 'Coach chưa xếp bài tập cho ngày này.',
+                )
+              else
+                for (final (index, exercise)
+                    in selectedDays[s].effectiveExercises.indexed)
+                  _exercise(exercise, index + 1),
+            ],
         ],
       ],
     );
@@ -684,15 +739,24 @@ class _MemberCurriculumDetailPageState
     ),
   );
 
-  Widget _dayFocusCard(TrainingDay day) {
+  Widget _dayFocusCard(TrainingDay day, {int? sessionNumber}) {
+    final exercises = day.effectiveExercises;
+    final targetMuscles = exercises
+        .expand(
+          (e) =>
+              (e.isCustom ? null : _catalogById[e.exerciseId]?.targetMuscles) ??
+              const <String>[],
+        )
+        .toList();
     final dayFocuses = resolveMuscleFocusSet(
       day.title,
-      exerciseNames: day.exercises.map((e) => e.exerciseName).toList(),
+      exerciseNames: exercises.map((e) => e.exerciseName).toList(),
+      targetMuscles: targetMuscles,
     );
-    final totalSets = day.exercises.fold<int>(
-      0,
-      (sum, e) => sum + (e.sets ?? 0),
-    );
+    final totalSets = exercises.fold<int>(0, (sum, e) => sum + (e.sets ?? 0));
+    final visibleNotes = day.displayNotes;
+    final dayLinks = extractExternalUrls(visibleNotes);
+
     return MetaGymGlassCard(
       solid: false,
       padding: const EdgeInsets.all(16),
@@ -713,15 +777,47 @@ class _MemberCurriculumDetailPageState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _dateHeading(_selectedDate).toUpperCase(),
-                      style: TextStyle(
-                        color: _palette.primaryText,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        fontFeatures: MetaGymTheme.tabularFigures,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          _dateHeading(_selectedDate).toUpperCase(),
+                          style: TextStyle(
+                            color: _palette.primaryText,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.7,
+                            fontFeatures: MetaGymTheme.tabularFigures,
+                          ),
+                        ),
+                        if (sessionNumber != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _palette.chipActiveBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: MetaGymTheme.brandOrange.withValues(
+                                  alpha: 0.36,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              'Buổi $sessionNumber',
+                              style: TextStyle(
+                                color: _palette.primaryText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -736,7 +832,7 @@ class _MemberCurriculumDetailPageState
                     Text(
                       day.isRestOrRecovery
                           ? 'Ngày nghỉ ngơi · hồi phục (không đặt lịch PT)'
-                          : '${day.exercises.length} bài tập${totalSets > 0 ? ' · $totalSets hiệp/ngày' : ' theo giáo án Coach'}',
+                          : '${exercises.length} bài tập${totalSets > 0 ? ' · $totalSets hiệp/buổi' : ' theo giáo án Coach'}',
                       style: TextStyle(
                         color: day.isRestOrRecovery
                             ? _palette.reflection
@@ -779,9 +875,19 @@ class _MemberCurriculumDetailPageState
               ),
             ],
           ),
-          if (day.notes?.trim().isNotEmpty == true) ...[
+          if (visibleNotes != null) ...[
             const SizedBox(height: 12),
-            _note(day.notes!),
+            _note(visibleNotes),
+          ],
+          if (dayLinks.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final url in dayLinks) _externalLinkButton(url: url),
+              ],
+            ),
           ],
         ],
       ),
@@ -789,7 +895,26 @@ class _MemberCurriculumDetailPageState
   }
 
   Widget _exercise(TrainingExercise exercise, int number) {
-    final exerciseFocuses = resolveMuscleFocusSet(exercise.exerciseName);
+    final catalogItem = exercise.isCustom
+        ? null
+        : _catalogById[exercise.exerciseId];
+    final exerciseFocuses = resolveMuscleFocusSet(
+      exercise.exerciseName,
+      targetMuscles: catalogItem?.targetMuscles ?? const [],
+    );
+    final muscleTag = catalogItem != null && catalogItem.targetMuscles.isNotEmpty
+        ? catalogItem.targetMuscles.join(' · ')
+        : exerciseFocuses.isNotEmpty
+        ? summarizeMuscleFocuses(exerciseFocuses)
+        : null;
+    final externalUrls = extractExternalUrls(exercise.notes);
+    final hasLibraryGuide =
+        !exercise.isCustom &&
+        (catalogItem != null ||
+            exercise.instructions?.trim().isNotEmpty == true ||
+            exercise.safetyNotes?.trim().isNotEmpty == true);
+    final hasLibraryVideo = catalogItem?.videoUrl?.trim().isNotEmpty == true;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: MetaGymGlassCard(
@@ -818,7 +943,7 @@ class _MemberCurriculumDetailPageState
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _smallChip(number.toString().padLeft(2, '0')),
-                          if (exerciseFocuses.isNotEmpty)
+                          if (muscleTag != null)
                             Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 8,
@@ -832,7 +957,7 @@ class _MemberCurriculumDetailPageState
                                 ),
                               ),
                               child: Text(
-                                summarizeMuscleFocuses(exerciseFocuses),
+                                muscleTag,
                                 style: TextStyle(
                                   color: _palette.textSecondary,
                                   fontSize: 11,
@@ -840,6 +965,7 @@ class _MemberCurriculumDetailPageState
                                 ),
                               ),
                             ),
+                          if (exercise.isCustom) _smallChip('Bài tự nhập'),
                         ],
                       ),
                       const SizedBox(height: 5),
@@ -918,8 +1044,82 @@ class _MemberCurriculumDetailPageState
                 exercise.notes!.trim(),
               ),
             ],
+            if (externalUrls.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (var idx = 0; idx < externalUrls.length; idx++)
+                    _externalLinkButton(
+                      key: Key(
+                        'member-exercise-external-link-${exercise.exerciseId}-$idx',
+                      ),
+                      url: externalUrls[idx],
+                    ),
+                ],
+              ),
+            ],
+            if (hasLibraryGuide) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: Key('member-exercise-guide-${exercise.exerciseId}'),
+                onPressed: () =>
+                    _openExerciseLibraryDetail(exercise, catalogItem),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _palette.primaryText,
+                  backgroundColor: _palette.metricPanelBg,
+                  side: BorderSide(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.42),
+                  ),
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                icon: Icon(
+                  hasLibraryVideo
+                      ? Icons.play_circle_outline_rounded
+                      : Icons.menu_book_outlined,
+                  size: 18,
+                ),
+                label: Text(
+                  hasLibraryVideo
+                      ? 'Xem video & hướng dẫn thư viện'
+                      : 'Xem hướng dẫn từ thư viện',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _externalLinkButton({required String url, Key? key}) {
+    final host = Uri.tryParse(url)?.host ?? 'Link';
+    return OutlinedButton.icon(
+      key: key,
+      onPressed: () => _openExternalUrl(url),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _palette.reflection,
+        backgroundColor: _palette.metricPanelBg,
+        side: BorderSide(color: _palette.metricPanelBorder),
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+      icon: const Icon(Icons.open_in_new_rounded, size: 17),
+      label: Text(
+        'Mở video tham khảo ($host)',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
   }

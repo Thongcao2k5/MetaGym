@@ -14,6 +14,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
@@ -139,7 +140,7 @@ void main() {
           ),
           label: '3.1 CoachTrainingPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsOneWidget);
+            expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsNothing);
             expect(find.text('Chọn hội viên tập luyện'), findsOneWidget);
             expect(find.text('Tổng quan giáo án tập'), findsOneWidget);
             expect(find.text('Chưa có lịch'), findsOneWidget);
@@ -215,7 +216,7 @@ void main() {
           ),
           label: '4.1 CoachNutritionPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsOneWidget);
+            expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsNothing);
             expect(find.text('Dinh dưỡng học viên'), findsOneWidget);
             expect(find.text('Tổng quan dinh dưỡng'), findsOneWidget);
             expect(find.text('Có thực đơn'), findsOneWidget);
@@ -292,7 +293,7 @@ void main() {
           () => CoachMemberPlansPage(member: member, service: trainingApi),
           label: '3.2 CoachMemberPlansPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsOneWidget);
+            expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsNothing);
             expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
             expect(
               find.text('Cập nhật giáo trình hiện tại'),
@@ -508,6 +509,118 @@ void main() {
         expect(savedFirstEx['restSeconds'], 75);
         expect(savedFirstEx['weightGuidance'], '24 kg/tay');
         expect(savedFirstEx['notes'], 'Hạ tạ chậm 3 giây');
+
+        // Verify library guide screen opens cleanly from detail page
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          wrapScreen(
+            CoachPlanDetailPage(
+              id: 'plan-active-1',
+              service: trainingApi,
+              memberId: 'm-1',
+              memberName: 'Nguyễn Minh Quân',
+            ),
+            theme: MetaGymTheme.dark,
+            textScale: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final guideBtn = find.byKey(const Key('plan-exercise-guide-ex-1'));
+        await tester.scrollUntilVisible(
+          guideBtn,
+          160,
+          scrollable: verticalScrollable().first,
+        );
+        await tester.ensureVisible(guideBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(guideBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Incline Dumbbell Press'), findsWidgets);
+        expect(find.textContaining('Kiểm soát pha hạ tạ'), findsWidgets);
+
+        // Verify adding 2nd session on same day + custom exercise + external video URL
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.pumpWidget(
+          wrapScreen(
+            CoachPlanFormPage(
+              memberId: 'm-1',
+              memberName: 'Nguyễn Minh Quân',
+              service: trainingApi,
+              plan: plan,
+            ),
+            theme: MetaGymTheme.dark,
+            textScale: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final formScroll2 = find
+            .descendant(
+              of: find.byKey(const Key('coach-plan-form-list')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        final mondayTab2 = find.byKey(const Key('plan-form-day-tab-0'));
+        await tester.scrollUntilVisible(
+          mondayTab2,
+          -200,
+          scrollable: formScroll2,
+        );
+        await tester.tap(mondayTab2);
+        await tester.pumpAndSettle();
+
+        final addSessionBtn = find.byKey(const Key('plan-add-session-0'));
+        await tester.ensureVisible(addSessionBtn);
+        await tester.tap(addSessionBtn);
+        await tester.pumpAndSettle();
+
+        final addCustomBtn = find.byKey(
+          const Key('plan-add-custom-exercise-0-1'),
+        );
+        await tester.scrollUntilVisible(
+          addCustomBtn,
+          180,
+          scrollable: formScroll2,
+        );
+        await tester.ensureVisible(addCustomBtn);
+        await tester.tap(addCustomBtn);
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('exercise-custom-name-0-s1-0')),
+          'Chạy bộ HIIT buổi sáng',
+        );
+        await tester.enterText(
+          find.byKey(const Key('exercise-reps-0-s1-0')),
+          '20 phút',
+        );
+        await tester.enterText(
+          find.byKey(const Key('exercise-notes-0-s1-0')),
+          'Xem https://youtu.be/dQw4w9WgXcQ trước khi tập',
+        );
+
+        await tester.scrollUntilVisible(
+          find.text('Lưu giáo trình'),
+          200,
+          scrollable: formScroll2,
+        );
+        await tester.ensureVisible(find.text('Lưu giáo trình'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Lưu giáo trình'));
+        await tester.pumpAndSettle();
+
+        final multiSessionDays = adapter.lastTrainingPayload?['days'] as List;
+        expect(multiSessionDays.length, 3);
+        final secondSessionOnMonday = multiSessionDays.firstWhere(
+          (d) => (d as Map)['dayNumber'] == 8,
+        ) as Map;
+        expect(
+          (secondSessionOnMonday['notes'] as String),
+          contains(kCustomExercisesMarker),
+        );
       },
     );
 

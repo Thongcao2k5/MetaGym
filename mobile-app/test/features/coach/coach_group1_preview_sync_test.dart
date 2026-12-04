@@ -170,7 +170,7 @@ void main() {
             () => CoachMembersPage(service: service),
             label: '1.2 CoachMembersPage',
             verifyPerViewport: (isDark) async {
-              expect(find.text('META GYM · COACH'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
               expect(find.text('Hội viên của tôi'), findsOneWidget);
               expect(find.text('Công suất phụ trách 1:1'), findsOneWidget);
               expect(find.text('Đang dạy'), findsOneWidget);
@@ -335,7 +335,8 @@ void main() {
             () => CoachMemberDetailPage(memberId: 'm-1', service: service),
             label: '1.3 CoachMemberDetailPage',
             verifyPerViewport: (isDark) async {
-              expect(find.text('HỒ SƠ HỘI VIÊN'), findsOneWidget);
+              expect(find.text('HỒ SƠ HỘI VIÊN'), findsNothing);
+              expect(find.text('Hồ sơ hội viên'), findsOneWidget);
               expect(find.text('Nguyễn Minh Quân'), findsWidgets);
               expect(find.byTooltip('Nhắn tin hội viên'), findsNothing);
               expect(find.text('Lịch dạy'), findsOneWidget);
@@ -384,7 +385,7 @@ void main() {
             ),
             label: '1.4 CoachNotificationsPage (Coach)',
             verifyPerViewport: (isDark) {
-              expect(find.text('META GYM · COACH'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
               expect(find.text('Thông báo'), findsOneWidget);
               expect(find.text('Lịch dạy'), findsOneWidget);
               expect(find.text('Học viên'), findsOneWidget);
