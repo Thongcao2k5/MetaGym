@@ -230,16 +230,52 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          final allFilterY = tester
+              .getTopLeft(find.byKey(const Key('members-filter-all')))
+              .dy;
+          expect(
+            tester
+                .getTopLeft(find.byKey(const Key('members-filter-active')))
+                .dy,
+            allFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('members-filter-missing-plans')),
+                )
+                .dy,
+            allFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(find.byKey(const Key('members-filter-paused')))
+                .dy,
+            allFilterY,
+          );
+
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-paused')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('members-filter-paused')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsNothing);
           expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
 
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-active')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('members-filter-active')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Phạm Quốc Bảo'), findsNothing);
 
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-all')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('members-filter-all')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
@@ -252,10 +288,38 @@ void main() {
           expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
           expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
 
+          final terminationFilterY = tester
+              .getTopLeft(find.byKey(const Key('termination-filter-all')))
+              .dy;
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('termination-filter-pending')),
+                )
+                .dy,
+            terminationFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('termination-filter-resolved')),
+                )
+                .dy,
+            terminationFilterY,
+          );
+
+          await tester.ensureVisible(
+            find.byKey(const Key('termination-filter-resolved')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('termination-filter-resolved')));
           await tester.pumpAndSettle();
           expect(find.text('Đỗ Khánh Linh'), findsNothing);
 
+          await tester.ensureVisible(
+            find.byKey(const Key('termination-filter-pending')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('termination-filter-pending')));
           await tester.pumpAndSettle();
           expect(find.text('Đỗ Khánh Linh'), findsOneWidget);

@@ -329,44 +329,53 @@ class _CoachMembersPageState extends State<CoachMembersPage> {
     required int missingPlansCount,
     required int pausedCount,
   }) {
-    final filters = <(_CoachMembersFilter, String, Key)>[
+    final filters = <(_CoachMembersFilter, String, int, Key)>[
       (
         _CoachMembersFilter.all,
-        'Tất cả ($totalCount)',
+        'Tất cả',
+        totalCount,
         const Key('members-filter-all'),
       ),
       (
         _CoachMembersFilter.active,
-        'Đang hoạt động ($activeCount)',
+        'Đang hoạt động',
+        activeCount,
         const Key('members-filter-active'),
       ),
       (
         _CoachMembersFilter.missingPlans,
-        'Thiếu giáo án ($missingPlansCount)',
+        'Thiếu giáo án',
+        missingPlansCount,
         const Key('members-filter-missing-plans'),
       ),
       if (pausedCount > 0)
         (
           _CoachMembersFilter.paused,
-          'Tạm dừng ($pausedCount)',
+          'Tạm dừng',
+          pausedCount,
           const Key('members-filter-paused'),
         ),
     ];
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final item in filters)
-            _MembersFilterPill(
-              key: item.$3,
-              label: item.$2,
-              selected: _filter == item.$1,
-              onTap: () => setState(() => _filter = item.$1),
-            ),
-        ],
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        child: Row(
+          children: [
+            for (var i = 0; i < filters.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              _MembersFilterPill(
+                key: filters[i].$4,
+                label: filters[i].$2,
+                count: filters[i].$3,
+                selected: _filter == filters[i].$1,
+                onTap: () => setState(() => _filter = filters[i].$1),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1270,12 +1279,14 @@ class _MembersCircleButton extends StatelessWidget {
 class _MembersFilterPill extends StatelessWidget {
   const _MembersFilterPill({
     required this.label,
+    required this.count,
     required this.selected,
     required this.onTap,
     super.key,
   });
 
   final String label;
+  final int count;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1292,11 +1303,17 @@ class _MembersFilterPill extends StatelessWidget {
     final fg = selected
         ? (isLight ? colors.chipActiveText : colors.textPrimary)
         : colors.textWarmMuted;
+    final badgeBg = selected
+        ? MetaGymTheme.brandOrange.withValues(alpha: isLight ? 0.16 : 0.24)
+        : colors.metricPanelBg;
+    final badgeFg = selected
+        ? (isLight ? colors.chipActiveText : colors.textPrimary)
+        : colors.textSecondary;
 
     return Semantics(
       button: true,
       selected: selected,
-      label: label,
+      label: '$label ($count)',
       child: Material(
         color: bg,
         shape: RoundedRectangleBorder(
@@ -1310,18 +1327,45 @@ class _MembersFilterPill extends StatelessWidget {
           splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.14),
           highlightColor: MetaGymTheme.brandOrange.withValues(alpha: 0.08),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: fg,
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                height: 1.2,
-                fontFeatures: MetaGymTheme.tabularFigures,
-              ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: badgeFg,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

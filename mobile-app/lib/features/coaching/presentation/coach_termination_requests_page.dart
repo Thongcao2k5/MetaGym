@@ -222,47 +222,57 @@ class _CoachTerminationRequestsPageState
                                 CoachingErrorBanner(message: _actionError!),
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 12),
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    _FilterPillChip(
-                                      key: const Key('termination-filter-all'),
-                                      label: 'Tất cả (${_requests.length})',
-                                      selected:
-                                          _filter == _TerminationPageFilter.all,
-                                      onTap: () => setState(
-                                        () =>
-                                            _filter = _TerminationPageFilter.all,
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  physics: const BouncingScrollPhysics(),
+                                  child: Row(
+                                    children: [
+                                      _FilterPillChip(
+                                        key: const Key(
+                                          'termination-filter-all',
+                                        ),
+                                        label: 'Tất cả',
+                                        count: _requests.length,
+                                        selected:
+                                            _filter ==
+                                            _TerminationPageFilter.all,
+                                        onTap: () => setState(
+                                          () => _filter =
+                                              _TerminationPageFilter.all,
+                                        ),
                                       ),
-                                    ),
-                                    _FilterPillChip(
-                                      key: const Key(
-                                        'termination-filter-pending',
-                                      ),
-                                      label: 'Chờ xử lý ($pendingCount)',
-                                      selected:
-                                          _filter ==
-                                          _TerminationPageFilter.pending,
-                                      onTap: () => setState(
-                                        () => _filter =
+                                      const SizedBox(width: 6),
+                                      _FilterPillChip(
+                                        key: const Key(
+                                          'termination-filter-pending',
+                                        ),
+                                        label: 'Chờ xử lý',
+                                        count: pendingCount,
+                                        selected:
+                                            _filter ==
                                             _TerminationPageFilter.pending,
+                                        onTap: () => setState(
+                                          () => _filter =
+                                              _TerminationPageFilter.pending,
+                                        ),
                                       ),
-                                    ),
-                                    _FilterPillChip(
-                                      key: const Key(
-                                        'termination-filter-resolved',
-                                      ),
-                                      label: 'Đã xử lý ($resolvedCount)',
-                                      selected:
-                                          _filter ==
-                                          _TerminationPageFilter.resolved,
-                                      onTap: () => setState(
-                                        () => _filter =
+                                      const SizedBox(width: 6),
+                                      _FilterPillChip(
+                                        key: const Key(
+                                          'termination-filter-resolved',
+                                        ),
+                                        label: 'Đã xử lý',
+                                        count: resolvedCount,
+                                        selected:
+                                            _filter ==
                                             _TerminationPageFilter.resolved,
+                                        onTap: () => setState(
+                                          () => _filter =
+                                              _TerminationPageFilter.resolved,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                               if (filtered.isEmpty)
@@ -338,42 +348,93 @@ class _CoachTerminationRequestsPageState
 class _FilterPillChip extends StatelessWidget {
   const _FilterPillChip({
     required this.label,
+    required this.count,
     required this.selected,
     required this.onTap,
     super.key,
   });
 
   final String label;
+  final int count;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? colors.chipActiveBg : colors.metricPanelBg,
-            borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
-            border: Border.all(
-              color: selected
-                  ? MetaGymTheme.brandOrange
-                  : colors.metricPanelBorder,
-              width: selected ? 1.25 : 1.0,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? colors.chipActiveText : colors.textWarmMuted,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              fontFeatures: MetaGymTheme.tabularFigures,
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final bg = selected
+        ? colors.chipActiveBg
+        : (isLight ? colors.surface : colors.liquidGlass);
+    final border = selected
+        ? MetaGymTheme.brandOrange
+        : (isLight ? colors.borderStrong : colors.liquidGlassBorder);
+    final fg = selected
+        ? (isLight ? colors.chipActiveText : colors.textPrimary)
+        : colors.textWarmMuted;
+    final badgeBg = selected
+        ? MetaGymTheme.brandOrange.withValues(alpha: isLight ? 0.16 : 0.24)
+        : colors.metricPanelBg;
+    final badgeFg = selected
+        ? (isLight ? colors.chipActiveText : colors.textPrimary)
+        : colors.textSecondary;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label ($count)',
+      child: Material(
+        color: bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+          side: BorderSide(color: border, width: selected ? 1.2 : 1.0),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+          splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.14),
+          highlightColor: MetaGymTheme.brandOrange.withValues(alpha: 0.08),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    height: 1.2,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Container(
+                  constraints: const BoxConstraints(minWidth: 18),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeBg,
+                    borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: badgeFg,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
