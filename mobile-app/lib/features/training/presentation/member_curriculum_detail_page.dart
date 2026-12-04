@@ -859,7 +859,7 @@ class _MemberCurriculumDetailPageState
                           ),
                         ),
                         child: Text(
-                          '${summarizeMuscleFocuses(dayFocuses)} · ${isPosteriorMuscleView(dayFocuses) ? 'Mặt sau' : 'Mặt trước'}',
+                          '${summarizeMuscleFocuses(dayFocuses)} · ${muscleViewOrientationLabel(dayFocuses)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
@@ -205,6 +207,8 @@ Set<MuscleFocus> resolveMuscleFocusSet(
       combined.contains('plank') ||
       combined.contains('gập bụng') ||
       combined.contains('cơ lõi') ||
+      combined.contains('cơ trọng tâm') ||
+      combined.contains('trọng tâm') ||
       combined.contains('crunch') ||
       combined.contains('sit up') ||
       combined.contains('sit-up') ||
@@ -280,6 +284,339 @@ bool isPosteriorMuscleView(Set<MuscleFocus> targets) {
   }
   return targets.contains(MuscleFocus.back) ||
       targets.contains(MuscleFocus.glutes);
+}
+
+/// Returns `true` when [targets] includes at least one anterior muscle focus.
+bool hasFrontMuscleTargets(Set<MuscleFocus> targets) {
+  final active = targets.where((item) => item != MuscleFocus.none);
+  return active.any(
+    (item) =>
+        item == MuscleFocus.chest ||
+        item == MuscleFocus.shoulders ||
+        item == MuscleFocus.arms ||
+        item == MuscleFocus.core ||
+        item == MuscleFocus.legs ||
+        item == MuscleFocus.upper ||
+        item == MuscleFocus.full ||
+        item == MuscleFocus.cardio,
+  );
+}
+
+/// Returns `true` when [targets] includes a posterior muscle focus (`back` or `glutes`)
+/// without selecting `full`.
+bool hasBackMuscleTargets(Set<MuscleFocus> targets) {
+  final active = targets.where((item) => item != MuscleFocus.none).toSet();
+  if (active.contains(MuscleFocus.full)) return false;
+  return active.contains(MuscleFocus.back) ||
+      active.contains(MuscleFocus.glutes);
+}
+
+/// Returns `true` when both anterior and posterior muscle views are needed to
+/// display all selected [targets].
+bool hasDualMuscleView(Set<MuscleFocus> targets) =>
+    hasFrontMuscleTargets(targets) && hasBackMuscleTargets(targets);
+
+/// Display orientation label for [targets]: `'Mặt trước'`, `'Mặt sau'`, or
+/// `'Mặt trước & Mặt sau'` when both sides are targeted.
+String muscleViewOrientationLabel(Set<MuscleFocus> targets) {
+  if (hasDualMuscleView(targets)) return 'Mặt trước & Mặt sau';
+  return isPosteriorMuscleView(targets) ? 'Mặt sau' : 'Mặt trước';
+}
+
+/// Exact 0-based `<path>` indices in `assets/svg/muscles/default.svg`
+/// corresponding to each anterior [MuscleFocus].
+const Map<MuscleFocus, Set<int>> _frontMuscleHotPathIndices = {
+  MuscleFocus.chest: {11, 12, 17},
+  MuscleFocus.shoulders: {5, 6, 9, 10},
+  MuscleFocus.arms: {13, 14, 15, 16, 31, 32, 35, 38, 41, 42, 47, 48},
+  MuscleFocus.core: {
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    33,
+    34,
+    36,
+    37,
+    39,
+    40,
+    45,
+    46,
+    49,
+    50,
+  },
+  MuscleFocus.legs: {
+    43,
+    44,
+    51,
+    52,
+    53,
+    54,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+  },
+  MuscleFocus.upper: {
+    5,
+    6,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    31,
+    32,
+    35,
+    38,
+    41,
+    42,
+    47,
+    48,
+  },
+  MuscleFocus.full: {
+    5,
+    6,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+  },
+  MuscleFocus.cardio: {11, 12, 17},
+};
+
+/// Exact 0-based `<path>` indices in `assets/svg/muscles/default_back.svg`
+/// for primary posterior muscle groups (`back`, `glutes`).
+const Map<MuscleFocus, Set<int>> _primaryBackHotPathIndices = {
+  MuscleFocus.back: {
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    20,
+    21,
+    30,
+    31,
+    32,
+    33,
+  },
+  MuscleFocus.glutes: {34, 35, 40, 41, 49, 50, 52, 53, 54, 55},
+};
+
+/// Secondary rear `<path>` indices highlighted on `default_back.svg` when the
+/// posterior view is shown alongside front muscle groups.
+const Map<MuscleFocus, Set<int>> _secondaryBackHotPathIndices = {
+  MuscleFocus.shoulders: {6, 7, 10, 11, 12, 13},
+  MuscleFocus.arms: {16, 17, 18, 19},
+  MuscleFocus.legs: {
+    40,
+    41,
+    49,
+    50,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+  },
+};
+
+const List<String> _cardioOverlayPaths = [
+  '  <path d="M48 92H73L80 72L89 110L97 80L103 92H132" stroke="#FF5E36" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  '  <path d="M48 92H73L80 72L89 110L97 80L103 92H132" stroke="#FFF6F2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+];
+
+final RegExp _svgPathTagPattern = RegExp(r'<path\b[^>]*>');
+
+/// Returns the union of anterior hot `<path>` indices for [targets].
+Set<int> frontHotPathIndicesFor(Set<MuscleFocus> targets) {
+  final result = <int>{};
+  for (final target in targets) {
+    final indices = _frontMuscleHotPathIndices[target];
+    if (indices != null) result.addAll(indices);
+  }
+  return result;
+}
+
+/// Returns the union of posterior hot `<path>` indices for [targets].
+Set<int> backHotPathIndicesFor(Set<MuscleFocus> targets) {
+  final active = targets.where((item) => item != MuscleFocus.none).toSet();
+  final result = <int>{};
+  for (final target in active) {
+    final primary = _primaryBackHotPathIndices[target];
+    if (primary != null) result.addAll(primary);
+  }
+  if (hasBackMuscleTargets(active)) {
+    for (final target in active) {
+      final secondary = _secondaryBackHotPathIndices[target];
+      if (secondary != null) result.addAll(secondary);
+    }
+  }
+  return result;
+}
+
+/// Applies orange hot highlight styling to [hotPathIndices] inside [baseSvg].
+String composeMuscleAnatomySvg({
+  required String baseSvg,
+  required Set<int> hotPathIndices,
+  required String muscleGradientId,
+  required String hotGradientId,
+  List<String> extraOverlayPaths = const [],
+}) {
+  if (hotPathIndices.isEmpty && extraOverlayPaths.isEmpty) return baseSvg;
+
+  var pathIndex = 0;
+  final neutralFill = 'fill="url(#$muscleGradientId)"';
+  final hotFill =
+      'fill="url(#$hotGradientId)" stroke="#FFA88E" stroke-width="0.65"';
+
+  var composed = baseSvg.replaceAllMapped(_svgPathTagPattern, (match) {
+    final currentIndex = pathIndex++;
+    final tag = match.group(0)!;
+    if (!hotPathIndices.contains(currentIndex)) return tag;
+    return tag.replaceFirst(neutralFill, hotFill);
+  });
+
+  if (extraOverlayPaths.isNotEmpty) {
+    final overlayMarkup = '${extraOverlayPaths.join('\n')}\n</svg>';
+    composed = composed.replaceFirst('</svg>', overlayMarkup);
+  }
+  return composed;
+}
+
+/// Composes the anterior full-body SVG highlighting all front targets in [targets].
+String composeFrontMuscleSvg(String defaultFrontSvg, Set<MuscleFocus> targets) {
+  final active = targets.where((item) => item != MuscleFocus.none).toSet();
+  return composeMuscleAnatomySvg(
+    baseSvg: defaultFrontSvg,
+    hotPathIndices: frontHotPathIndicesFor(active),
+    muscleGradientId: 'mus-default-muscle',
+    hotGradientId: 'mus-default-hot',
+    extraOverlayPaths: active.contains(MuscleFocus.cardio)
+        ? _cardioOverlayPaths
+        : const [],
+  );
+}
+
+/// Composes the posterior full-body SVG highlighting all back targets in [targets].
+String composeBackMuscleSvg(String defaultBackSvg, Set<MuscleFocus> targets) {
+  final active = targets.where((item) => item != MuscleFocus.none).toSet();
+  return composeMuscleAnatomySvg(
+    baseSvg: defaultBackSvg,
+    hotPathIndices: backHotPathIndicesFor(active),
+    muscleGradientId: 'mus-default-back-muscle',
+    hotGradientId: 'mus-default-back-hot',
+  );
 }
 
 /// Human-readable label summarizing one or more selected [targets].
@@ -413,13 +750,19 @@ class MuscleAnatomyTile extends StatelessWidget {
               : null,
         ),
         child: Center(
-          child: MetaGymSvgIcon(
-            resolveMuscleSvgAsset(targets),
-            width: width - 6,
-            height: height - 6,
-            fit: BoxFit.contain,
-            adaptForLightMode: false,
-          ),
+          child: targets.length > 1 && !targets.contains(MuscleFocus.full)
+              ? _CompositeMuscleAnatomyGraphic(
+                  targets: targets,
+                  width: width - 6,
+                  height: height - 6,
+                )
+              : MetaGymSvgIcon(
+                  resolveMuscleSvgAsset(targets),
+                  width: width - 6,
+                  height: height - 6,
+                  fit: BoxFit.contain,
+                  adaptForLightMode: false,
+                ),
         ),
       ),
     );
@@ -471,9 +814,10 @@ class MuscleFocusPicker extends StatelessWidget {
     final previewTargets = explicitTargets.isNotEmpty
         ? explicitTargets
         : inferredTargets;
+    final dualView = hasDualMuscleView(previewTargets);
     final viewLabel = previewTargets.isEmpty
         ? 'Mặc định (Toàn thân)'
-        : '${summarizeMuscleFocuses(previewTargets)} · ${isPosteriorMuscleView(previewTargets) ? 'Mặt sau' : 'Mặt trước'}';
+        : '${summarizeMuscleFocuses(previewTargets)} · ${muscleViewOrientationLabel(previewTargets)}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +826,7 @@ class MuscleFocusPicker extends StatelessWidget {
           children: [
             MuscleAnatomyTile(
               focuses: previewTargets,
-              width: 54,
+              width: dualView ? 72 : 54,
               height: 64,
               selected: previewTargets.isNotEmpty,
             ),
@@ -546,6 +890,173 @@ class MuscleFocusPicker extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Preloads the shared front & back SVG body templates used for exact
+/// multi-muscle orange compositing so composite tiles render on first frame.
+Future<void> preloadMuscleAnatomyTemplates([AssetBundle? bundle]) =>
+    _CompositeMuscleAnatomyGraphicState.preloadAll(bundle);
+
+class _CompositeMuscleAnatomyGraphic extends StatefulWidget {
+  const _CompositeMuscleAnatomyGraphic({
+    required this.targets,
+    required this.width,
+    required this.height,
+  });
+
+  final Set<MuscleFocus> targets;
+  final double width;
+  final double height;
+
+  @override
+  State<_CompositeMuscleAnatomyGraphic> createState() =>
+      _CompositeMuscleAnatomyGraphicState();
+}
+
+class _CompositeMuscleAnatomyGraphicState
+    extends State<_CompositeMuscleAnatomyGraphic> {
+  static final Map<String, String> _baseSvgCache = {};
+  static final Map<String, String> _composedSvgCache = {};
+  static Future<void>? _preloadFuture;
+
+  static Future<void> preloadAll([AssetBundle? bundle]) {
+    final loader = bundle ?? rootBundle;
+    return _preloadFuture ??= () async {
+      _baseSvgCache[MetaGymIcons.musclesDefault] ??= await loader.loadString(
+        MetaGymIcons.musclesDefault,
+      );
+      _baseSvgCache[MetaGymIcons.defaultBack] ??= await loader.loadString(
+        MetaGymIcons.defaultBack,
+      );
+    }();
+  }
+
+  String _cacheKey(String side) {
+    final sortedNames = widget.targets.map((e) => e.name).toList()..sort();
+    return '$side:${sortedNames.join(',')}';
+  }
+
+  String? _buildSvgForSide(String side, String assetPath) {
+    final key = _cacheKey(side);
+    final cached = _composedSvgCache[key];
+    if (cached != null) return cached;
+    final base = _baseSvgCache[assetPath];
+    if (base == null) return null;
+    final composed = side == 'front'
+        ? composeFrontMuscleSvg(base, widget.targets)
+        : composeBackMuscleSvg(base, widget.targets);
+    _composedSvgCache[key] = composed;
+    return composed;
+  }
+
+  Future<void> _ensureBaseSvgsLoaded() async {
+    final needFront = hasFrontMuscleTargets(widget.targets);
+    final needBack = hasBackMuscleTargets(widget.targets);
+    final missingFront =
+        needFront && !_baseSvgCache.containsKey(MetaGymIcons.musclesDefault);
+    final missingBack =
+        needBack && !_baseSvgCache.containsKey(MetaGymIcons.defaultBack);
+    if (!missingFront && !missingBack) return;
+
+    try {
+      await preloadAll();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Fallback to static asset when bundle templates are unavailable.
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureBaseSvgsLoaded();
+  }
+
+  @override
+  void didUpdateWidget(covariant _CompositeMuscleAnatomyGraphic oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.targets.length != widget.targets.length ||
+        !oldWidget.targets.containsAll(widget.targets)) {
+      _ensureBaseSvgsLoaded();
+    }
+  }
+
+  Widget _buildFallback() => MetaGymSvgIcon(
+    resolveMuscleSvgAsset(widget.targets),
+    width: widget.width,
+    height: widget.height,
+    fit: BoxFit.contain,
+    adaptForLightMode: false,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final needFront = hasFrontMuscleTargets(widget.targets);
+    final needBack = hasBackMuscleTargets(widget.targets);
+    final frontSvg = needFront
+        ? _buildSvgForSide('front', MetaGymIcons.musclesDefault)
+        : null;
+    final backSvg = needBack
+        ? _buildSvgForSide('back', MetaGymIcons.defaultBack)
+        : null;
+
+    if (needFront && frontSvg == null || needBack && backSvg == null) {
+      return _buildFallback();
+    }
+
+    if (frontSvg != null && backSvg != null) {
+      return SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Expanded(
+              child: SvgPicture.string(
+                frontSvg,
+                key: const ValueKey('muscle-composite-front'),
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Expanded(
+              child: SvgPicture.string(
+                backSvg,
+                key: const ValueKey('muscle-composite-back'),
+                fit: BoxFit.contain,
+                excludeFromSemantics: true,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (frontSvg != null) {
+      return SvgPicture.string(
+        frontSvg,
+        key: const ValueKey('muscle-composite-front'),
+        width: widget.width,
+        height: widget.height,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      );
+    }
+
+    if (backSvg != null) {
+      return SvgPicture.string(
+        backSvg,
+        key: const ValueKey('muscle-composite-back'),
+        width: widget.width,
+        height: widget.height,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+      );
+    }
+
+    return _buildFallback();
   }
 }
 
