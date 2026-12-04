@@ -232,7 +232,7 @@ void main() {
       await tester.tap(openMealBtn);
       await flushAsyncAndPump(tester);
       expect(find.byType(MealPlansPage), findsOneWidget);
-      expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
+      expect(find.byKey(const Key('meal-edit-notes-btn')), findsOneWidget);
     });
 
     testWidgets('CoachMemberDetailPage links Giáo trình, Thực đơn and Lịch dạy', (tester) async {

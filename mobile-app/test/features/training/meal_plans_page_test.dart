@@ -36,6 +36,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Thiết kế thực đơn'), findsOneWidget);
+      expect(find.text('Thực đơn tuần'), findsNothing);
+      // Initial selection jumps to the first day/meal that has dishes (T2 · Trưa).
+      expect(find.byKey(const Key('meal-panel-LUNCH')), findsOneWidget);
       expect(find.text('Ức gà áp chảo'), findsOneWidget);
 
       await tester.ensureVisible(find.text('Thêm món (T2)'));
@@ -55,11 +58,18 @@ void main() {
 
       expect(find.text('Ức gà áp chảo'), findsNWidgets(2));
 
+      // Switching meal tabs shows the corresponding meal panel.
+      await tester.tap(find.byKey(const Key('meal-type-tab-BREAKFAST')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('meal-panel-BREAKFAST')), findsOneWidget);
+      expect(find.text('Chưa có món ăn cho bữa này.'), findsOneWidget);
+
       await tester.ensureVisible(find.text('Lưu thực đơn'));
       await tester.tap(find.text('Lưu thực đơn'));
       await tester.pumpAndSettle();
 
       expect(adapter.savedCount, 1);
+      expect(adapter.lastSavedTitle, 'Thực đơn tăng cơ');
       expect(tester.takeException(), isNull);
     },
   );
@@ -90,9 +100,7 @@ void main() {
     expect(find.text('Thực đơn 7 ngày'), findsOneWidget);
     expect(find.text('Thực đơn tăng cơ'), findsOneWidget);
     expect(find.text('Đang áp dụng'), findsOneWidget);
-    await tester.ensureVisible(find.text('T2'));
-    await tester.tap(find.text('T2'));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('meal-plan-calendar')), findsOneWidget);
     expect(find.text('Ức gà áp chảo'), findsOneWidget);
     expect(find.textContaining('150 g'), findsOneWidget);
     expect(find.textContaining('248 kcal'), findsWidgets);
@@ -102,6 +110,7 @@ void main() {
 
 class _MealPlanAdapter implements HttpClientAdapter {
   int savedCount = 0;
+  String? lastSavedTitle;
 
   @override
   Future<ResponseBody> fetch(
@@ -112,6 +121,8 @@ class _MealPlanAdapter implements HttpClientAdapter {
     if (options.method == 'PUT' &&
         options.path == '/coach/meal-plans/member-1') {
       savedCount++;
+      final body = options.data;
+      if (body is Map) lastSavedTitle = body['title'] as String?;
       return _json({'id': 'mp-1', 'title': 'Thực đơn tăng cơ', 'items': []});
     }
     final Object data = switch (options.path) {

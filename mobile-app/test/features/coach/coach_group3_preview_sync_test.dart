@@ -268,7 +268,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(MealPlansPage), findsOneWidget);
         expect(find.text('Thiết kế thực đơn'), findsOneWidget);
-        expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
+        expect(find.byKey(const Key('meal-edit-notes-btn')), findsOneWidget);
       },
     );
 
@@ -725,30 +725,32 @@ void main() {
           label: '4.2 MealPlansPage Coach',
           verifyPerViewport: (isDark) async {
             expect(find.text('Thiết kế thực đơn'), findsOneWidget);
-            expect(find.text('Chế độ Coach'), findsOneWidget);
+            // Weekly hero card & principles card removed; schedule calendar replaces day chips.
+            expect(find.text('Thực đơn tuần'), findsNothing);
+            expect(find.text('Chế độ Coach'), findsNothing);
+            expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsNothing);
+            expect(find.byKey(const Key('meal-edit-notes-btn')), findsOneWidget);
+            expect(find.byKey(const Key('meal-plan-calendar')), findsOneWidget);
             expect(find.text('TB kcal/ngày'), findsOneWidget);
-            expect(find.text('Sáng · Trưa · Tối'), findsOneWidget);
-            expect(find.text('Ngày T2 – CN'), findsOneWidget);
-            await tester.scrollUntilVisible(
-              find.text('Nguyên tắc & Ghi chú ăn uống'),
-              160,
-              scrollable: verticalScrollable().first,
+            final breakfastTab = find.byKey(
+              const Key('meal-type-tab-BREAKFAST'),
             );
-            expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
-            final mealTab1 = find.byKey(const Key('meal-day-tab-1'));
             await tester.scrollUntilVisible(
-              mealTab1,
+              breakfastTab,
               160,
               scrollable: verticalScrollable().first,
             );
             await tester.pumpAndSettle();
-            final firstMealTabY = tester.getTopLeft(mealTab1).dy;
-            for (var d = 2; d <= 7; d++) {
+            final firstMealTabY = tester.getTopLeft(breakfastTab).dy;
+            for (final meal in ['LUNCH', 'DINNER', 'SNACK']) {
               expect(
-                tester.getTopLeft(find.byKey(Key('meal-day-tab-$d'))).dy,
+                tester.getTopLeft(find.byKey(Key('meal-type-tab-$meal'))).dy,
                 firstMealTabY,
               );
             }
+            await tester.tap(find.byKey(const Key('meal-type-tab-DINNER')));
+            await tester.pumpAndSettle();
+            expect(find.byKey(const Key('meal-panel-DINNER')), findsOneWidget);
           },
         );
 
@@ -798,11 +800,6 @@ void main() {
         await tester.pumpAndSettle();
 
         final notesBtn = find.byKey(const Key('meal-edit-notes-btn'));
-        await tester.scrollUntilVisible(
-          notesBtn,
-          160,
-          scrollable: verticalScrollable().first,
-        );
         await tester.tap(notesBtn);
         await tester.pumpAndSettle();
         await tester.enterText(
