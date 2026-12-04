@@ -343,9 +343,17 @@ void main() {
             expect(find.text('Chi tiết giáo trình'), findsOneWidget);
             expect(find.text('Đã công bố · Phiên bản 3'), findsOneWidget);
             expect(find.text('1. Incline Dumbbell Press'), findsOneWidget);
+            expect(find.text('Bữa ăn'), findsNothing);
+            expect(find.text('Lịch ăn'), findsNothing);
+
+            final day1Tab = find.byKey(const Key('plan-detail-day-tab-0'));
+            final day2Tab = find.byKey(const Key('plan-detail-day-tab-1'));
+            expect(
+              tester.getTopLeft(day2Tab).dy,
+              tester.getTopLeft(day1Tab).dy,
+            );
 
             // Switch to Day 2
-            final day2Tab = find.byKey(const Key('plan-detail-day-tab-1'));
             await tester.ensureVisible(day2Tab);
             await tester.pumpAndSettle();
             await tester.tap(day2Tab);

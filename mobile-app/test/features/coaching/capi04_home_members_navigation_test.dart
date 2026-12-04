@@ -15,7 +15,7 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
 import 'package:meta_gym_app/features/messaging/presentation/chat_detail_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
 
@@ -176,8 +176,20 @@ void main() {
 
       // Roster loaded 5 members (4 ACTIVE, 1 PAUSED)
       expect(find.text('5 / 8 suất'), findsOneWidget);
-      expect(find.text('Hiệu lực (4)'), findsOneWidget);
-      expect(find.text('Tạm dừng (1)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('members-filter-active')),
+          matching: find.text('4'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('members-filter-paused')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
 
       // Refresh failure on roster keeps existing 5 members visible alongside error + retry
       adapter.failMembers = true;
@@ -222,18 +234,19 @@ void main() {
       expect(find.text('TEST Coach · Mai Anh'), findsNothing);
       await _popTopPage(tester, CoachSessionsPage);
 
-      // Open Giáo trình -> CoachMemberPlansPage with exact memberId
-      await tester.tap(find.text('Giáo trình'));
+      // Open Giáo trình -> CoachPlanDetailPage directly with exact memberId
+      await tester.tap(find.text('Giáo án tập luyện'));
       await tester.pumpAndSettle();
-      expect(find.byType(CoachMemberPlansPage), findsOneWidget);
-      final plansPage = tester.widget<CoachMemberPlansPage>(
-        find.byType(CoachMemberPlansPage),
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
+      final planDetailPage = tester.widget<CoachPlanDetailPage>(
+        find.byType(CoachPlanDetailPage),
       );
-      expect(plansPage.member.memberId, 'member-active-1');
-      await _popTopPage(tester, CoachMemberPlansPage);
+      expect(planDetailPage.memberId, 'member-active-1');
+      expect(planDetailPage.readOnly, isFalse);
+      await _popTopPage(tester, CoachPlanDetailPage);
 
       // Open Thực đơn -> MealPlansPage with exact memberId & editable=true
-      await tester.tap(find.text('Thực đơn'));
+      await tester.tap(find.text('Thực đơn dinh dưỡng'));
       await tester.pumpAndSettle();
       expect(find.byType(MealPlansPage), findsOneWidget);
       final mealPage = tester.widget<MealPlansPage>(find.byType(MealPlansPage));

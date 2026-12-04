@@ -68,11 +68,13 @@ String _mealAssetFor(String mealType) => switch (mealType) {
 class TrainingPlanContent extends StatefulWidget {
   const TrainingPlanContent({
     required this.plan,
+    this.showMeals = false,
     this.useSolidGlassFallback = false,
     super.key,
   });
 
   final TrainingPlan plan;
+  final bool showMeals;
   final bool useSolidGlassFallback;
 
   @override
@@ -225,14 +227,16 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
                         valueColor: MetaGymTheme.brandOrange,
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _HeroMetricTile(
-                        value: '$totalMeals',
-                        label: 'Bữa ăn',
-                        valueColor: colors.success,
+                    if (widget.showMeals) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _HeroMetricTile(
+                          value: '$totalMeals',
+                          label: 'Bữa ăn',
+                          valueColor: colors.success,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -254,26 +258,31 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
             ),
           )
         else ...[
-          // Day Switcher Tabs (Wrap to avoid horizontal scroll conflicts and overflow)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (var i = 0; i < plan.days.length; i++)
-                _DayFilterChip(
-                  key: Key('plan-detail-day-tab-$i'),
-                  label:
-                      'Ngày ${plan.days[i].dayNumber} · ${plan.days[i].title}',
-                  selected: _selectedDayIndex == i,
-                  onTap: () => setState(() => _selectedDayIndex = i),
-                ),
-            ],
+          // Single-row Day Switcher Pill Rail
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                for (var i = 0; i < plan.days.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  _DayFilterChip(
+                    key: Key('plan-detail-day-tab-$i'),
+                    label: 'Ngày ${plan.days[i].dayNumber}',
+                    subtitle: plan.days[i].title.trim(),
+                    selected: _selectedDayIndex == i,
+                    onTap: () => setState(() => _selectedDayIndex = i),
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 14),
           if (selectedDay != null)
             _SelectedDaySection(
               useSolidGlassFallback: widget.useSolidGlassFallback,
               day: selectedDay,
+              showMeals: widget.showMeals,
               colors: colors,
               isLight: isLight,
             ),
@@ -322,7 +331,7 @@ class _HeroMetricTile extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -335,12 +344,14 @@ class _HeroMetricTile extends StatelessWidget {
 class _DayFilterChip extends StatelessWidget {
   const _DayFilterChip({
     required this.label,
+    this.subtitle = '',
     required this.selected,
     required this.onTap,
     super.key,
   });
 
   final String label;
+  final String subtitle;
   final bool selected;
   final VoidCallback onTap;
 
@@ -349,6 +360,9 @@ class _DayFilterChip extends StatelessWidget {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final radius = BorderRadius.circular(999);
+    final textColor = selected
+        ? (isLight ? colors.primaryText : colors.chipActiveText)
+        : colors.textSecondary;
 
     return Material(
       color: selected
@@ -368,30 +382,48 @@ class _DayFilterChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 44, maxWidth: 210),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            child: Center(
+              widthFactor: 1.0,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
                     label,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
                     style: TextStyle(
-                      color: selected
-                          ? (isLight
-                                ? colors.primaryText
-                                : colors.chipActiveText)
-                          : colors.textSecondary,
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: textColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
                       fontFeatures: MetaGymTheme.tabularFigures,
                     ),
                   ),
-                ),
-              ],
+                  if (subtitle.isNotEmpty) ...[
+                    Flexible(
+                      child: Text(
+                        ' · $subtitle',
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? textColor
+                              : colors.textWarmMuted,
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -404,11 +436,13 @@ class _SelectedDaySection extends StatelessWidget {
   const _SelectedDaySection({
     required this.useSolidGlassFallback,
     required this.day,
+    required this.showMeals,
     required this.colors,
     required this.isLight,
   });
 
   final TrainingDay day;
+  final bool showMeals;
   final MetaGymColors colors;
   final bool isLight;
 
@@ -483,7 +517,7 @@ class _SelectedDaySection extends StatelessWidget {
                         day.notes!.trim(),
                         style: TextStyle(
                           color: colors.textWarmMuted,
-                          fontSize: 12.5,
+                          fontSize: 12,
                           height: 1.4,
                         ),
                       ),
@@ -544,117 +578,119 @@ class _SelectedDaySection extends StatelessWidget {
               isLight: isLight,
             ),
 
-        // Day Meals
-        const SizedBox(height: 4),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Lịch ăn',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                '${day.meals.length} bữa',
-                style: TextStyle(
-                  color: colors.success,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: MetaGymTheme.tabularFigures,
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (day.meals.isEmpty)
-          MetaGymGlassCard(
-            solid: useSolidGlassFallback,
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              'Coach chưa xếp lịch ăn cho ngày này.',
-              style: TextStyle(color: colors.textSecondary, fontSize: 13),
-            ),
-          )
-        else
-          MetaGymGlassCard(
-            solid: useSolidGlassFallback,
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        if (showMeals) ...[
+          // Day Meals
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
               children: [
-                for (var m = 0; m < day.meals.length; m++) ...[
-                  if (m > 0)
-                    Divider(
-                      color: colors.border.withValues(alpha: 0.6),
-                      height: 16,
+                Expanded(
+                  child: Text(
+                    'Lịch ăn',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: colors.success.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        alignment: Alignment.center,
-                        child: MetaGymIcon(
-                          _mealAssetFor(day.meals[m].mealType),
-                          size: 18,
-                          color: colors.success,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${day.meals[m].typeLabel}${day.meals[m].scheduledTime == null ? '' : ' · ${day.meals[m].scheduledTime}'}',
-                              style: TextStyle(
-                                color: colors.textWarmMuted,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: MetaGymTheme.tabularFigures,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              day.meals[m].title,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (day.meals[m].notes?.trim().isNotEmpty ==
-                                true) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                day.meals[m].notes!.trim(),
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 12,
-                                  height: 1.35,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
                   ),
-                ],
+                ),
+                Text(
+                  '${day.meals.length} bữa',
+                  style: TextStyle(
+                    color: colors.success,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
+                ),
               ],
             ),
           ),
+          if (day.meals.isEmpty)
+            MetaGymGlassCard(
+              solid: useSolidGlassFallback,
+              padding: const EdgeInsets.all(14),
+              child: Text(
+                'Coach chưa xếp lịch ăn cho ngày này.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 13),
+              ),
+            )
+          else
+            MetaGymGlassCard(
+              solid: useSolidGlassFallback,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var m = 0; m < day.meals.length; m++) ...[
+                    if (m > 0)
+                      Divider(
+                        color: colors.border.withValues(alpha: 0.6),
+                        height: 16,
+                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: colors.success.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          alignment: Alignment.center,
+                          child: MetaGymIcon(
+                            _mealAssetFor(day.meals[m].mealType),
+                            size: 18,
+                            color: colors.success,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${day.meals[m].typeLabel}${day.meals[m].scheduledTime == null ? '' : ' · ${day.meals[m].scheduledTime}'}',
+                                style: TextStyle(
+                                  color: colors.textWarmMuted,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: MetaGymTheme.tabularFigures,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                day.meals[m].title,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (day.meals[m].notes?.trim().isNotEmpty ==
+                                  true) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  day.meals[m].notes!.trim(),
+                                  style: TextStyle(
+                                    color: colors.textSecondary,
+                                    fontSize: 12,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -724,7 +760,7 @@ class _ExerciseDetailCard extends StatelessWidget {
                         '$index. ${exercise.exerciseName}',
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontSize: 14.5,
+                          fontSize: 15,
                           fontWeight: FontWeight.w700,
                           height: 1.3,
                         ),
@@ -745,7 +781,7 @@ class _ExerciseDetailCard extends StatelessWidget {
                     summaryParts.join(' · '),
                     style: TextStyle(
                       color: MetaGymTheme.brandOrange,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       fontFeatures: MetaGymTheme.tabularFigures,
                       height: 1.35,
@@ -758,7 +794,7 @@ class _ExerciseDetailCard extends StatelessWidget {
                     exercise.instructions!.trim(),
                     style: TextStyle(
                       color: colors.textWarmMuted,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       height: 1.4,
                     ),
                   ),

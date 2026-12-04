@@ -22,7 +22,7 @@ import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 
 class _MemberTrainingSummary {
@@ -392,8 +392,12 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute(
-          builder: (_) =>
-              CoachMemberPlansPage(member: member, service: resolvedService),
+          builder: (_) => CoachPlanDetailPage(
+            service: resolvedService,
+            memberId: member.memberId,
+            memberName: member.memberFullName,
+            readOnly: member.status != 'ACTIVE',
+          ),
         ),
       );
       if (mounted) await _load();

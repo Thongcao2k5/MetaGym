@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CoachPlanDetailPage), findsOneWidget);
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
-      expect(find.byKey(const Key('plan-detail-header-edit')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
       expect(find.text('Chỉnh sửa giáo trình'), findsOneWidget);
 
       // 3. Fresh ACTIVE member -> open ARCHIVED plan -> detail is read-only
@@ -193,6 +193,74 @@ void main() {
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
       expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'CoachPlanDetailPage(memberId) loads ACTIVE plan directly, opens ARCHIVED history sheet read-only, and renders empty state + Create CTA when no plans exist',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _Capi06MockAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final service = CoachTrainingApi(api);
+
+      // 1. Direct memberId mode: loads ACTIVE plan directly, hides Bữa ăn/Lịch ăn, shows History icon
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MetaGymTheme.dark,
+          home: CoachPlanDetailPage(
+            memberId: 'member-1',
+            memberName: 'Nguyễn Thanh Bình',
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Giáo án V2 Active'), findsOneWidget);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.text('Bữa ăn'), findsNothing);
+      expect(find.text('Lịch ăn'), findsNothing);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
+      expect(find.byKey(const Key('plan-detail-edit-active-btn')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-history')), findsOneWidget);
+
+      // Open ARCHIVED history sheet and open read-only archived plan
+      await tester.tap(find.byKey(const Key('plan-detail-header-history')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lịch sử giáo trình'), findsOneWidget);
+      expect(find.text('Giáo án V1 Archived'), findsOneWidget);
+
+      await tester.tap(find.text('Giáo án V1 Archived'));
+      await tester.pumpAndSettle();
+      expect(find.text('Giáo án V1 Archived'), findsWidgets);
+      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+      expect(find.byKey(const Key('plan-detail-create-btn')), findsNothing);
+
+      // 2. Empty plans -> renders empty state + Tạo giáo trình CTA, hides history button
+      adapter.emptyPlans = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: MetaGymTheme.dark,
+          home: CoachPlanDetailPage(
+            memberId: 'member-empty',
+            memberName: 'Trần Minh Anh',
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chưa có giáo trình tập luyện'), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-create-btn')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-history')), findsNothing);
     },
   );
 
@@ -294,6 +362,7 @@ void main() {
 
 class _Capi06MockAdapter implements HttpClientAdapter {
   bool failGetPlans = false;
+  bool emptyPlans = false;
   final List<Map<String, dynamic>> savedCurrentPayloads = [];
   final List<String> legacyWriteHits = [];
 
@@ -328,6 +397,9 @@ class _Capi06MockAdapter implements HttpClientAdapter {
           503,
           headers: {Headers.contentTypeHeader: ['application/json']},
         );
+      }
+      if (emptyPlans) {
+        return _ok(<Object>[]);
       }
       return _ok([
         {

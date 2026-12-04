@@ -19,6 +19,7 @@ import 'package:meta_gym_app/features/sessions/presentation/coach_booking_histor
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
@@ -261,7 +262,7 @@ void main() {
 
       await tester.tap(find.text('Giáo án tập luyện'));
       await flushAsyncAndPump(tester);
-      expect(find.byType(CoachMemberPlansPage), findsOneWidget);
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
 
       await goBack(tester);
 
