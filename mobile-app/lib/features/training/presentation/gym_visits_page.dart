@@ -1,21 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
-import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
-import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/member/presentation/widgets/member_home_qr_modal.dart';
 import 'package:meta_gym_app/features/training/data/gym_visits_service.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 
-/// Màn hình Điểm danh QR (Lịch sử đến gym) đồng bộ bảng màu & định dạng thẻ
-/// với preview 2.4 (`tab2-training.js`), Trang chủ Hội viên và Hồ sơ.
 class GymVisitsPage extends StatefulWidget {
   const GymVisitsPage({this.api, this.todayOverride, super.key});
 
@@ -83,56 +76,16 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
     _load();
   }
 
-  AuthUser? _trySessionUser() {
-    try {
-      return context.read<SessionController>().user;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _openMemberQrModal() {
-    final user = _trySessionUser();
-    final userName = user?.fullName.trim().isNotEmpty == true
-        ? user!.fullName.trim()
-        : 'Hội viên Meta Gym';
-    final userId = user?.id ?? '2048';
-    final numericSuffix = userId.replaceAll(RegExp(r'[^0-9]'), '');
-    final memberCode =
-        'MG-${numericSuffix.length >= 4 ? numericSuffix.substring(numericSuffix.length - 4) : '2048'}';
-    return showMemberQrCheckinModal(
-      context,
-      memberName: userName,
-      memberCode: memberCode,
-    );
-  }
-
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
-
-  Future<void> _scan() async {
-    final visited = await MetaGymNavigation.pushOnce<bool>(
-      context,
-      MetaGymPageRoute(builder: (_) => _GymQrScanner(api: _api!)),
-    );
-    if (visited == true && mounted) _load();
-  }
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     final colors = MetaGymColors.of(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
     final now = _today;
-    final isCurrentMonth = _month.year == now.year && _month.month == now.month;
     final canGoForward = _month.isBefore(DateTime(now.year, now.month));
     final data = _data;
-    final todayVisits = data == null
-        ? const <GymVisit>[]
-        : data.visits
-              .where((v) => _isSameDay(v.day, now))
-              .toList(growable: false);
-
     return Scaffold(
       backgroundColor: palette.canvas,
       body: Stack(
@@ -140,7 +93,6 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
         children: [
           const MetaGymBackground(),
           SafeArea(
-            bottom: false,
             child: Column(
               children: [
                 Padding(
@@ -156,33 +108,16 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                         const SizedBox(width: 12),
                       ],
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ĐIỂM DANH QR',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.primaryText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              'Lịch sử đến gym',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Lịch sử đến gym',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                       MetaGymCircleIconButton(
@@ -199,16 +134,9 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                     color: MetaGymTheme.brandOrange,
                     backgroundColor: colors.surface,
                     child: ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 118),
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                       physics: const AlwaysScrollableScrollPhysics(),
                       children: [
-                        if (!_loading &&
-                            _error == null &&
-                            data != null &&
-                            isCurrentMonth) ...[
-                          _buildTodayCheckinBanner(todayVisits),
-                          const SizedBox(height: 12),
-                        ],
                         MetaGymHeroGlassCard(
                           padding: const EdgeInsets.all(16),
                           child: Column(
@@ -421,7 +349,7 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                                   ),
                                 ),
                                 child: Text(
-                                  '${data.entryCount} lượt quét',
+                                  '${data.entryCount} lượt đến',
                                   style: TextStyle(
                                     color: palette.success,
                                     fontSize: 11.5,
@@ -432,18 +360,6 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                               ),
                           ],
                         ),
-                        if (data != null && !_loading && _error == null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              '${data.entryCount} lượt quét trong tháng · Có thể vào nhiều lần mỗi ngày',
-                              style: TextStyle(
-                                color: palette.textSecondary,
-                                fontSize: 12,
-                                fontFeatures: MetaGymTheme.tabularFigures,
-                              ),
-                            ),
-                          ),
                         const SizedBox(height: 12),
                         if (!_loading &&
                             _error == null &&
@@ -495,207 +411,7 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
               ],
             ),
           ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                14,
-                16,
-                14 + MediaQuery.paddingOf(context).bottom,
-              ),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: isLight
-                      ? const [
-                          Color(0xFAE8EEF5),
-                          Color(0xCCE8EEF5),
-                          Color(0x00E8EEF5),
-                        ]
-                      : const [
-                          Color(0xFA0F1115),
-                          Color(0xCC0F1115),
-                          Color(0x000F1115),
-                        ],
-                ),
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x45FF5E36),
-                      blurRadius: 18,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: FilledButton.icon(
-                  onPressed: _scan,
-                  icon: const MetaGymSvgIcon(
-                    MetaGymIcons.qrScanFrame,
-                    size: 20,
-                    color: Colors.white,
-                    adaptForLightMode: false,
-                    fallbackIcon: Icons.qr_code_scanner_rounded,
-                  ),
-                  label: const Text(
-                    'Quét QR tại phòng gym',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
-                    ),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MetaGymTheme.brandOrange,
-                    minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildTodayCheckinBanner(List<GymVisit> todayVisits) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final isCheckedIn = todayVisits.isNotEmpty;
-    final accent = isCheckedIn ? palette.success : MetaGymTheme.brandOrange;
-    final textAccent = isCheckedIn ? palette.success : palette.primaryText;
-
-    return MetaGymGlassCard(
-      solid: false,
-      key: Key(
-        isCheckedIn
-            ? 'gym-visits-checked-in-banner'
-            : 'gym-visits-checkin-alert',
-      ),
-      borderColor: accent.withValues(alpha: 0.48),
-      padding: EdgeInsets.zero,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              accent.withValues(alpha: 0.14),
-              accent.withValues(alpha: 0.03),
-            ],
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: accent.withValues(alpha: 0.42)),
-              ),
-              alignment: Alignment.center,
-              child: MetaGymSvgIcon(
-                isCheckedIn
-                    ? MetaGymIcons.checkinBadge
-                    : MetaGymIcons.qrScanFrame,
-                size: 20,
-                color: textAccent,
-                adaptForLightMode: false,
-                fallbackIcon: isCheckedIn
-                    ? Icons.verified_rounded
-                    : Icons.qr_code_2_rounded,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isCheckedIn
-                        ? 'Hôm nay đã điểm danh'
-                        : 'Hôm nay chưa điểm danh',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    isCheckedIn
-                        ? '${DateFormat('HH:mm').format(todayVisits.first.checkedInAt.toLocal())} · ${todayVisits.first.gymName}'
-                        : 'Mở mã QR hoặc thẻ NFC tại cổng',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11.5,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            isCheckedIn
-                ? OutlinedButton(
-                    key: const Key('gym-visits-open-qr-btn'),
-                    onPressed: _openMemberQrModal,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.success,
-                      side: BorderSide(
-                        color: palette.success.withValues(alpha: 0.52),
-                      ),
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 11),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                    ),
-                    child: const Text(
-                      'Mở QR',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                : FilledButton(
-                    key: const Key('gym-visits-open-qr-btn'),
-                    onPressed: _openMemberQrModal,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.brandOrange,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 11),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                    ),
-                    child: const Text(
-                      'Điểm danh',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-          ],
-        ),
       ),
     );
   }
@@ -704,7 +420,8 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
     final palette = MetaGymTheme.paletteOf(context);
     final isToday = _isSameDay(visit.day, now);
     final formattedDate = DateFormat('dd/MM/yyyy').format(visit.day);
-    final formattedTime = DateFormat('HH:mm').format(visit.checkedInAt.toLocal());
+    final formattedTime = DateFormat('HH:mm')
+        .format(visit.checkedInAt.toLocal());
 
     return MetaGymGlassCard(
       solid: false,
@@ -1006,146 +723,6 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                 ),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GymQrScanner extends StatefulWidget {
-  const _GymQrScanner({required this.api});
-  final GymVisitsApi api;
-  @override
-  State<_GymQrScanner> createState() => _GymQrScannerState();
-}
-
-class _GymQrScannerState extends State<_GymQrScanner> {
-  final MobileScannerController _controller = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
-  );
-  bool _busy = false;
-  bool _completed = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _detected(BarcodeCapture capture) async {
-    if (_busy || capture.barcodes.isEmpty) return;
-    final code = capture.barcodes.first.rawValue;
-    if (code == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await _controller.stop();
-      await widget.api.checkIn(code);
-      if (!mounted) return;
-      _completed = true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã ghi nhận lượt đến gym hôm nay.')),
-      );
-      Navigator.of(context).pop(true);
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'Không thể điểm danh. Hãy thử lại.');
-      }
-    } finally {
-      if (mounted && !_completed) {
-        setState(() => _busy = false);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final colors = MetaGymColors.of(context);
-    return Scaffold(
-      backgroundColor: palette.canvas,
-      appBar: AppBar(
-        title: const Text('Quét mã tại quầy'),
-        backgroundColor: colors.surface,
-        foregroundColor: palette.textPrimary,
-      ),
-      body: Stack(
-        children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _detected,
-            errorBuilder: (context, error) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Không mở được camera. Hãy cấp quyền camera rồi thử lại.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: palette.textPrimary),
-                ),
-              ),
-            ),
-          ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: MetaGymHeroGlassCard(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Đưa mã QR tại quầy vào khung hình.',
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: CircularProgressIndicator(
-                          color: MetaGymTheme.brandOrange,
-                        ),
-                      ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Column(
-                          children: [
-                            Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: palette.warning),
-                            ),
-                            TextButton(
-                              onPressed: () async {
-                                setState(() => _error = null);
-                                try {
-                                  await _controller.start();
-                                } catch (_) {
-                                  if (mounted) {
-                                    setState(
-                                      () => _error =
-                                          'Không mở được camera. Hãy thử lại.',
-                                    );
-                                  }
-                                }
-                              },
-                              child: const Text('Quét lại'),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
           ),
         ],
       ),

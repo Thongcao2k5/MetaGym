@@ -12,6 +12,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/membership/domain/loyalty_models.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/face_checkin_demo_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
@@ -1157,7 +1158,23 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                       ),
                     ),
                   ),
-                if (succeeded) const _SuccessfulCheckoutReturn(),
+                if (succeeded && FaceCheckinDemoPage.isEnabled)
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const FaceCheckinDemoPage(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.face_outlined),
+                    label: const Text('Thử đăng ký khuôn mặt'),
+                  ),
+                if (succeeded && !FaceCheckinDemoPage.isEnabled)
+                  const _SuccessfulCheckoutReturn(),
+                if (succeeded && FaceCheckinDemoPage.isEnabled)
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Về Gói tập'),
+                  ),
               ],
             ),
           ),

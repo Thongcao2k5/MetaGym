@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/membership/domain/loyalty_models.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
+import 'package:meta_gym_app/features/membership/presentation/face_checkin_demo_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_history_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_my_rewards_page.dart';
@@ -278,6 +279,16 @@ class _MembershipPageState extends State<MembershipPage> {
                           ),
                         ],
                 ),
+                if (FaceCheckinDemoPage.isEnabled)
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const FaceCheckinDemoPage(),
+                      ),
+                    ),
+                    icon: const Icon(Icons.face_outlined),
+                    label: const Text('Thử đăng ký khuôn mặt'),
+                  ),
                 Expanded(
                   child: controller.isLoading && controller.plans.isEmpty
                       ? const Center(
