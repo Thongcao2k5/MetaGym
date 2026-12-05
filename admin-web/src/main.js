@@ -1,7 +1,6 @@
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
 import Chart from 'chart.js/auto';
-import QRCode from 'qrcode';
 import './style.css';
 
 import {
@@ -45,7 +44,6 @@ import { renderDesignSystemPage } from './pages/design-system.js';
 export function createApp({
   root = document.querySelector('#app'),
   ChartCtor = Chart,
-  QRCodeLib = QRCode,
 } = {}) {
   initTheme();
   let routingId = 0;
@@ -126,7 +124,7 @@ export function createApp({
 
       destroyDashboardChart();
       const shell = makeShell();
-      const ctx = { root, params: parsed.params, shell, ChartCtor, QRCodeLib, onSignOut: () => signOut({ expired: false }) };
+      const ctx = { root, params: parsed.params, shell, ChartCtor, onSignOut: () => signOut({ expired: false }) };
 
       const roleFromAccounts = (parsed.params.get('role') || 'COACH').toUpperCase() === 'MEMBER' ? 'MEMBER' : 'COACH';
       const pages = {
