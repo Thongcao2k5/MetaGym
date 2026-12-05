@@ -13,8 +13,8 @@
     "vite": "^8.3.0"
   },
   "dependencies": {
+    "@vladmandic/human": "3.3.6",
     "bootstrap": "^5.3.8",
-    "chart.js": "^4.5.1",
-    "qrcode": "^1.5.4"
+    "chart.js": "^4.5.1"
   }
 }
