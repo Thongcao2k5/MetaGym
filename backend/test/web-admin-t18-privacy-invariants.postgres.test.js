@@ -1425,18 +1425,24 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
   });
 
 // ============================================================================
-// GROUP 7: Database Schema (82 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
+// GROUP 7: Database Schema (86 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
 // ============================================================================
-test('T18 Group 7: DB schema integrity (82 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
+test('T18 Group 7: DB schema integrity (86 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
 
     try {
-      // 7A. Verify exactly 82 public tables (78 from 0046 + 4 loyalty tables from 0047)
+      // 7A. Existing 82 tables plus four isolated FaceID tables from 0049.
       const { rows: [{ table_count: tableCount }] } = await database.query(
         `SELECT count(*)::int AS table_count FROM pg_tables WHERE schemaname = 'public'`,
       );
-      assert.equal(tableCount, 82, `Expected 82 public tables, found ${tableCount}`);
+      assert.equal(tableCount, 86, `Expected 86 public tables, found ${tableCount}`);
+      const { rows: faceTables } = await database.query(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'face_id_%' ORDER BY tablename",
+      );
+      assert.deepEqual(faceTables.map((row) => row.tablename), [
+        'face_id_challenges', 'face_id_devices', 'face_id_profiles', 'face_id_rate_limits',
+      ]);
 
       // 7B. Verify all 9 indexes from 0033_web_admin_reporting_and_audit_indexes.up.sql exist
       const expectedIndexes = [
@@ -1468,6 +1474,10 @@ test('T18 Group 7: DB schema integrity (82 public tables, 0033 indexes, hard cap
 
       // 7D. Verify PUBLIC has no table privileges on sensitive tables & REVOKE ALL blocks non-privileged roles
       const sensitiveTables = [
+        'face_id_profiles',
+        'face_id_devices',
+        'face_id_challenges',
+        'face_id_rate_limits',
         'users',
         'member_profiles',
         'member_journal_entries',

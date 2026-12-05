@@ -196,10 +196,11 @@ class MembershipController extends ChangeNotifier {
     if (plans.isEmpty &&
         _service is MembershipApi &&
         _service.lastLoadedPlans != null) {
-      plans = _service.lastLoadedPlans!
-          .where((plan) => plan.isCurrentlyAvailable)
-          .toList()
-        ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
+      plans =
+          _service.lastLoadedPlans!
+              .where((plan) => plan.isCurrentlyAvailable)
+              .toList()
+            ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
     }
     isLoading = true;
     errorMessage = null;
@@ -232,7 +233,11 @@ class MembershipController extends ChangeNotifier {
     }
   }
 
-  Future<bool> buy(MembershipPlan plan, {String? voucherCode}) async {
+  Future<bool> buy(
+    MembershipPlan plan, {
+    String? voucherCode,
+    String? faceIdAuthorization,
+  }) async {
     if (isLoading || pendingPayment != null) return false;
     final generation = _generation;
     isLoading = true;
@@ -242,7 +247,8 @@ class MembershipController extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedVoucher = voucherCode?.trim().toUpperCase();
-      final keyBucket = (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
+      final keyBucket =
+          (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
           ? '${plan.id}:$normalizedVoucher'
           : plan.id;
       final idempotencyKey = _purchaseKeys.putIfAbsent(
@@ -254,9 +260,24 @@ class MembershipController extends ChangeNotifier {
         final MembershipVoucherPaymentService s => s,
         _ => null,
       };
-      final payment = voucherSvc != null &&
-              normalizedVoucher != null &&
-              normalizedVoucher.isNotEmpty
+      final faceSvc = switch (_service) {
+        final MembershipFaceIdPaymentService service => service,
+        _ => null,
+      };
+      if (faceIdAuthorization != null && faceSvc == null) {
+        errorMessage = 'Dịch vụ thanh toán chưa hỗ trợ xác thực FaceID.';
+        return false;
+      }
+      final payment = faceIdAuthorization != null
+          ? await faceSvc!.createPaymentWithFaceId(
+              planId: plan.id,
+              idempotencyKey: idempotencyKey,
+              authorization: faceIdAuthorization,
+              voucherCode: normalizedVoucher,
+            )
+          : voucherSvc != null &&
+                normalizedVoucher != null &&
+                normalizedVoucher.isNotEmpty
           ? await voucherSvc.createPaymentWithVoucher(
               planId: plan.id,
               idempotencyKey: idempotencyKey,

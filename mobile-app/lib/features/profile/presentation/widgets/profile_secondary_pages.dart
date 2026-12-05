@@ -20,6 +20,8 @@ import 'package:meta_gym_app/features/notifications/domain/notification_models.d
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
 import 'package:provider/provider.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_settings_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -265,9 +267,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
         final client = apiClient;
         final id = resolvedCoachId.trim();
         loader = () async {
-          final schedule = await CoachV2Api(
-            client,
-          ).get('/coaches/$id/work-slots');
+          final schedule = await CoachV2Api(client)
+              .get('/coaches/$id/work-slots');
           return (schedule['days'] as List? ?? const [])
               .map((e) => Map<String, dynamic>.from(e as Map))
               .toList();
@@ -328,9 +329,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
           _weekdayFullLabels[weekdays.last] ?? 'Thứ ${weekdays.last + 1}';
       return '$first – $last';
     }
-    return weekdays
-        .map((wd) => wd == 7 ? 'CN' : 'T${wd + 1}')
-        .join(', ');
+    return weekdays.map((wd) => wd == 7 ? 'CN' : 'T${wd + 1}').join(', ');
   }
 
   static ({
@@ -344,12 +343,13 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     for (final row in days) {
       final wd = (row['weekday'] as num?)?.toInt();
       if (wd == null || wd < 1 || wd > 7) continue;
-      final starts = (row['starts'] as List? ?? const [])
-          .map((e) => e.toString().trim())
-          .where((s) => s.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
+      final starts =
+          (row['starts'] as List? ?? const [])
+              .map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
       if (starts.isNotEmpty) {
         dayStarts[wd] = starts;
       }
@@ -573,7 +573,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                               ],
                             ),
                           ),
-                          if (widget.initialFullName?.trim().isNotEmpty == true ||
+                          if (widget.initialFullName?.trim().isNotEmpty ==
+                                  true ||
                               widget.biography.trim().isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
@@ -1414,10 +1415,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
 }
 
 class _WorkScheduleGroup {
-  const _WorkScheduleGroup({
-    required this.daysLabel,
-    required this.timeRange,
-  });
+  const _WorkScheduleGroup({required this.daysLabel, required this.timeRange});
 
   final String daysLabel;
   final String timeRange;
@@ -1593,11 +1591,7 @@ class _PreviewOutcomePhotoTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.photo_outlined,
-            size: 22,
-            color: colors.textSecondary,
-          ),
+          Icon(Icons.photo_outlined, size: 22, color: colors.textSecondary),
           const SizedBox(height: 4),
           Text(
             url == null ? 'Không có $label' : 'Chưa tải được $label',
@@ -1891,121 +1885,124 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
           const SizedBox(height: 12),
 
           // Card 2: Sinh trắc học (Face ID / Vân tay) khớp tab5-profile-sub.js 5.11
-          MetaGymGlassCard(
-            solid: false,
-            padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const MetaGymIcon(
-                      MetaGymIcons.authFaceId,
-                      size: MetaGymIconSize.sm,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        'Sinh trắc học',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+          if (FaceIdApi.supported && !_isCoachAccount)
+            const FaceIdSettingsPanel()
+          else
+            MetaGymGlassCard(
+              solid: false,
+              padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const MetaGymIcon(
+                        MetaGymIcons.authFaceId,
+                        size: MetaGymIconSize.sm,
+                        excludeFromSemantics: true,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      flex: 0,
-                      child: _StatusPill(
-                        key: const Key('security-bio-status-pill'),
-                        label: _biometricLoginEnabled
-                            ? '● Đang bật (${_biometricMethod.label})'
-                            : '● Chưa bật',
-                        accentColor: _biometricLoginEnabled
-                            ? colors.success
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _SettingToggleRow(
-                  switchKey: const Key('security-bio-login-toggle'),
-                  title: 'Đăng nhập Face ID / Vân tay',
-                  subtitle: 'Mở ứng dụng nhanh sau khi đăng nhập tài khoản',
-                  value: _biometricLoginEnabled,
-                  onChanged: _handleBiometricLoginToggle,
-                ),
-                _buildWarmDivider(colors),
-                _SettingToggleRow(
-                  switchKey: const Key('security-bio-payment-toggle'),
-                  title: _isCoachAccount
-                      ? 'Xác thực thao tác tài khoản'
-                      : 'Xác thực khi thanh toán',
-                  subtitle: _isCoachAccount
-                      ? 'Yêu cầu sinh trắc học khi thay đổi mật khẩu hoặc hồ sơ Coach'
-                      : 'Yêu cầu sinh trắc học khi mua hoặc nâng cấp gói',
-                  value: _biometricPaymentEnabled,
-                  onChanged: (next) {
-                    setState(() => _biometricPaymentEnabled = next);
-                    widget.onShowToast(
-                      next
-                          ? (_isCoachAccount
-                                ? 'Đã bật xác thực sinh trắc học cho thao tác Coach'
-                                : 'Đã bật xác thực sinh trắc học khi thanh toán')
-                          : (_isCoachAccount
-                                ? 'Đã tắt xác thực sinh trắc học cho thao tác Coach'
-                                : 'Đã tắt xác thực sinh trắc học khi thanh toán'),
-                    );
-                  },
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 44,
-                  child: OutlinedButton(
-                    key: const Key('security-bio-setup-btn'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: colors.metricPanelBg,
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.metricPanelBorder),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _openBiometricSetupDialog,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const MetaGymIcon(
-                          MetaGymIcons.authFingerprint,
-                          size: MetaGymIconSize.xs,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Thiết lập Face ID / Vân tay',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Sinh trắc học',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        flex: 0,
+                        child: _StatusPill(
+                          key: const Key('security-bio-status-pill'),
+                          label: _biometricLoginEnabled
+                              ? '● Đang bật (${_biometricMethod.label})'
+                              : '● Chưa bật',
+                          accentColor: _biometricLoginEnabled
+                              ? colors.success
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _SettingToggleRow(
+                    switchKey: const Key('security-bio-login-toggle'),
+                    title: 'Đăng nhập Face ID / Vân tay',
+                    subtitle: 'Mở ứng dụng nhanh sau khi đăng nhập tài khoản',
+                    value: _biometricLoginEnabled,
+                    onChanged: _handleBiometricLoginToggle,
+                  ),
+                  _buildWarmDivider(colors),
+                  _SettingToggleRow(
+                    switchKey: const Key('security-bio-payment-toggle'),
+                    title: _isCoachAccount
+                        ? 'Xác thực thao tác tài khoản'
+                        : 'Xác thực khi thanh toán',
+                    subtitle: _isCoachAccount
+                        ? 'Yêu cầu sinh trắc học khi thay đổi mật khẩu hoặc hồ sơ Coach'
+                        : 'Yêu cầu sinh trắc học khi mua hoặc nâng cấp gói',
+                    value: _biometricPaymentEnabled,
+                    onChanged: (next) {
+                      setState(() => _biometricPaymentEnabled = next);
+                      widget.onShowToast(
+                        next
+                            ? (_isCoachAccount
+                                  ? 'Đã bật xác thực sinh trắc học cho thao tác Coach'
+                                  : 'Đã bật xác thực sinh trắc học khi thanh toán')
+                            : (_isCoachAccount
+                                  ? 'Đã tắt xác thực sinh trắc học cho thao tác Coach'
+                                  : 'Đã tắt xác thực sinh trắc học khi thanh toán'),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton(
+                      key: const Key('security-bio-setup-btn'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: colors.metricPanelBg,
+                        foregroundColor: colors.textPrimary,
+                        side: BorderSide(color: colors.metricPanelBorder),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _openBiometricSetupDialog,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const MetaGymIcon(
+                            MetaGymIcons.authFingerprint,
+                            size: MetaGymIconSize.xs,
+                            excludeFromSemantics: true,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Thiết lập Face ID / Vân tay',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 12),
 
           // Card 3: Đổi mật khẩu đăng nhập

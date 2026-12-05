@@ -864,6 +864,7 @@ export function createZalopayCallbacksRouter({ database, zalopay, realtime, fcm 
 
 export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay,
   preferredPaymentGateway,
+  authorizeFaceIdPayment,
   allowMockPayments = !vnpay && !momo && !zalopay,
   realtime,
   fcm }) {
@@ -1034,6 +1035,14 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       if (method === 'VNPAY' && !/^[1-9][0-9]{0,11}$/.test(vnpayAmount(finalAmount))) {
         await client.query('ROLLBACK');
         return fail(response, 422, 'VNPAY_INVALID_AMOUNT', 'Giá gói này nằm ngoài mức thanh toán VNPay Sandbox.');
+      }
+      const faceIdFailure = await authorizeFaceIdPayment?.(client, {
+        user: request.authUser, body: { planId, method, voucherCode }, amount: finalAmount,
+        token: request.get('x-face-id-authorization'),
+      });
+      if (faceIdFailure) {
+        await client.query('ROLLBACK');
+        return fail(response, 403, faceIdFailure.code, faceIdFailure.message);
       }
       const id = randomUUID();
       const code = method === 'ZALOPAY' ? zalopayReference(id)

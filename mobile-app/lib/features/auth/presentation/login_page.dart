@@ -12,6 +12,11 @@ import 'package:meta_gym_app/features/auth/presentation/auth_controller.dart';
 import 'package:meta_gym_app/features/auth/presentation/auth_glass_scaffold.dart';
 import 'package:meta_gym_app/features/public/presentation/system_states_page.dart';
 import 'package:provider/provider.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_scan_page.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -26,6 +31,71 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _initializedRemembered = false;
+  bool _faceIdBusy = false;
+
+  Future<void> _loginWithFaceId() async {
+    if (_faceIdBusy) return;
+    final email = _emailController.text.trim().toLowerCase();
+    if (email.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nhập email của tài khoản đã đăng ký FaceID.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _faceIdBusy = true);
+    try {
+      final binding = await const FaceIdDeviceStore().read(email);
+      if (!mounted) return;
+      if (binding == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Hãy đăng nhập bằng mật khẩu và đăng ký khuôn mặt trên thiết bị này trước.',
+            ),
+          ),
+        );
+        return;
+      }
+      final api = FaceIdApi(context.read<ApiClient>());
+      final sessionController = context.read<SessionController>();
+      final session = await Navigator.of(context, rootNavigator: true)
+          .push<AuthSession>(
+            MaterialPageRoute(
+              builder: (_) => FaceIdScanPage<AuthSession>(
+            title: 'Đăng nhập bằng khuôn mặt',
+            subtitle: email,
+            successMessage: 'Đăng nhập bằng khuôn mặt thành công!',
+            onScan: (image) async {
+              final challenge = await api.loginChallenge(email, binding);
+              return api.login(challenge, image);
+            },
+          ),
+        ),
+      );
+      if (session != null && mounted) {
+        await sessionController.authenticate(session, rememberMe: _rememberMe);
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không đăng nhập được bằng FaceID. Hãy dùng mật khẩu.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _faceIdBusy = false);
+    }
+  }
 
   late final TapGestureRecognizer _termsTap;
   late final TapGestureRecognizer _privacyTap;
@@ -363,9 +433,19 @@ class _LoginPageState extends State<LoginPage> {
           isLoading: auth.isSubmitting,
           label: auth.isSubmitting ? 'Đang đăng nhập…' : 'Đăng nhập',
           trailingIcon: Icons.arrow_forward_rounded,
-          onPressed: auth.isSubmitting ? null : () => _submit(auth),
+          onPressed: auth.isSubmitting || _faceIdBusy
+              ? null
+              : () => _submit(auth),
         ),
         const SizedBox(height: 8),
+        if (FaceIdApi.supported && !demoEnabled)
+          _BiometricButton(
+            buttonKey: const Key('login-face-id'),
+            svgAsset: MetaGymIcons.authFaceId,
+            fallbackIcon: Icons.face_rounded,
+            label: 'Đăng nhập bằng khuôn mặt',
+            onTap: auth.isSubmitting || _faceIdBusy ? null : _loginWithFaceId,
+          ),
         if (demoEnabled)
           Row(
             children: [

@@ -36,3 +36,12 @@ abstract interface class MembershipVoucherQuoteService {
     String? voucherCode,
   });
 }
+
+abstract interface class MembershipFaceIdPaymentService {
+  Future<Payment> createPaymentWithFaceId({
+    required String planId,
+    required String idempotencyKey,
+    required String authorization,
+    String? voucherCode,
+  });
+}

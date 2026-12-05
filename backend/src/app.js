@@ -63,6 +63,7 @@ import { createLoyaltyRouter } from './routes/loyalty.routes.js';
 import { createRealtimeRouter } from './config/realtime.js';
 import { createNotificationsRouter } from './routes/notifications.routes.js';
 import { createDatabaseLoginRateLimiter } from './security/login-rate-limiter.js';
+import { createFaceIdFeature } from './modules/face-id/face-id.routes.js';
 
 const JWT_SECRET_PLACEHOLDER =
   'replace-with-a-random-secret-of-at-least-32-characters';
@@ -122,15 +123,22 @@ export function createApp({
   trustProxy = nodeEnv === 'production' ? 1 : false,
   databaseUiUsername = process.env.DB_UI_USERNAME || 'admin',
   databaseUiPassword = process.env.DB_UI_PASSWORD || 'admin',
+  enableFaceId = process.env.ENABLE_FACE_ID === 'true',
+  faceIdEncryptionKey = process.env.FACE_ID_ENCRYPTION_KEY,
 }) {
   validateJwtSecret(jwtSecret);
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
 
   const app = express();
+  if (enableFaceId && nodeEnv === 'production') {
+    throw new Error('Camera FaceID currently has no verified liveness protection; do not enable in production');
+  }
+  const faceId = enableFaceId ? createFaceIdFeature({ database, jwtSecret, encryptionKey: faceIdEncryptionKey }) : null;
   app.set('trust proxy', trustProxy);
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: corsOrigin }));
+  if (faceId) app.use('/api/v1/face-id', express.json({ limit: '1500kb' }), faceId.router);
   app.use(express.json());
   app.use(morgan((tokens, request, response) =>
     `${tokens.method(request, response)} ${request.originalUrl.split('?')[0]} ${tokens.status(request, response)} ${tokens['response-time'](request, response)} ms`));
@@ -202,6 +210,7 @@ export function createApp({
   app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));
   app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, preferredPaymentGateway,
+    authorizeFaceIdPayment: faceId?.authorizePayment,
     allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay, realtime, fcm }));
   app.use('/api/v1', createCoachingRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCoachIncidentsRouter({ database, jwtSecret, realtime, fcm }));

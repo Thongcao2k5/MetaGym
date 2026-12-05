@@ -20,6 +20,10 @@ import 'package:meta_gym_app/features/membership/presentation/widgets/membership
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_scan_page.dart';
+import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 
 class _CheckoutVoucher {
   const _CheckoutVoucher({
@@ -53,6 +57,83 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
   bool _quotingVoucher = false;
   int _voucherQuoteSeq = 0;
   String? _voucherMessage;
+  bool _faceIdVerifying = false;
+
+  Future<bool> _buyWithFaceId(
+    MembershipController controller,
+    MembershipPlan plan,
+    num? amount,
+  ) async {
+    if (_faceIdVerifying) return false;
+    if (!FaceIdApi.enabled) {
+      return controller.buy(plan, voucherCode: _appliedVoucher?.code);
+    }
+    setState(() => _faceIdVerifying = true);
+    try {
+      final api = FaceIdApi(context.read<ApiClient>());
+      final status = await api.status();
+      if (!mounted) return false;
+      String? authorization;
+      final voucher = _appliedVoucher?.code;
+      if (status.paymentEnabled) {
+        if (!FaceIdApi.supported || amount == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Hãy dùng app Android hỗ trợ camera để xác thực FaceID.',
+              ),
+            ),
+          );
+          return false;
+        }
+        authorization = await Navigator.of(context, rootNavigator: true)
+            .push<String>(
+              MaterialPageRoute(
+                builder: (_) => FaceIdScanPage<String>(
+              title: 'Xác nhận thanh toán',
+              subtitle: '${plan.name}\n${formatMembershipMoney(amount)}',
+              successMessage: 'Xác thực khuôn mặt thành công!',
+              onScan: (image) async {
+                final challenge = await api.paymentChallenge(
+                  planId: plan.id,
+                  amount: amount,
+                  method: MembershipApi.checkoutMethod,
+                  voucherCode: voucher,
+                );
+                return api.verifyPayment(challenge, image);
+              },
+            ),
+          ),
+        );
+        if (authorization == null || !mounted) return false;
+      }
+      if (!mounted) return false;
+      return await controller.buy(
+        plan,
+        voucherCode: voucher,
+        faceIdAuthorization: authorization,
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+      return false;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không kiểm tra được FaceID. Hãy thử lại khi có kết nối.',
+            ),
+          ),
+        );
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _faceIdVerifying = false);
+    }
+  }
 
   @override
   void initState() {
@@ -253,7 +334,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       return;
     }
     FocusScope.of(context).unfocus();
-    unawaited(_applyVoucherCode(voucher.voucherCode, voucherTitle: voucher.title));
+    unawaited(
+      _applyVoucherCode(voucher.voucherCode, voucherTitle: voucher.title),
+    );
   }
 
   @override
@@ -439,7 +522,8 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     final controller = context.watch<MembershipController>();
     final payment = controller.pendingPayment ?? controller.checkoutPayment;
     final membership = controller.purchaseResult;
-    final busy = controller.isLoading || controller.isConfirming;
+    final busy =
+        controller.isLoading || controller.isConfirming || _faceIdVerifying;
     final quote = widget.quote;
     final plan = widget.plan;
     final reviewing = _reviewing && quote != null && plan != null;
@@ -532,9 +616,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                   checkoutUri == null
                                       ? 'Chưa có liên kết thanh toán. Hãy bấm Kiểm tra trạng thái để thử lại.'
                                       : 'Đang chờ ${formatPaymentMethodLabel(payment.method)} xác nhận. Sau khi thanh toán, quay lại MetaGym để xem kết quả.',
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                  ),
+                                  style: TextStyle(color: palette.textPrimary),
                                 ),
                               ),
                             if (checkoutUri != null &&
@@ -585,395 +667,412 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                       code,
                                       'Đã sao chép mã giao dịch.',
                                     ),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: palette.reflection,
-                                      ),
-                                      icon: const MetaGymSvgIcon(MetaGymIcons.commonCopy, size: 16, fallbackIcon: Icons.copy_rounded),
-                                      label: const Text('Sao chép mã giao dịch'),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.reflection,
                                     ),
-                                  if (mock)
-                                    TextButton(
-                                      onPressed: busy
-                                          ? null
-                                          : () => _cancel(controller),
-                                      style: TextButton.styleFrom(
-                                        foregroundColor: palette.error,
-                                      ),
-                                      child: const Text('Hủy giao dịch'),
+                                    icon: const MetaGymSvgIcon(
+                                      MetaGymIcons.commonCopy,
+                                      size: 16,
+                                      fallbackIcon: Icons.copy_rounded,
                                     ),
+                                    label: const Text('Sao chép mã giao dịch'),
+                                  ),
+                                if (mock)
+                                  TextButton(
+                                    onPressed: busy
+                                        ? null
+                                        : () => _cancel(controller),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.error,
+                                    ),
+                                    child: const Text('Hủy giao dịch'),
+                                  ),
                               ],
                             ),
                           ],
                           const SizedBox(height: 10),
                         ],
 
-                      // === BƯỚC 1: 1.2c THANH TOÁN GÓI TẬP ===
-                      if (reviewing) ...[
-                        // 1. Tóm tắt gói đã chọn + thẻ NFC thu nhỏ
-                        MetaGymGlassCard(
-                          solid: false,
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(11),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 80,
-                                height: 50,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x73000000),
-                                      blurRadius: 12,
-                                      offset: Offset(0, 6),
-                                    ),
-                                  ],
-                                ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Image.asset(
-                                  tierInfo!.horizontalCardAsset,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => Container(
-                                    color: const Color(0xFF1F232C),
-                                    alignment: Alignment.center,
-                                    child: const MetaGymSvgIcon(MetaGymIcons.premiumPaymentCard, size: 20, fallbackIcon: Icons.credit_card_rounded),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            plan.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: palette.textPrimary,
-                                              fontSize: 14.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 7,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: MetaGymTheme.brandOrange
-                                                .withValues(alpha: 0.14),
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                            border: Border.all(
-                                              color: MetaGymTheme.brandOrange
-                                                  .withValues(alpha: 0.45),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            'NFC',
-                                            style: TextStyle(
-                                              color: palette.primaryText,
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      'Hiệu lực: ${formatMembershipDate(quote.startDate)} → ${formatMembershipDate(quote.endDate)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.textSecondary,
-                                        fontSize: 11.5,
-                                        fontFeatures:
-                                            MetaGymTheme.tabularFigures,
+                        // === BƯỚC 1: 1.2c THANH TOÁN GÓI TẬP ===
+                        if (reviewing) ...[
+                          // 1. Tóm tắt gói đã chọn + thẻ NFC thu nhỏ
+                          MetaGymGlassCard(
+                            solid: false,
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(11),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 80,
+                                  height: 50,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x73000000),
+                                        blurRadius: 12,
+                                        offset: Offset(0, 6),
                                       ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 1.5,
-                                          ),
-                                          child: MetaGymSvgIcon(MetaGymIcons.stateSuccess, size: 13, fallbackIcon: Icons.check_rounded),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Expanded(
-                                          child: Text(
-                                            '${tierInfo.inBodyLabel} · Coach 1:1 ${tierInfo.coachDiscountLabel}',
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: palette.success,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // 2. Card Mã ưu đãi (Voucher) thiết kế lại dạng vé cao cấp
-                        _LuxuryPromoCodeCard(
-                          controller: _voucherController,
-                          appliedVoucher: _appliedVoucher,
-                          message: _voucherMessage,
-                          availableVouchers:
-                              _watchLoyalty(context)?.usableCheckoutVouchers ??
-                              const [],
-                          onApplyInput: _applyVoucherInput,
-                          onSelectVoucher: _selectVoucher,
-                        ),
-
-                        // 3. Phương thức thanh toán (tạm thời chỉ hiển thị VNPay)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8, top: 2),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Phương thức thanh toán',
-                                  style: TextStyle(
-                                    color: palette.textPrimary,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                '1 cổng hỗ trợ',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isLight
-                                ? palette.surfaceSolid
-                                : const Color(0xD0322722),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: MetaGymTheme.brandOrange.withValues(
-                                alpha: 0.72,
-                              ),
-                              width: 1.2,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: MetaGymTheme.brandOrange.withValues(
-                                  alpha: 0.12,
-                                ),
-                                blurRadius: 18,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(11),
-                                  gradient: const LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      Color(0xFF005BAA),
-                                      Color(0xFFE11D48),
                                     ],
                                   ),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Text(
-                                  'VNPay',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w900,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'VNPay QR / Thẻ nội địa',
-                                      style: TextStyle(
-                                        color: palette.textPrimary,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 1),
-                                    Text(
-                                      'Hỗ trợ 35+ ứng dụng ngân hàng Việt Nam',
-                                      style: TextStyle(
-                                        color: palette.textSecondary,
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                width: 20,
-                                height: 20,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.white,
-                                  border: Border.all(
-                                    color: MetaGymTheme.brandOrange,
-                                    width: 5.5,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // 4. Chi tiết thanh toán (phong cách Shopee: thẳng hàng trái-phải sắc nét)
-                        MetaGymGlassCard(
-                          solid: false,
-                          padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                'Chi tiết thanh toán',
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              _SummaryPriceRow(
-                                label: 'Tổng tiền gói tập',
-                                value: formatMembershipMoney(
-                                  originalAmount ?? quote.price,
-                                ),
-                              ),
-                              if (!quote.isRenewal)
-                                _SummaryPriceRow(
-                                  label: 'Bắt đầu dự kiến',
-                                  value: formatMembershipDate(quote.startDate),
-                                ),
-                              _SummaryPriceRow(
-                                label: quote.isRenewal
-                                    ? 'Hạn mới dự kiến'
-                                    : 'Hết hạn dự kiến',
-                                value: formatMembershipDate(quote.endDate),
-                              ),
-                              _SummaryPriceRow(
-                                label: 'Meta Points thưởng',
-                                value:
-                                    '+${formatLoyaltyPoints(bonusPointsForPlanDuration(plan.durationDays))} điểm',
-                                valueColor: MetaGymTheme.progressGreen,
-                              ),
-                              if (_appliedVoucher != null && discount > 0)
-                                _SummaryPriceRow(
-                                  label: 'Ưu đãi mã ${_appliedVoucher!.code}',
-                                  value: '-${formatMembershipMoney(discount)}',
-                                  valueColor: palette.primaryText,
-                                ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
-                                child: Divider(
-                                  height: 1,
-                                  color: isLight
-                                      ? palette.borderSolid
-                                      : const Color(0x2EFFF6EA),
-                                ),
-                              ),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Tổng thanh toán',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.textPrimary,
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Image.asset(
+                                    tierInfo!.horizontalCardAsset,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      color: const Color(0xFF1F232C),
+                                      alignment: Alignment.center,
+                                      child: const MetaGymSvgIcon(
+                                        MetaGymIcons.premiumPaymentCard,
+                                        size: 20,
+                                        fallbackIcon: Icons.credit_card_rounded,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        formatMembershipMoney(
-                                          payableAmount ?? 0,
-                                        ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              plan.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: palette.textPrimary,
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: MetaGymTheme.brandOrange
+                                                  .withValues(alpha: 0.14),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                              border: Border.all(
+                                                color: MetaGymTheme.brandOrange
+                                                    .withValues(alpha: 0.45),
+                                              ),
+                                            ),
+                                            child: Text(
+                                              'NFC',
+                                              style: TextStyle(
+                                                color: palette.primaryText,
+                                                fontSize: 9.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'Hiệu lực: ${formatMembershipDate(quote.startDate)} → ${formatMembershipDate(quote.endDate)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          color: palette.textPrimary,
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w800,
+                                          color: palette.textSecondary,
+                                          fontSize: 11.5,
                                           fontFeatures:
                                               MetaGymTheme.tabularFigures,
                                         ),
                                       ),
-                                    ),
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 1.5,
+                                            ),
+                                            child: MetaGymSvgIcon(
+                                              MetaGymIcons.stateSuccess,
+                                              size: 13,
+                                              fallbackIcon: Icons.check_rounded,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: Text(
+                                              '${tierInfo.inBodyLabel} · Coach 1:1 ${tierInfo.coachDiscountLabel}',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: palette.success,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
-                          child: Text(
-                            'Nhấn "Thanh toán" đồng nghĩa với việc bạn đồng ý tuân theo Điều khoản sử dụng của Meta Gym.',
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 11.5,
-                              height: 1.4,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                      ] else ...[
+
+                          // 2. Card Mã ưu đãi (Voucher) thiết kế lại dạng vé cao cấp
+                          _LuxuryPromoCodeCard(
+                            controller: _voucherController,
+                            appliedVoucher: _appliedVoucher,
+                            message: _voucherMessage,
+                            availableVouchers:
+                                _watchLoyalty(context)
+                                    ?.usableCheckoutVouchers ??
+                                const [],
+                            onApplyInput: _applyVoucherInput,
+                            onSelectVoucher: _selectVoucher,
+                          ),
+
+                          // 3. Phương thức thanh toán (tạm thời chỉ hiển thị VNPay)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8, top: 2),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Phương thức thanh toán',
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '1 cổng hỗ trợ',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isLight
+                                  ? palette.surfaceSolid
+                                  : const Color(0xD0322722),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: MetaGymTheme.brandOrange.withValues(
+                                  alpha: 0.72,
+                                ),
+                                width: 1.2,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: MetaGymTheme.brandOrange.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 8),
+                                ),
+                              ],
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(11),
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color(0xFF005BAA),
+                                        Color(0xFFE11D48),
+                                      ],
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Text(
+                                    'VNPay',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'VNPay QR / Thẻ nội địa',
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        'Hỗ trợ 35+ ứng dụng ngân hàng Việt Nam',
+                                        style: TextStyle(
+                                          color: palette.textSecondary,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Colors.white,
+                                    border: Border.all(
+                                      color: MetaGymTheme.brandOrange,
+                                      width: 5.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // 4. Chi tiết thanh toán (phong cách Shopee: thẳng hàng trái-phải sắc nét)
+                          MetaGymGlassCard(
+                            solid: false,
+                            padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Chi tiết thanh toán',
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                _SummaryPriceRow(
+                                  label: 'Tổng tiền gói tập',
+                                  value: formatMembershipMoney(
+                                    originalAmount ?? quote.price,
+                                  ),
+                                ),
+                                if (!quote.isRenewal)
+                                  _SummaryPriceRow(
+                                    label: 'Bắt đầu dự kiến',
+                                    value: formatMembershipDate(
+                                      quote.startDate,
+                                    ),
+                                  ),
+                                _SummaryPriceRow(
+                                  label: quote.isRenewal
+                                      ? 'Hạn mới dự kiến'
+                                      : 'Hết hạn dự kiến',
+                                  value: formatMembershipDate(quote.endDate),
+                                ),
+                                _SummaryPriceRow(
+                                  label: 'Meta Points thưởng',
+                                  value:
+                                      '+${formatLoyaltyPoints(bonusPointsForPlanDuration(plan.durationDays))} điểm',
+                                  valueColor: MetaGymTheme.progressGreen,
+                                ),
+                                if (_appliedVoucher != null && discount > 0)
+                                  _SummaryPriceRow(
+                                    label: 'Ưu đãi mã ${_appliedVoucher!.code}',
+                                    value:
+                                        '-${formatMembershipMoney(discount)}',
+                                    valueColor: palette.primaryText,
+                                  ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Divider(
+                                    height: 1,
+                                    color: isLight
+                                        ? palette.borderSolid
+                                        : const Color(0x2EFFF6EA),
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        'Tổng thanh toán',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerRight,
+                                        child: Text(
+                                          formatMembershipMoney(
+                                            payableAmount ?? 0,
+                                          ),
+                                          style: TextStyle(
+                                            color: palette.textPrimary,
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w800,
+                                            fontFeatures:
+                                                MetaGymTheme.tabularFigures,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                            child: Text(
+                              'Nhấn "Thanh toán" đồng nghĩa với việc bạn đồng ý tuân theo Điều khoản sử dụng của Meta Gym.',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11.5,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                        ] else ...[
                           // KHỐI THÔNG TIN GIAO DỊCH (BƯỚC 2 & 3)
                           MetaGymGlassCard(
                             solid: false,
@@ -1028,7 +1127,11 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                           child: SizedBox(
                                             width: 44,
                                             height: 44,
-                                            child: MetaGymSvgIcon(MetaGymIcons.commonCopy, size: 17, fallbackIcon: Icons.copy_rounded),
+                                            child: MetaGymSvgIcon(
+                                              MetaGymIcons.commonCopy,
+                                              size: 17,
+                                              fallbackIcon: Icons.copy_rounded,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1130,9 +1233,10 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                         onPressed: (busy || _quotingVoucher)
                             ? null
                             : () async {
-                                if (await controller.buy(
+                                if (await _buyWithFaceId(
+                                      controller,
                                       plan,
-                                      voucherCode: _appliedVoucher?.code,
+                                      payableAmount,
                                     ) &&
                                     mounted) {
                                   setState(() => _reviewing = false);
@@ -1278,9 +1382,7 @@ class _LuxuryPromoCodeCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: isLight
-                ? const Color(0x140F172A)
-                : const Color(0x4D000000),
+            color: isLight ? const Color(0x140F172A) : const Color(0x4D000000),
             blurRadius: isLight ? 14 : 20,
             offset: Offset(0, isLight ? 4 : 10),
           ),
@@ -1356,7 +1458,11 @@ class _LuxuryPromoCodeCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const MetaGymSvgIcon(MetaGymIcons.paymentCouponVoucher, size: 16, fallbackIcon: Icons.confirmation_number_outlined),
+                  const MetaGymSvgIcon(
+                    MetaGymIcons.paymentCouponVoucher,
+                    size: 16,
+                    fallbackIcon: Icons.confirmation_number_outlined,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
@@ -1436,8 +1542,7 @@ class _LuxuryPromoCodeCard extends StatelessWidget {
                               fontFeatures: MetaGymTheme.tabularFigures,
                             ),
                           ),
-                          backgroundColor:
-                              appliedVoucher?.code == v.voucherCode
+                          backgroundColor: appliedVoucher?.code == v.voucherCode
                               ? MetaGymTheme.brandOrange.withValues(alpha: 0.25)
                               : const Color(0x24FFFFFF),
                           side: BorderSide(
@@ -1587,7 +1692,11 @@ class _RefreshStatusButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
         ),
         onPressed: busy ? null : onPressed,
-        icon: const MetaGymSvgIcon(MetaGymIcons.commonRefresh, size: 18, fallbackIcon: Icons.sync_rounded),
+        icon: const MetaGymSvgIcon(
+          MetaGymIcons.commonRefresh,
+          size: 18,
+          fallbackIcon: Icons.sync_rounded,
+        ),
         label: Text(
           busy ? 'Đang xử lý…' : 'Kiểm tra trạng thái',
           style: const TextStyle(fontWeight: FontWeight.w700),
@@ -1816,7 +1925,11 @@ class _VnPaySandboxQrCard extends StatelessWidget {
                   IconButton(
                     tooltip: 'Sao chép mã',
                     onPressed: () => onCopy(payload),
-                    icon: MetaGymSvgIcon(MetaGymIcons.commonCopy, size: 18, fallbackIcon: Icons.copy_rounded),
+                    icon: MetaGymSvgIcon(
+                      MetaGymIcons.commonCopy,
+                      size: 18,
+                      fallbackIcon: Icons.copy_rounded,
+                    ),
                   ),
                 ],
               ),
@@ -1850,7 +1963,11 @@ class _CheckoutOutcomeHero extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: color.withValues(alpha: 0.5)),
             ),
-            child: MetaGymResolvedIcon(isSuccess ? Icons.check_rounded : Icons.receipt_long_rounded, size: 30, fallbackColor: color),
+            child: MetaGymResolvedIcon(
+              isSuccess ? Icons.check_rounded : Icons.receipt_long_rounded,
+              size: 30,
+              fallbackColor: color,
+            ),
           ),
           const SizedBox(height: 12),
           Text(

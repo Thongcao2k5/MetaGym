@@ -9,12 +9,15 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_settings_page.dart';
 
 class FaceCheckinDemoPage extends StatefulWidget {
   const FaceCheckinDemoPage({super.key});
 
   static bool get isEnabled =>
-      const bool.fromEnvironment('ENABLE_FACE_ID_DEMO') &&
+      (FaceIdApi.enabled ||
+          const bool.fromEnvironment('ENABLE_FACE_ID_DEMO')) &&
       !kIsWeb &&
       defaultTargetPlatform == TargetPlatform.android;
 
@@ -34,6 +37,7 @@ class _FaceCheckinDemoPageState extends State<FaceCheckinDemoPage> {
   @override
   void initState() {
     super.initState();
+    if (FaceIdApi.enabled) return;
     _engine = WebViewController();
     _initializeEngine();
   }
@@ -134,6 +138,7 @@ class _FaceCheckinDemoPageState extends State<FaceCheckinDemoPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (FaceIdApi.enabled) return const FaceIdSettingsPage();
     final palette = MetaGymTheme.paletteOf(context);
     return Scaffold(
       backgroundColor: palette.canvas,
