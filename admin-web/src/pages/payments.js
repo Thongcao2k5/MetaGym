@@ -260,6 +260,7 @@ export async function renderPaymentsPage({ root, params, shell }) {
       <option value="VNPAY" ${methodFilter === 'VNPAY' ? 'selected' : ''}>VNPay</option>
       <option value="MOMO" ${methodFilter === 'MOMO' ? 'selected' : ''}>MoMo</option>
       <option value="ZALOPAY" ${methodFilter === 'ZALOPAY' ? 'selected' : ''}>ZaloPay</option>
+      <option value="SEPAY" ${methodFilter === 'SEPAY' ? 'selected' : ''}>SePay Sandbox</option>
     </select>
     <select id="pay-adjusted" class="form-select filter-fixed" aria-label="Lọc trạng thái điều chỉnh D6">
       <option value="" ${!adjusted ? 'selected' : ''}>Mọi bút toán D6</option>

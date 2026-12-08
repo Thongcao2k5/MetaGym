@@ -35,6 +35,7 @@ String formatPaymentMethodLabel(String? method) => switch (method) {
   'MOCK_QR' => 'VNPAY-QR (Giả lập)',
   'VNPAY' => 'VNPay Sandbox',
   'MOMO' => 'MoMo Sandbox',
+  'SEPAY' => 'SePay Sandbox',
   'ZALOPAY' => 'ZaloPay Sandbox',
   _ => method ?? 'Chưa xác định',
 };

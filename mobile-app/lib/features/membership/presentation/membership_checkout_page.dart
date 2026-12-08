@@ -20,6 +20,8 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+const _configuredPaymentGateway = String.fromEnvironment('PAYMENT_GATEWAY', defaultValue: 'ZALOPAY');
+
 class _CheckoutVoucher {
   const _CheckoutVoucher({
     required this.code,
@@ -272,7 +274,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     }
     final controller = context.read<MembershipController>();
     final method = controller.pendingPayment?.method;
-    if (['ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
+    if (['SEPAY', 'ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
       unawaited(
         controller.refreshPayment(
           reconcile: reconcile || (allowZalopayQuery && method == 'ZALOPAY'),
@@ -299,6 +301,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
             (url.path == '/v2/gateway/pay' ||
                 url.path == '/gateway/pay' ||
                 url.path.startsWith('/gw_payment/')),
+      'SEPAY' =>
+        url.origin == const String.fromEnvironment('SEPAY_PUBLIC_ORIGIN') &&
+            url.path == '/api/v1/payments/sepay/checkout/${payment.id}',
       'VNPAY' =>
         url.host == 'sandbox.vnpayment.vn' &&
             url.path == '/paymentv2/vpcpay.html',
@@ -317,7 +322,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
           mode: kIsWeb
               ? LaunchMode.platformDefault
               : LaunchMode.externalApplication,
-          webOnlyWindowName: payment.method == 'ZALOPAY' ? '_blank' : '_self',
+          webOnlyWindowName: ['ZALOPAY', 'SEPAY'].contains(payment.method) ? '_blank' : '_self',
         )) {
           return;
         }
@@ -449,7 +454,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
         payment?.method == 'MOCK_QR' ||
         (payment?.method == 'VNPAY' && checkoutUri == null);
     final online =
-        !mock && ['ZALOPAY', 'MOMO', 'VNPAY'].contains(payment?.method);
+        !mock && ['SEPAY', 'ZALOPAY', 'MOMO', 'VNPAY'].contains(payment?.method);
     final title = reviewing
         ? 'Thanh toán gói tập'
         : pending
@@ -743,7 +748,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                           onSelectVoucher: _selectVoucher,
                         ),
 
-                        // 3. Phương thức thanh toán (tạm thời chỉ hiển thị VNPay)
+                        // 3. Phương thức thanh toán đang được cấu hình cho môi trường này
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8, top: 2),
                           child: Row(
@@ -759,7 +764,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                 ),
                               ),
                               Text(
-                                '1 cổng hỗ trợ',
+                                formatPaymentMethodLabel(_configuredPaymentGateway),
                                 style: TextStyle(
                                   color: palette.textSecondary,
                                   fontSize: 11.5,
@@ -813,8 +818,8 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                   ),
                                 ),
                                 alignment: Alignment.center,
-                                child: const Text(
-                                  'VNPay',
+                                child: Text(
+                                  _configuredPaymentGateway == 'SEPAY' ? 'SePay' : 'VNPay',
                                   style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 10,
@@ -829,7 +834,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'VNPay QR / Thẻ nội địa',
+                                      formatPaymentMethodLabel(_configuredPaymentGateway),
                                       style: TextStyle(
                                         color: palette.textPrimary,
                                         fontSize: 14,
@@ -838,7 +843,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                     ),
                                     const SizedBox(height: 1),
                                     Text(
-                                      'Hỗ trợ 35+ ứng dụng ngân hàng Việt Nam',
+                                      _configuredPaymentGateway == 'SEPAY'
+                                          ? 'Chuyển khoản ngân hàng qua SePay Sandbox'
+                                          : 'Cổng thanh toán Sandbox',
                                       style: TextStyle(
                                         color: palette.textSecondary,
                                         fontSize: 11.5,
@@ -1156,7 +1163,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                         child: Text(
                           busy
                               ? 'Đang xử lý…'
-                              : 'Thanh toán ${formatMembershipMoney(payableAmount ?? 0)} · VNPay',
+                              : 'Thanh toán ${formatMembershipMoney(payableAmount ?? 0)} · ${formatPaymentMethodLabel(_configuredPaymentGateway)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(

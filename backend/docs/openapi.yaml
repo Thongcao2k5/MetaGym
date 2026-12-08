@@ -3112,6 +3112,85 @@ paths:
           description: Trạng thái giao dịch mới nhất
         "404":
           $ref: "#/components/responses/NotFound"
+  /payments/{paymentId}/sepay-status:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Truy vấn & đồng bộ trạng thái giao dịch SePay Sandbox từ backend
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: UUID thanh toán
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Trạng thái giao dịch mới nhất
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /payments/sepay/ipn:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: SePay Sandbox IPN, authenticated and verified with the provider
+      security: []
+      parameters:
+        - name: X-Secret-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: Verified payment applied or already applied
+        "401":
+          description: Invalid IPN secret
+        "422":
+          description: Invalid notification or amount
+        "503":
+          description: Provider verification unavailable; retry notification
+  /payments/sepay/checkout/{id}:
+    get:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Signed HTML checkout form for SePay Sandbox
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: HTML form submitted to SePay Sandbox
+        "404":
+          description: Missing payment or invalid checkout token
+        "409":
+          description: Payment has finished
+  /payments/sepay/return:
+    get:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Return page; payment state is verified separately
+      security: []
+      responses:
+        "200":
+          description: HTML instructions to return to MetaGym
   /vouchers:
     get:
       tags:

@@ -1,3 +1,4 @@
+import { createSepayFromEnv } from './config/sepay.js';
 import 'dotenv/config';
 import path from 'node:path';
 
@@ -72,6 +73,7 @@ try {
 } catch {
   console.error('Kiểm tra cấu hình Firebase Cloud Messaging (FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY).');
 }
+const sepay = createSepayFromEnv();
 const realtime = createRealtimeFromEnv();
 const app = createApp({
   database,
@@ -86,6 +88,7 @@ const app = createApp({
   vnpay,
   momo,
   zalopay,
+  sepay,
   preferredPaymentGateway: process.env.PAYMENT_GATEWAY,
   realtime,
   fcm,

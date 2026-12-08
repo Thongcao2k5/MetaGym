@@ -12,6 +12,7 @@ class MembershipApi
   MembershipApi(this._client);
 
   final ApiClient _client;
+  static const _gateway = String.fromEnvironment('PAYMENT_GATEWAY', defaultValue: 'ZALOPAY');
   Future<List<MembershipPlan>>? _plansInFlight;
   List<MembershipPlan>? _lastLoadedPlans;
 
@@ -94,7 +95,7 @@ class MembershipApi
       headers: {'idempotency-key': idempotencyKey},
       body: {
         'planId': planId,
-        'method': 'ZALOPAY',
+        'method': _gateway,
         if (trimmedVoucher != null && trimmedVoucher.isNotEmpty)
           'voucherCode': trimmedVoucher,
       },
@@ -116,7 +117,7 @@ class MembershipApi
     return payments
         .where(
           (payment) =>
-              payment.method == 'ZALOPAY' && payment.status == 'PENDING',
+              payment.method == _gateway && payment.status == 'PENDING',
         )
         .firstOrNull;
   }

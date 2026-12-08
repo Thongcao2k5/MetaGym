@@ -22,10 +22,10 @@ const uuid = z.uuid();
 const voucherCodeSchema = z.string().trim().min(3).max(40).transform((v) => v.toUpperCase()).optional();
 const paymentIntentSchema = z.strictObject({
   planId: uuid,
-  method: z.enum(['ZALOPAY', 'MOMO', 'VNPAY', 'MOCK_QR']).default('MOCK_QR'),
+  method: z.enum(['SEPAY', 'ZALOPAY', 'MOMO', 'VNPAY', 'MOCK_QR']).default('MOCK_QR'),
   voucherCode: voucherCodeSchema,
 });
-const gatewayPrefixes = { VNPAY: 'vnpay', MOMO: 'momo', ZALOPAY: 'zalopay' };
+const gatewayPrefixes = { SEPAY: 'sepay', VNPAY: 'vnpay', MOMO: 'momo', ZALOPAY: 'zalopay' };
 
 function fail(response, status, code, message) {
   return response.status(status).json({ error: { code, details: {}, message } });
@@ -52,6 +52,7 @@ function publicPayment(row) {
 
 function checkoutPayment(row, vnpay, ip) {
   const url = row.status !== 'PENDING' ? undefined
+    : row.method === 'SEPAY' ? row.sepay_checkout_url
     : row.method === 'ZALOPAY' ? row.zalopay_checkout_url
     : row.method === 'MOMO' ? row.momo_checkout_url
     : row.method === 'VNPAY' ? vnpay?.checkoutUrl(row, ip) : undefined;
@@ -540,6 +541,8 @@ function paymentChannelLabel(method) {
       return 'VNPay Sandbox';
     case 'MOMO':
       return 'MoMo Sandbox';
+    case 'SEPAY':
+      return 'SePay Sandbox';
     case 'ZALOPAY':
       return 'ZaloPay Sandbox';
     case 'MOCK_QR':
@@ -626,7 +629,7 @@ async function queueGymPaymentNotifications(client, collector, { payment, member
   });
 }
 
-async function applyGatewayResult(database, gatewayResult, method, { realtime, fcm } = {}) {
+export async function applyGatewayResult(database, gatewayResult, method, { realtime, fcm } = {}) {
   const vnPay = method === 'VNPAY';
   const prefix = gatewayPrefixes[method];
   const statusUpdate = vnPay ? ', vnpay_transaction_status = $7' : '';
@@ -862,13 +865,13 @@ export function createZalopayCallbacksRouter({ database, zalopay, realtime, fcm 
   return router;
 }
 
-export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay,
+export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, sepay,
   preferredPaymentGateway,
-  allowMockPayments = !vnpay && !momo && !zalopay,
+  allowMockPayments = !vnpay && !momo && !zalopay && !sepay,
   realtime,
   fcm }) {
   const router = Router();
-  const gateways = { VNPAY: vnpay, MOMO: momo, ZALOPAY: zalopay };
+  const gateways = { SEPAY: sepay, VNPAY: vnpay, MOMO: momo, ZALOPAY: zalopay };
   router.use(createAuthentication({ database, jwtSecret }));
 
   router.get('/membership-plans/:planId/quote', async (request, response) => {
@@ -930,6 +933,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     if (preferredPaymentGateway && method !== preferredPaymentGateway && method !== 'MOCK_QR') {
       return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', `Hãy chọn ${preferredPaymentGateway} Sandbox để thanh toán gói tập.`);
     }
+    if (method === 'SEPAY' && !sepay) return fail(response, 503, 'SEPAY_NOT_CONFIGURED', 'SePay Sandbox chưa được cấu hình.');
     if (method === 'ZALOPAY' && !zalopay) {
       return fail(response, 503, 'ZALOPAY_NOT_CONFIGURED', 'ZaloPay Sandbox chưa được cấu hình.');
     }
@@ -1023,6 +1027,10 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         finalAmount = calc.finalAmount;
       }
 
+      if (method === 'SEPAY' && (!Number.isSafeInteger(finalAmount) || finalAmount <= 0)) {
+        await client.query('ROLLBACK');
+        return fail(response, 422, 'SEPAY_INVALID_AMOUNT', 'Số tiền thanh toán không hợp lệ.');
+      }
       if (method === 'ZALOPAY' && (!Number.isSafeInteger(finalAmount) || finalAmount <= 0)) {
         await client.query('ROLLBACK');
         return fail(response, 422, 'ZALOPAY_INVALID_AMOUNT', 'Giá gói này không hợp lệ cho ZaloPay Sandbox.');
@@ -1036,7 +1044,8 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         return fail(response, 422, 'VNPAY_INVALID_AMOUNT', 'Giá gói này nằm ngoài mức thanh toán VNPay Sandbox.');
       }
       const id = randomUUID();
-      const code = method === 'ZALOPAY' ? zalopayReference(id)
+      const code = method === 'SEPAY' ? `SP${id.replaceAll('-', '')}`
+        : method === 'ZALOPAY' ? zalopayReference(id)
         : method === 'MOMO' ? `MM${id.replaceAll('-', '')}`
         : method === 'VNPAY' ? `MG${id.replaceAll('-', '')}` : `MG-${id.slice(0, 18)}`;
       if (voucherRow) {
@@ -1240,6 +1249,18 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     } catch {
       return fail(response, 503, 'ZALOPAY_STATUS_UNAVAILABLE', 'Chưa kiểm tra được giao dịch ZaloPay. Hãy thử lại.');
     }
+  });
+
+  router.post('/payments/:paymentId/sepay-status', async (request, response) => {
+    if (request.authUser.role !== 'MEMBER' || !uuid.safeParse(request.params.paymentId).success) return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
+    if (!sepay) return fail(response, 503, 'SEPAY_NOT_CONFIGURED', 'SePay chưa được cấu hình.');
+    try {
+      const payment = await paymentById(database, request.params.paymentId);
+      if (!payment || payment.member_id !== request.authUser.id || payment.method !== 'SEPAY') return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
+      const latest = await reconcileGatewayPayment(database, sepay, payment, undefined, { realtime, fcm });
+      response.set('Cache-Control', 'no-store');
+      return response.json({ data: checkoutPayment(await startRemoteCheckout(database, sepay, latest), vnpay, request.ip) });
+    } catch { return fail(response, 503, 'SEPAY_STATUS_UNAVAILABLE', 'Chưa kiểm tra được giao dịch SePay.'); }
   });
 
   router.get('/memberships/me', async (request, response) => {
@@ -1474,7 +1495,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     if (request.authUser.role !== 'ADMIN') return fail(response, 403, 'FORBIDDEN', 'Không có quyền quản trị');
     const parsed = z.strictObject({
       status: z.enum(['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED']).optional(),
-      method: z.enum(['FRONT_DESK', 'MOCK_QR', 'VNPAY', 'MOMO', 'ZALOPAY']).optional(),
+      method: z.enum(['FRONT_DESK', 'MOCK_QR', 'VNPAY', 'MOMO', 'ZALOPAY', 'SEPAY']).optional(),
       memberId: uuid.optional(),
       search: z.string().trim().max(120).optional(),
       from: z.iso.date().optional(),

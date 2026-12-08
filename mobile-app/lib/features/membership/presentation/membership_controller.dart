@@ -321,7 +321,7 @@ class MembershipController extends ChangeNotifier {
     final method = pendingPayment?.method;
     if (reconcile &&
         service != null &&
-        ['ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
+        ['SEPAY', 'ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
       await _updatePayment(
         (id) => service.reconcileOnlinePayment(id, method: method!),
       );
