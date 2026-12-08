@@ -864,6 +864,85 @@ paths:
         '200':
           description: Đã hủy giao dịch
 
+  /payments/{paymentId}/sepay-status:
+    post:
+      tags: [Membership & Payments]
+      summary: Truy vấn và đồng bộ giao dịch SePay Sandbox
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Trạng thái giao dịch mới nhất
+        '404':
+          description: Không tìm thấy giao dịch thuộc Member hiện tại
+        '503':
+          description: SePay chưa phản hồi hoặc chưa được cấu hình
+
+  /payments/sepay/ipn:
+    post:
+      tags: [Membership & Payments]
+      summary: IPN SePay Sandbox
+      security: []
+      parameters:
+        - name: X-Secret-Key
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Đã xác minh và cập nhật giao dịch
+        '401':
+          description: IPN secret không hợp lệ
+        '422':
+          description: Payload hoặc số tiền không hợp lệ
+        '503':
+          description: Chưa xác minh được với SePay; SePay sẽ retry
+
+  /payments/sepay/checkout/{id}:
+    get:
+      tags: [Membership & Payments]
+      summary: Form checkout có chữ ký cho SePay Sandbox
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: HTML form gửi sang SePay Sandbox
+        '404':
+          description: Không tìm thấy giao dịch hoặc token không hợp lệ
+        '409':
+          description: Giao dịch đã kết thúc
+
+  /payments/sepay/return:
+    get:
+      tags: [Membership & Payments]
+      summary: Trang quay lại sau checkout SePay
+      security: []
+      responses:
+        '200':
+          description: Hướng dẫn quay lại ứng dụng để kiểm tra trạng thái
   /memberships/me:
     get:
       tags: [Membership & Payments]
