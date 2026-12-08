@@ -1,9 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { applyGatewayResult } from './payments.routes.js';
-
-const escape = (value) => String(value).replace(/[&"<>']/g, c =>
-  ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;', "'": '&#39;' })[c]);
+import { renderPaymentPage } from './payment-pages.js';
 
 export function createSepayCallbacksRouter({ database, sepay, realtime, fcm }) {
   const router = Router();
@@ -40,23 +38,22 @@ export function createSepayCallbacksRouter({ database, sepay, realtime, fcm }) {
       if (!payment || !sepay.verifyCheckout(payment, req.query.token)) return res.sendStatus(404);
       if (payment.status !== 'PENDING') return res.status(409).send('Giao dịch đã kết thúc. Hãy quay lại MetaGym.');
       const nonce = randomBytes(18).toString('base64');
-      res.set('Content-Security-Policy', "default-src 'none'; script-src 'nonce-" + nonce +
+      res.set('Content-Security-Policy', "default-src 'none'; style-src 'nonce-" + nonce + "'; script-src 'nonce-" + nonce +
         "'; form-action " + sepay.checkoutAction + "; base-uri 'none'; frame-ancestors 'none'");
       res.set('Referrer-Policy', 'no-referrer');
-      const inputs = Object.entries(sepay.checkoutFields(payment)).map(([name, value]) =>
-        '<input type="hidden" name="' + escape(name) + '" value="' + escape(value) + '">').join('');
-      return res.type('html').send('<!doctype html><html lang="vi"><meta charset="utf-8">' +
-        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Thanh toán MetaGym</title>' +
-        '<h1>Thanh toán gói tập MetaGym</h1><p>Bạn đang chuyển sang SePay Sandbox.</p>' +
-        '<form id="checkout" method="POST" action="' + sepay.checkoutAction + '">' + inputs +
-        '<button type="submit">Tiếp tục thanh toán</button></form><script nonce="' + nonce +
-        '">document.getElementById("checkout").submit()</script></html>');
+      return res.type('html').send(renderPaymentPage({
+        kind: 'checkout', nonce, payment, action: sepay.checkoutAction,
+        fields: sepay.checkoutFields(payment),
+      }));
     } catch { return res.sendStatus(503); }
   });
   // Browser redirects never change payment state or claim that payment succeeded.
-  router.get('/return', (_req, res) => res.type('html').send(
-    '<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>Quay lại MetaGym</title><h1>Quay lại MetaGym</h1>' +
-    '<p>Hãy quay lại ứng dụng để kiểm tra kết quả thanh toán. Gói tập được cập nhật sau khi xác nhận từ SePay.</p></html>'));
+  router.get('/return', (_req, res) => {
+    const nonce = randomBytes(18).toString('base64');
+    res.set('Content-Security-Policy', "default-src 'none'; style-src 'nonce-" + nonce +
+      "'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    res.set('Referrer-Policy', 'no-referrer');
+    return res.type('html').send(renderPaymentPage({ kind: 'return', nonce }));
+  });
   return router;
 }
