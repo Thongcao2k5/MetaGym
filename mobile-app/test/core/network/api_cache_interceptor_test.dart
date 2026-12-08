@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -10,6 +11,19 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/storage/api_cache_store.dart';
 
 void main() {
+  test('stalled cache storage does not hold a successful API response', () async {
+    final adapter = _QueuedHttpClientAdapter();
+    adapter.enqueueResponse(statusCode: 200, body: {'data': <Object>[]});
+    final client = ApiClient.withAdapter(
+      config: ApiConfig.fromValues(environment: 'local'),
+      adapter: adapter,
+      cacheStore: _StalledCacheStore(),
+    );
+    final result = await client.get<List<Object?>>('/membership-plans',
+      decode: (data) => List<Object?>.from(data as List),
+    ).timeout(const Duration(seconds: 3));
+    expect(result.data, isEmpty);
+  });
   group('ApiCacheInterceptor & ApiClient cache fallback', () {
     late _QueuedHttpClientAdapter adapter;
     late MemoryApiCacheStore store;
@@ -318,6 +332,11 @@ void main() {
       expect(await bounded.read('big'), isNull);
     });
   });
+}
+
+class _StalledCacheStore extends MemoryApiCacheStore {
+  @override
+  Future<void> write(String key, CachedApiResponse entry) => Completer<void>().future;
 }
 
 class _QueuedHttpClientAdapter implements HttpClientAdapter {

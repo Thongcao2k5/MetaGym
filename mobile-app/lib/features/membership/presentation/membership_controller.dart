@@ -13,6 +13,7 @@ class MembershipController extends ChangeNotifier {
     this._service, {
     SessionController? session,
     MetaGymRealtime? realtime,
+    this.requestTimeout = const Duration(seconds: 12),
   }) : _session = session,
        _userId = session?.user?.id {
     if (_service is MembershipApi && _service.lastLoadedPlans != null) {
@@ -25,6 +26,15 @@ class MembershipController extends ChangeNotifier {
   }
 
   final MembershipService _service;
+  final Duration requestTimeout;
+
+  Future<T> _bounded<T>(Future<T> request) => request.timeout(
+    requestTimeout,
+    onTimeout: () => throw const ApiException(
+      kind: ApiExceptionKind.network,
+      message: 'Kết nối phản hồi chậm. Vui lòng thử lại.',
+    ),
+  );
   final SessionController? _session;
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   String? _userId;
@@ -146,7 +156,7 @@ class MembershipController extends ChangeNotifier {
     errorMessage = null;
     notifyListeners();
     try {
-      final result = await _service.getQuote(plan.id);
+      final result = await _bounded(_service.getQuote(plan.id));
       return generation == _generation ? result : null;
     } on ApiException catch (error) {
       if (generation == _generation) errorMessage = error.message;
@@ -196,20 +206,29 @@ class MembershipController extends ChangeNotifier {
     if (plans.isEmpty &&
         _service is MembershipApi &&
         _service.lastLoadedPlans != null) {
-      plans = _service.lastLoadedPlans!
-          .where((plan) => plan.isCurrentlyAvailable)
-          .toList()
-        ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
+      plans =
+          _service.lastLoadedPlans!
+              .where((plan) => plan.isCurrentlyAvailable)
+              .toList()
+            ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
     }
     isLoading = true;
     errorMessage = null;
     notifyListeners();
     try {
       final result = await Future.wait<Object?>([
-        _service.getPlans(),
-        _service.getCurrentMemberships(),
-        _service.getMembershipHistory(),
-        checkoutService?.getPendingPayment() ?? Future<Payment?>.value(null),
+        _bounded(_service.getPlans()).then((value) {
+          if (generation == _generation) {
+            plans = _normalizePlans(value);
+            notifyListeners();
+          }
+          return value;
+        }),
+        _bounded(_service.getCurrentMemberships()),
+        _bounded(_service.getMembershipHistory()),
+        _bounded(
+          checkoutService?.getPendingPayment() ?? Future<Payment?>.value(null),
+        ),
       ]);
       if (generation != _generation) return;
       plans =
@@ -242,7 +261,8 @@ class MembershipController extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedVoucher = voucherCode?.trim().toUpperCase();
-      final keyBucket = (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
+      final keyBucket =
+          (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
           ? '${plan.id}:$normalizedVoucher'
           : plan.id;
       final idempotencyKey = _purchaseKeys.putIfAbsent(
@@ -254,7 +274,8 @@ class MembershipController extends ChangeNotifier {
         final MembershipVoucherPaymentService s => s,
         _ => null,
       };
-      final payment = voucherSvc != null &&
+      final payment =
+          voucherSvc != null &&
               normalizedVoucher != null &&
               normalizedVoucher.isNotEmpty
           ? await voucherSvc.createPaymentWithVoucher(

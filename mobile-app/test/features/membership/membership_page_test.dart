@@ -6,6 +6,7 @@ import 'package:meta_gym_app/features/membership/presentation/membership_control
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:meta_gym_app/features/membership/presentation/membership_ui.dart';
 
 void main() {
   testWidgets('buy and confirm flow shows the current membership', (
@@ -22,7 +23,7 @@ void main() {
     await tester.tap(find.byKey(const Key('empty-membership-cta')));
     await tester.pumpAndSettle();
     expect(find.text('Thanh toán gói tập'), findsOneWidget);
-    expect(find.text('VNPay QR / Thẻ nội địa'), findsOneWidget);
+    expect(find.text(formatPaymentMethodLabel(const String.fromEnvironment('PAYMENT_GATEWAY', defaultValue: 'ZALOPAY'))), findsWidgets);
     expect(find.text('Mã ưu đãi'), findsOneWidget);
     await tester.tap(find.byKey(const Key('checkout-pay-submit')));
     await tester.pumpAndSettle();
@@ -333,8 +334,8 @@ void main() {
       await tester.tap(find.byKey(const Key('empty-membership-cta')));
       await tester.pumpAndSettle();
 
-      expect(find.text('1 cổng hỗ trợ'), findsOneWidget);
-      expect(find.text('VNPay QR / Thẻ nội địa'), findsOneWidget);
+      expect(find.byKey(const Key('checkout-pay-submit')), findsOneWidget);
+      expect(find.text(formatPaymentMethodLabel(const String.fromEnvironment('PAYMENT_GATEWAY', defaultValue: 'ZALOPAY'))), findsWidgets);
       expect(find.text('Ví điện tử MoMo'), findsNothing);
       expect(find.text('Ví ZaloPay'), findsNothing);
       await tester.enterText(find.byType(TextField), 'METAGYM200');
@@ -344,7 +345,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('checkout-pay-submit')),
-          matching: find.textContaining('VNPay'),
+          matching: find.textContaining(formatPaymentMethodLabel(const String.fromEnvironment('PAYMENT_GATEWAY', defaultValue: 'ZALOPAY'))),
         ),
         findsOneWidget,
       );

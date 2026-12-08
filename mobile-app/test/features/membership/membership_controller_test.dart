@@ -7,6 +7,25 @@ import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 
 void main() {
+  test('stalled history releases loading and allows a fresh visit', () async {
+    final stalled = Completer<List<Membership>>();
+    final service = _FakeMembershipService(historyFuture: stalled.future);
+    final controller = MembershipController(
+      service,
+      requestTimeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.isLoading, isFalse);
+    expect(controller.plans, isNotEmpty);
+    expect(controller.errorMessage, contains('phản hồi chậm'));
+    service.historyFuture = null;
+    await controller.load();
+    expect(controller.errorMessage, isNull);
+    expect(controller.isLoading, isFalse);
+    stalled.complete(const []);
+  });
+
   test('shows only active plans', () async {
     final service = _FakeMembershipService();
     final controller = MembershipController(service);
@@ -74,79 +93,76 @@ void main() {
     },
   );
 
-  test(
-    'refreshPlansSilently updates active plans without setting isLoading and notifies only when changed',
-    () async {
-      final service = _FakeMembershipService(
-        plansQueue: [
-          const [
-            MembershipPlan(
-              id: 'p-gold',
-              name: 'Hạng Vàng',
-              price: 4490000,
-              durationDays: 180,
-              status: 'ACTIVE',
-              cardTier: 'GOLD',
-            ),
-            MembershipPlan(
-              id: 'p-diamond',
-              name: 'Kim Cương VIP',
-              price: 8490000,
-              durationDays: 365,
-              status: 'ACTIVE',
-              cardTier: 'DIAMOND',
-            ),
-          ],
-          const [
-            MembershipPlan(
-              id: 'p-gold',
-              name: 'Hạng Vàng',
-              price: 4490000,
-              durationDays: 180,
-              status: 'ACTIVE',
-              cardTier: 'GOLD',
-            ),
-            MembershipPlan(
-              id: 'p-diamond',
-              name: 'Kim Cương VIP',
-              price: 8490000,
-              durationDays: 365,
-              status: 'ACTIVE',
-              cardTier: 'DIAMOND',
-            ),
-          ],
-          const [
-            MembershipPlan(
-              id: 'p-gold',
-              name: 'Hạng Vàng',
-              price: 4490000,
-              durationDays: 180,
-              status: 'ACTIVE',
-              cardTier: 'GOLD',
-            ),
-          ],
+  test('refreshPlansSilently updates active plans without setting isLoading and notifies only when changed', () async {
+    final service = _FakeMembershipService(
+      plansQueue: [
+        const [
+          MembershipPlan(
+            id: 'p-gold',
+            name: 'Hạng Vàng',
+            price: 4490000,
+            durationDays: 180,
+            status: 'ACTIVE',
+            cardTier: 'GOLD',
+          ),
+          MembershipPlan(
+            id: 'p-diamond',
+            name: 'Kim Cương VIP',
+            price: 8490000,
+            durationDays: 365,
+            status: 'ACTIVE',
+            cardTier: 'DIAMOND',
+          ),
         ],
-      );
-      final controller = MembershipController(service);
-      var notifications = 0;
-      controller.addListener(() => notifications += 1);
+        const [
+          MembershipPlan(
+            id: 'p-gold',
+            name: 'Hạng Vàng',
+            price: 4490000,
+            durationDays: 180,
+            status: 'ACTIVE',
+            cardTier: 'GOLD',
+          ),
+          MembershipPlan(
+            id: 'p-diamond',
+            name: 'Kim Cương VIP',
+            price: 8490000,
+            durationDays: 365,
+            status: 'ACTIVE',
+            cardTier: 'DIAMOND',
+          ),
+        ],
+        const [
+          MembershipPlan(
+            id: 'p-gold',
+            name: 'Hạng Vàng',
+            price: 4490000,
+            durationDays: 180,
+            status: 'ACTIVE',
+            cardTier: 'GOLD',
+          ),
+        ],
+      ],
+    );
+    final controller = MembershipController(service);
+    var notifications = 0;
+    controller.addListener(() => notifications += 1);
 
-      await controller.load();
-      expect(controller.plans.map((p) => p.id), ['p-gold', 'p-diamond']);
-      notifications = 0;
+    await controller.load();
+    expect(controller.plans.map((p) => p.id), ['p-gold', 'p-diamond']);
+    notifications = 0;
 
-      // Unchanged refresh -> should NOT notify listeners or flip isLoading.
-      await controller.refreshPlansSilently();
-      expect(notifications, 0);
-      expect(controller.isLoading, isFalse);
+    // Unchanged refresh -> should NOT notify listeners or flip isLoading.
+    await controller.refreshPlansSilently();
+    expect(notifications, 0);
+    expect(controller.isLoading, isFalse);
 
-      // Changed refresh (Diamond deactivated) -> notifies once and removes Diamond.
-      await controller.refreshPlansSilently();
-      expect(notifications, 1);
-      expect(controller.isLoading, isFalse);
-      expect(controller.plans.map((p) => p.id), ['p-gold']);
-    },
-  );
+    // Changed refresh (Diamond deactivated) -> notifies once and removes Diamond.
+    await controller.refreshPlansSilently();
+    expect(notifications, 1);
+    expect(controller.isLoading, isFalse);
+    expect(controller.plans.map((p) => p.id), ['p-gold']);
+  });
 }
 
 class _FakeMembershipService implements MembershipService {
@@ -155,12 +171,14 @@ class _FakeMembershipService implements MembershipService {
       throw UnimplementedError();
 
   _FakeMembershipService({
+    this.historyFuture,
     this.confirmFuture,
     this.failFirstPurchase = false,
     List<List<MembershipPlan>>? plansQueue,
   }) : _plansQueue = plansQueue ?? const [];
 
   final Future<PurchaseResult>? confirmFuture;
+  Future<List<Membership>>? historyFuture;
   final bool failFirstPurchase;
   final List<List<MembershipPlan>> _plansQueue;
   int _planCalls = 0;
@@ -209,7 +227,8 @@ class _FakeMembershipService implements MembershipService {
   Future<List<Membership>> getCurrentMemberships() async => const [];
 
   @override
-  Future<List<Membership>> getMembershipHistory() async => const [];
+  Future<List<Membership>> getMembershipHistory() async =>
+      historyFuture != null ? await historyFuture! : const [];
 
   @override
   Future<List<MembershipPlan>> getPlans() async {

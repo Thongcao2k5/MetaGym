@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -204,9 +205,7 @@ class ApiCacheInterceptor extends Interceptor {
         : _fnv1a64Hex(authorizationHeader);
     final normalizedPath = _normalizePath(path);
     final canonicalQuery = _canonicalizeQuery(queryParameters);
-    return _fnv1a64Hex(
-      '$authScope|$baseUrl|$normalizedPath|$canonicalQuery',
-    );
+    return _fnv1a64Hex('$authScope|$baseUrl|$normalizedPath|$canonicalQuery');
   }
 
   @override
@@ -253,14 +252,16 @@ class ApiCacheInterceptor extends Interceptor {
         (response.data as Map).containsKey('data')) {
       final key = buildCacheKey(response.requestOptions);
       try {
-        await store.write(
-          key,
-          CachedApiResponse(
-            body: response.data,
-            savedAt: nowUtc,
-            statusCode: statusCode,
-          ),
-        );
+        await store
+            .write(
+              key,
+              CachedApiResponse(
+                body: response.data,
+                savedAt: nowUtc,
+                statusCode: statusCode,
+              ),
+            )
+            .timeout(const Duration(seconds: 1));
       } catch (_) {
         // Non-fatal: cache write errors must never break API responses.
       }
@@ -302,7 +303,8 @@ class ApiCacheInterceptor extends Interceptor {
   ) async {
     final nowUtc = _now().toUtc();
     _mutationSequence += 1;
-    final mutationId = 'offline-${nowUtc.microsecondsSinceEpoch}-$_mutationSequence';
+    final mutationId =
+        'offline-${nowUtc.microsecondsSinceEpoch}-$_mutationSequence';
     final authHeader = _extractAuthorization(options);
     final authScope = authHeader == null ? 'anon' : _fnv1a64Hex(authHeader);
 
@@ -359,7 +361,7 @@ class ApiCacheInterceptor extends Interceptor {
 
   Future<CachedApiResponse?> _readCachedSafely(String key) async {
     try {
-      return await store.read(key);
+      return await store.read(key).timeout(const Duration(seconds: 1));
     } catch (_) {
       return null;
     }
@@ -399,7 +401,9 @@ class ApiCacheInterceptor extends Interceptor {
 
   String _normalizePath(String path) {
     final parsed = Uri.tryParse(path);
-    final rawPath = parsed != null && parsed.path.isNotEmpty ? parsed.path : path;
+    final rawPath = parsed != null && parsed.path.isNotEmpty
+        ? parsed.path
+        : path;
     final stripped = rawPath.replaceAll(RegExp(r'/+$'), '');
     return stripped.isEmpty ? '/' : stripped;
   }
@@ -408,7 +412,10 @@ class ApiCacheInterceptor extends Interceptor {
     if (params.isEmpty) return '';
     final keys = params.keys.toList()..sort();
     return keys
-        .map((key) => '${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent('${params[key]}')}')
+        .map(
+          (key) =>
+              '${Uri.encodeQueryComponent(key)}=${Uri.encodeQueryComponent('${params[key]}')}',
+        )
         .join('&');
   }
 
@@ -424,7 +431,10 @@ class ApiCacheInterceptor extends Interceptor {
     return null;
   }
 
-  static final BigInt _fnvOffsetBasis = BigInt.parse('cbf29ce484222325', radix: 16);
+  static final BigInt _fnvOffsetBasis = BigInt.parse(
+    'cbf29ce484222325',
+    radix: 16,
+  );
   static final BigInt _fnvPrime = BigInt.parse('100000001b3', radix: 16);
   static final BigInt _mask64 = (BigInt.one << 64) - BigInt.one;
 
