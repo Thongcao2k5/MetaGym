@@ -153,7 +153,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('META GYM · TẬP LUYỆN'), findsOneWidget);
+    expect(find.text('META GYM · TẬP LUYỆN'), findsNothing);
     expect(find.text('Tập luyện'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Kế hoạch & Dinh dưỡng'), findsOneWidget);

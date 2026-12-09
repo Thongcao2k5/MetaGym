@@ -274,7 +274,6 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
         : widget.email.trim();
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Tài khoản huấn luyện viên',
       title: 'Thông tin tài khoản',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

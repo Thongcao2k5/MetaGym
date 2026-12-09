@@ -172,7 +172,7 @@ void main() {
   );
 
   testWidgets(
-    'renders header subtitle without truncation or overflow at 375x812',
+    'renders a single header title without truncation at 375x812',
     (tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1;
@@ -191,10 +191,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final subtitleFinder = find.text('Quản lý ca 1:1 & điểm danh');
-      expect(find.text('Lịch dạy'), findsOneWidget);
-      expect(subtitleFinder, findsOneWidget);
-      final renderParagraph = tester.renderObject<RenderParagraph>(subtitleFinder);
+      final title = find.text('Lịch dạy');
+      expect(title, findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      final renderParagraph = tester.renderObject<RenderParagraph>(title);
       expect(renderParagraph.didExceedMaxLines, isFalse);
       expect(tester.takeException(), isNull);
     },

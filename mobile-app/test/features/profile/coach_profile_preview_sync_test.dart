@@ -71,11 +71,11 @@ void main() {
 
         // Preview Background & Brand Header
         expect(find.byType(MetaGymBackground), findsOneWidget);
-        expect(find.text('META GYM · COACH'), findsOneWidget);
+        expect(find.text('META GYM · COACH'), findsNothing);
         expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
         expect(
           find.text('Tài khoản & thiết lập huấn luyện viên'),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Hero Card (Warm Smoked Glass + Avatar LN vàng #F5B041 + Đang nhận lịch)

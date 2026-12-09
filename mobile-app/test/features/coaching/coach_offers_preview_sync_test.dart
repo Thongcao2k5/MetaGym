@@ -117,7 +117,6 @@ void main() {
         );
 
         // Preview header, Coach showcase profile/expertise, health declaration metrics, Gold tier perk, and packages
-        expect(find.text('GÓI COACHING 1:1'), findsOneWidget);
         expect(find.text('Gói của Lê Hoàng Nam'), findsOneWidget);
         expect(find.text('HLV CÁ NHÂN 1:1'), findsOneWidget);
         expect(find.text('NASM-CPT · Dinh dưỡng thể hình'), findsOneWidget);

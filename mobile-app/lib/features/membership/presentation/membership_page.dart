@@ -9,7 +9,6 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/membership/domain/loyalty_models.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
-import 'package:meta_gym_app/features/membership/presentation/face_checkin_demo_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_controller.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_history_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/loyalty_my_rewards_page.dart';
@@ -163,7 +162,7 @@ class _MembershipPageState extends State<MembershipPage> {
           behavior: SnackBarBehavior.floating,
           backgroundColor: isLight
               ? palette.surfaceSolid
-              : const Color(0xFF1F232C),
+              : const Color(0xFF231C18),
           content: Text(
             'Đã đổi "${reward.title}" (-${reward.costPoints} điểm) · Mã: ${reward.voucherPrefix}26',
             style: TextStyle(
@@ -258,9 +257,6 @@ class _MembershipPageState extends State<MembershipPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: isEmptySelectionMode
-                      ? 'THẺ HỘI VIÊN NFC · ${controller.plans.length} HẠNG'
-                      : 'HỘI VIÊN & ƯU ĐÃI',
                   title: isEmptySelectionMode ? 'Chọn gói tập' : 'Gói tập',
                   actions: isEmptySelectionMode
                       ? [
@@ -279,16 +275,6 @@ class _MembershipPageState extends State<MembershipPage> {
                           ),
                         ],
                 ),
-                if (FaceCheckinDemoPage.isEnabled)
-                  TextButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const FaceCheckinDemoPage(),
-                      ),
-                    ),
-                    icon: const Icon(Icons.face_outlined),
-                    label: const Text('Thử đăng ký khuôn mặt'),
-                  ),
                 Expanded(
                   child: controller.isLoading && controller.plans.isEmpty
                       ? const Center(

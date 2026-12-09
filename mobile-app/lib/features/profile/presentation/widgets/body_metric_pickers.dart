@@ -240,9 +240,11 @@ class _HeightStadiometerDialogState extends State<_HeightStadiometerDialog> {
                   height: 224,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: colors.surfaceRaised,
+                    color: MetaGymTheme.paletteOf(context).metricPanelBg,
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: colors.border),
+                    border: Border.all(
+                      color: MetaGymTheme.paletteOf(context).metricPanelBorder,
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -416,8 +418,14 @@ class _HeightStadiometerDialogState extends State<_HeightStadiometerDialog> {
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: colors.textPrimary,
-                            backgroundColor: colors.surfaceRaised,
-                            side: BorderSide(color: colors.border),
+                            backgroundColor: MetaGymTheme.paletteOf(
+                              context,
+                            ).metricPanelBg,
+                            side: BorderSide(
+                              color: MetaGymTheme.paletteOf(
+                                context,
+                              ).metricPanelBorder,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -822,9 +830,11 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
                 Container(
                   padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
                   decoration: BoxDecoration(
-                    color: colors.surfaceRaised,
+                    color: MetaGymTheme.paletteOf(context).metricPanelBg,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: colors.border),
+                    border: Border.all(
+                      color: MetaGymTheme.paletteOf(context).metricPanelBorder,
+                    ),
                   ),
                   child: Column(
                     children: [
@@ -902,11 +912,15 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
                           MetaGymTheme.brandOrange.withValues(
                             alpha: isLight ? 0.12 : 0.16,
                           ),
-                          colors.surfaceRaised,
+                          MetaGymTheme.paletteOf(context).metricPanelBg,
                         ],
                       ),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: colors.border),
+                      border: Border.all(
+                        color: MetaGymTheme.paletteOf(
+                          context,
+                        ).metricPanelBorder,
+                      ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(
@@ -918,8 +932,12 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
                               weightKg: _weightKg,
                               minKg: _minKg,
                               maxKg: _maxKg,
-                              outerRingColor: colors.border,
-                              innerDiscColor: colors.surface,
+                              outerRingColor: MetaGymTheme.paletteOf(
+                                context,
+                              ).metricPanelBorder,
+                              innerDiscColor: isLight
+                                  ? colors.surface
+                                  : const Color(0xFF1D1815),
                               majorTickColor: colors.textPrimary,
                               minorTickColor: colors.textSecondary.withValues(
                                 alpha: 0.45,
@@ -988,9 +1006,11 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
                 Container(
                   padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
                   decoration: BoxDecoration(
-                    color: colors.surfaceRaised,
+                    color: MetaGymTheme.paletteOf(context).metricPanelBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.border),
+                    border: Border.all(
+                      color: MetaGymTheme.paletteOf(context).metricPanelBorder,
+                    ),
                   ),
                   child: Column(
                     children: [
@@ -1170,8 +1190,14 @@ class _WeightBarbellDialDialogState extends State<_WeightBarbellDialDialog> {
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: colors.textPrimary,
-                            backgroundColor: colors.surfaceRaised,
-                            side: BorderSide(color: colors.border),
+                            backgroundColor: MetaGymTheme.paletteOf(
+                              context,
+                            ).metricPanelBg,
+                            side: BorderSide(
+                              color: MetaGymTheme.paletteOf(
+                                context,
+                              ).metricPanelBorder,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -1461,6 +1487,7 @@ class _StepChipButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
+    final palette = MetaGymTheme.paletteOf(context);
     return MetaGymTap(
       onTap: onTap,
       borderRadius: BorderRadius.circular(11),
@@ -1468,9 +1495,9 @@ class _StepChipButton extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 40),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
-          color: colors.surfaceRaised,
+          color: palette.metricPanelBg,
           borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: colors.border),
+          border: Border.all(color: palette.metricPanelBorder),
         ),
         alignment: Alignment.center,
         child: Text(

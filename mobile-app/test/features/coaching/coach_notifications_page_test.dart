@@ -31,7 +31,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Thông báo Coach'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
       expect(find.text('Chưa đọc'), findsOneWidget);
       expect(find.text('Tổng thông báo'), findsOneWidget);
       expect(find.text('1'), findsOneWidget);

@@ -14,7 +14,7 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <application
-        android:label="Meta Gym"
+        android:label="${metaGymAppLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
@@ -46,7 +46,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="metagym"
+                    android:scheme="${metaGymPaymentScheme}"
                     android:host="payment-return"
                     android:path="/member/features/membership" />
             </intent-filter>

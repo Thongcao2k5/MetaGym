@@ -6,6 +6,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
@@ -224,14 +225,7 @@ class _MemberCurriculumDetailPageState
                     _header(context),
                     const SizedBox(height: 12),
                     if (_loading && plan == null)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 64),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: MetaGymTheme.brandOrange,
-                          ),
-                        ),
-                      )
+                      const MetaGymCalendarPageSkeleton()
                     else if (_error != null)
                       _message(
                         icon: Icons.error_outline_rounded,

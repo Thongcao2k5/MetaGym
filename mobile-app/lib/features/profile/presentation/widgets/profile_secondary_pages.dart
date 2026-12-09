@@ -519,7 +519,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     final yearRatio = (_years / 10).clamp(0.06, 1.0).toDouble();
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Hồ sơ Huấn luyện viên',
       title: 'Chuyên môn',
       onRefresh: _refreshAll,
       body: Column(
@@ -1643,25 +1642,9 @@ class _PreviewOutcomePhotoTile extends StatelessWidget {
   }
 }
 
-/// Phương thức sinh trắc học cho màn hình 5.11 Bảo mật & Tài khoản.
-enum _BiometricMethod { faceId, fingerprint }
-
-extension _BiometricMethodX on _BiometricMethod {
-  String get label => switch (this) {
-    _BiometricMethod.faceId => 'Face ID',
-    _BiometricMethod.fingerprint => 'Vân tay',
-  };
-
-  String get svgAsset => switch (this) {
-    _BiometricMethod.faceId => MetaGymIcons.authFaceId,
-    _BiometricMethod.fingerprint => MetaGymIcons.authFingerprint,
-  };
-}
-
 /// Trang **5.11 Bảo mật & Tài khoản** đồng bộ `tab5-profile-sub.js` (`member-security`):
 /// - Card 1 (`MetaGymHeroGlassCard`): Email + trạng thái tài khoản (`setting_security_shield.svg`)
-/// - Card 2 (`MetaGymGlassCard`): Sinh trắc học (`auth_face_id.svg`) với badge trạng thái,
-///   2 công tắc (Đăng nhập Face ID / Vân tay + Xác thực khi thanh toán) & modal thiết lập
+/// - Card 2: đăng ký và quản lý xác thực khuôn mặt khi được hỗ trợ.
 /// - Card 3 (`MetaGymGlassCard`): Đổi mật khẩu đăng nhập (`setting_password_key.svg`)
 /// - Card 4 (`MetaGymGlassCard`): Đăng xuất khỏi thiết bị này (`setting_logout.svg`)
 /// - Thanh CTA đáy `.bottom-cta-dock`: `Cập nhật mật khẩu`.
@@ -1673,8 +1656,6 @@ class SecurityAccountDetailPage extends StatefulWidget {
     required this.onChangePassword,
     required this.onSignOut,
     required this.onShowToast,
-    this.initialBiometricLoginEnabled = false,
-    this.initialBiometricPaymentEnabled = true,
     super.key,
   });
 
@@ -1685,8 +1666,6 @@ class SecurityAccountDetailPage extends StatefulWidget {
   onChangePassword;
   final VoidCallback onSignOut;
   final void Function(String message, {bool isError}) onShowToast;
-  final bool initialBiometricLoginEnabled;
-  final bool initialBiometricPaymentEnabled;
 
   @override
   State<SecurityAccountDetailPage> createState() =>
@@ -1703,10 +1682,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
   String? _errorText;
   bool _isSaving = false;
 
-  late bool _biometricLoginEnabled = widget.initialBiometricLoginEnabled;
-  late bool _biometricPaymentEnabled = widget.initialBiometricPaymentEnabled;
-  _BiometricMethod _biometricMethod = _BiometricMethod.faceId;
-
   bool get _isCoachAccount =>
       widget.roleLabel.toLowerCase().contains('huấn luyện');
 
@@ -1722,28 +1697,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
     if (_errorText != null) {
       setState(() => _errorText = null);
     }
-  }
-
-  Future<void> _handleBiometricLoginToggle(bool nextValue) async {
-    if (!nextValue) {
-      setState(() => _biometricLoginEnabled = false);
-      widget.onShowToast('Đã tắt đăng nhập Sinh trắc học');
-      return;
-    }
-    await _openBiometricSetupDialog();
-  }
-
-  Future<void> _openBiometricSetupDialog() async {
-    final chosen = await _showBiometricSetupDialog(
-      context,
-      initialMethod: _biometricMethod,
-    );
-    if (!mounted || chosen == null) return;
-    setState(() {
-      _biometricMethod = chosen;
-      _biometricLoginEnabled = true;
-    });
-    widget.onShowToast('Đã bật đăng nhập bằng ${chosen.label}');
   }
 
   Future<void> _handlePasswordChange() async {
@@ -1835,7 +1788,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
         : (_isCoachAccount ? 'coach@metagym.vn' : 'member@metagym.vn');
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Tài khoản & Thiết bị',
       title: 'Bảo mật & Tài khoản',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1884,7 +1836,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // Card 2: Sinh trắc học (Face ID / Vân tay) khớp tab5-profile-sub.js 5.11
           if (FaceIdApi.supported && !_isCoachAccount)
             const FaceIdSettingsPanel()
           else
@@ -1892,7 +1843,7 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
               solid: false,
               padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
@@ -1905,8 +1856,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
                       Expanded(
                         child: Text(
                           'Sinh trắc học',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: colors.textPrimary,
                             fontSize: 14,
@@ -1914,91 +1863,12 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        flex: 0,
-                        child: _StatusPill(
-                          key: const Key('security-bio-status-pill'),
-                          label: _biometricLoginEnabled
-                              ? '● Đang bật (${_biometricMethod.label})'
-                              : '● Chưa bật',
-                          accentColor: _biometricLoginEnabled
-                              ? colors.success
-                              : null,
-                        ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _SettingToggleRow(
-                    switchKey: const Key('security-bio-login-toggle'),
-                    title: 'Đăng nhập Face ID / Vân tay',
-                    subtitle: 'Mở ứng dụng nhanh sau khi đăng nhập tài khoản',
-                    value: _biometricLoginEnabled,
-                    onChanged: _handleBiometricLoginToggle,
-                  ),
-                  _buildWarmDivider(colors),
-                  _SettingToggleRow(
-                    switchKey: const Key('security-bio-payment-toggle'),
-                    title: _isCoachAccount
-                        ? 'Xác thực thao tác tài khoản'
-                        : 'Xác thực khi thanh toán',
-                    subtitle: _isCoachAccount
-                        ? 'Yêu cầu sinh trắc học khi thay đổi mật khẩu hoặc hồ sơ Coach'
-                        : 'Yêu cầu sinh trắc học khi mua hoặc nâng cấp gói',
-                    value: _biometricPaymentEnabled,
-                    onChanged: (next) {
-                      setState(() => _biometricPaymentEnabled = next);
-                      widget.onShowToast(
-                        next
-                            ? (_isCoachAccount
-                                  ? 'Đã bật xác thực sinh trắc học cho thao tác Coach'
-                                  : 'Đã bật xác thực sinh trắc học khi thanh toán')
-                            : (_isCoachAccount
-                                  ? 'Đã tắt xác thực sinh trắc học cho thao tác Coach'
-                                  : 'Đã tắt xác thực sinh trắc học khi thanh toán'),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 6),
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton(
-                      key: const Key('security-bio-setup-btn'),
-                      style: OutlinedButton.styleFrom(
-                        backgroundColor: colors.metricPanelBg,
-                        foregroundColor: colors.textPrimary,
-                        side: BorderSide(color: colors.metricPanelBorder),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                      onPressed: _openBiometricSetupDialog,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const MetaGymIcon(
-                            MetaGymIcons.authFingerprint,
-                            size: MetaGymIconSize.xs,
-                            excludeFromSemantics: true,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Thiết lập Face ID / Vân tay',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  Text(
+                    'Sinh trắc học chưa khả dụng cho tài khoản này.',
+                    style: TextStyle(color: colors.textSecondary),
                   ),
                 ],
               ),
@@ -2271,7 +2141,6 @@ class _PrivacySettingsDetailPageState extends State<PrivacySettingsDetailPage> {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     return ProfileSubPageScaffold(
-      eyebrow: 'Bảo vệ dữ liệu',
       title: 'Quyền riêng tư & Chia sẻ',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2598,7 +2467,6 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
         builder: (themedContext) {
           final colors = MetaGymColors.of(themedContext);
           return ProfileSubPageScaffold(
-            eyebrow: 'Tùy chỉnh trải nghiệm',
             title: 'Cài đặt ứng dụng',
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3036,7 +2904,6 @@ class SupportInfoDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     return ProfileSubPageScaffold(
-      eyebrow: 'Meta Gym Center',
       title: 'Phòng tập & Hỗ trợ',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3530,224 +3397,6 @@ Widget _wrapOverlayGlassDialog({
     ),
     child: panel,
   );
-}
-
-Future<_BiometricMethod?> _showBiometricSetupDialog(
-  BuildContext context, {
-  required _BiometricMethod initialMethod,
-}) {
-  return showDialog<_BiometricMethod>(
-    context: context,
-    barrierColor: MetaGymColors.of(context).scrim,
-    builder: (ctx) => _BiometricSetupDialog(initialMethod: initialMethod),
-  );
-}
-
-class _BiometricSetupDialog extends StatefulWidget {
-  const _BiometricSetupDialog({required this.initialMethod});
-
-  final _BiometricMethod initialMethod;
-
-  @override
-  State<_BiometricSetupDialog> createState() => _BiometricSetupDialogState();
-}
-
-class _BiometricSetupDialogState extends State<_BiometricSetupDialog> {
-  late _BiometricMethod _method = widget.initialMethod;
-  bool _verified = false;
-
-  Future<void> _handleVerify() async {
-    if (_verified) return;
-    setState(() => _verified = true);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (!disableAnimations && !MetaGymTheme.isFlutterTestEnvironment) {
-      await Future<void>.delayed(const Duration(milliseconds: 280));
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop(_method);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MetaGymColors.of(context);
-    final ringColor = _verified ? colors.success : MetaGymTheme.brandOrange;
-    return _wrapOverlayGlassDialog(
-      context: context,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: colors.metricPanelBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.metricPanelBorder),
-            ),
-            child: Row(
-              children: [
-                for (final option in _BiometricMethod.values)
-                  Expanded(
-                    child: Material(
-                      color: _method == option
-                          ? MetaGymTheme.brandOrange
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: Key('bio-modal-method-${option.name}'),
-                        onTap: _verified
-                            ? null
-                            : () => setState(() => _method = option),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          child: Text(
-                            option.label,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: _method == option
-                                  ? MetaGymTheme.onPrimary
-                                  : colors.textSecondary,
-                              fontSize: 13,
-                              fontWeight: _method == option
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-              width: 78,
-              height: 78,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: ringColor.withValues(alpha: 0.16),
-                border: Border.all(
-                  color: ringColor.withValues(alpha: 0.72),
-                  width: 2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: ringColor.withValues(alpha: 0.28),
-                    blurRadius: 24,
-                  ),
-                ],
-              ),
-              alignment: Alignment.center,
-              child: MetaGymIcon(
-                _method.svgAsset,
-                size: 38,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (_verified) ...[
-                MetaGymSvgIcon(
-                  MetaGymIcons.stateSuccess,
-                  size: 20,
-                  fallbackIcon: Icons.check_circle_rounded,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  _verified
-                      ? 'Đã xác thực ${_method.label}'
-                      : 'Kích hoạt ${_method.label}',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Liên kết ${_method.label} của thiết bị này để đăng nhập nhanh sau mỗi phiên sử dụng Meta Gym.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: 12,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: OutlinedButton(
-                    key: const Key('bio-modal-cancel-btn'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: colors.metricPanelBg,
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.metricPanelBorder),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _verified
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text(
-                      'Để sau',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: FilledButton(
-                    key: const Key('bio-modal-verify-btn'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.brandOrange,
-                      foregroundColor: MetaGymTheme.onPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _verified ? null : _handleVerify,
-                    child: const Text(
-                      'Xác thực ngay',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 enum _SupportContactChannel { chat, call, email }

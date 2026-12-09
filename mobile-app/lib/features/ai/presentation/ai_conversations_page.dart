@@ -7,6 +7,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/ai/data/ai_service.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_conversation.dart';
@@ -564,9 +565,7 @@ class _AiConversationsPageState extends State<AiConversationsPage> {
                   children: [
                     const SizedBox(height: 6),
                     MetaGymBrandHeader(
-                      eyebrow: 'META GYM · COACH',
                       title: 'Trợ lý AI',
-                      subtitle: 'Hỏi đáp giáo trình, dinh dưỡng & lịch tập',
                       leading: (ModalRoute.of(context)?.canPop ?? false)
                           ? MetaGymCircleIconButton(
                               svgAsset: MetaGymIcons.commonBack,
@@ -588,10 +587,14 @@ class _AiConversationsPageState extends State<AiConversationsPage> {
                     ),
                     Expanded(
                       child: _loading
-                          ? const Center(
-                              child: CircularProgressIndicator(
-                                color: MetaGymTheme.primary,
-                              ),
+                          ? ListView(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                              children: const [
+                                MetaGymListSkeleton(
+                                  itemCount: 4,
+                                  showHeroBanner: true,
+                                ),
+                              ],
                             )
                           : Center(
                               child: MetaGymHeroGlassCard(
@@ -692,10 +695,7 @@ class _AiConversationsPageState extends State<AiConversationsPage> {
                   children: [
                     const SizedBox(height: 6),
                     MetaGymBrandHeader(
-                      eyebrow: 'META GYM',
                       title: 'Trợ lý AI',
-                      subtitle: 'Meta Kong · Cố vấn tập luyện & dinh dưỡng',
-                      inlineSubtitle: true,
                       leading: canPop
                           ? MetaGymCircleIconButton(
                               svgAsset: MetaGymIcons.commonBack,
@@ -715,13 +715,9 @@ class _AiConversationsPageState extends State<AiConversationsPage> {
                     ),
                     const SizedBox(height: 14),
                     if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 64),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: MetaGymTheme.primary,
-                          ),
-                        ),
+                      const MetaGymListSkeleton(
+                        itemCount: 4,
+                        showHeroBanner: true,
                       )
                     else ...[
                       _buildCompanionHero(palette, isLight),

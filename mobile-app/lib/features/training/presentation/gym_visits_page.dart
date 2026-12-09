@@ -5,6 +5,8 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_motion.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/training/data/gym_visits_service.dart';
 import 'package:provider/provider.dart';
@@ -132,7 +134,7 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                   child: RefreshIndicator(
                     onRefresh: _load,
                     color: MetaGymTheme.brandOrange,
-                    backgroundColor: colors.surface,
+                    backgroundColor: colors.overlayGlass,
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                       physics: const AlwaysScrollableScrollPhysics(),
@@ -236,14 +238,7 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                                 ],
                               ),
                               if (_loading)
-                                const Padding(
-                                  padding: EdgeInsets.all(28),
-                                  child: Center(
-                                    child: CircularProgressIndicator(
-                                      color: MetaGymTheme.brandOrange,
-                                    ),
-                                  ),
-                                )
+                                const MetaGymCardStackSkeleton(lineCount: 3)
                               else if (_error != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 12),
@@ -400,10 +395,16 @@ class _GymVisitsPageState extends State<GymVisitsPage> {
                               ],
                             ),
                           )
+                        else if (_loading && data == null)
+                          const MetaGymListSkeleton(itemCount: 3)
                         else if (data != null && !_loading && _error == null)
-                          ...data.visits.map(
-                            (visit) => _buildVisitCard(visit, now),
-                          ),
+                          for (var i = 0; i < data.visits.length; i++)
+                            MetaGymFadeSlideIn(
+                              delay: Duration(
+                                milliseconds: (i * 40).clamp(0, 200),
+                              ),
+                              child: _buildVisitCard(data.visits[i], now),
+                            ),
                       ],
                     ),
                   ),

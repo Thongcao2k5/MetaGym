@@ -295,7 +295,7 @@ void main() {
     // Tapping bottom nav tab 1 opens the training hub.
     await tapBottomTab('Tập luyện');
     expect(find.byType(MemberTrainingHubPage), findsOneWidget);
-    expect(find.text('META GYM · TẬP LUYỆN'), findsOneWidget);
+    expect(find.text('META GYM · TẬP LUYỆN'), findsNothing);
 
     // Tapping bottom nav tab 2: AI -> AiConversationsPage
     await tapBottomTab('AI');
@@ -418,7 +418,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.loginCalls, 1);
-    expect(find.text('META GYM · COACH'), findsOneWidget);
+    expect(find.text('META GYM · COACH'), findsNothing);
     expect(find.text('Chào, Coach Demo'), findsOneWidget);
     expect(find.text('Không gian dành cho huấn luyện viên'), findsNothing);
     expect(find.text('Yêu cầu chọn Coach'), findsNothing);
@@ -493,18 +493,34 @@ void main() {
     await tester.tap(find.text('Quên mật khẩu?'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'member@metagym.test');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      'member@metagym.test',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Xác minh mã'), findsOneWidget);
+    expect(find.text('Xác minh mã'), findsWidgets);
 
-    await tester.enterText(find.byType(TextField), '123456');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      '123456',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
     expect(find.text('Đặt mật khẩu mới'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'NewPass1');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      'NewPass1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-confirm-input')),
+      'NewPass1',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
     expect(
       find.text('Mật khẩu đã được cập nhật. Hãy đăng nhập lại.'),

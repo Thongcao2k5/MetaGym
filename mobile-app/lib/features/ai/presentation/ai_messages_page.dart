@@ -140,7 +140,8 @@ class _AiMessagesViewState extends State<AiMessagesView> {
   @override
   void initState() {
     super.initState();
-    if (widget.initialPrompt != null && widget.initialPrompt!.trim().isNotEmpty) {
+    if (widget.initialPrompt != null &&
+        widget.initialPrompt!.trim().isNotEmpty) {
       _question.text = widget.initialPrompt!.trim();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -355,7 +356,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
           bottom: false,
           child: Column(
             children: [
-              _buildHeader(context, colors, isLight: isLight, isCoach: isCoach),
+              _buildHeader(context, colors, isLight: isLight),
               Expanded(
                 child: RefreshIndicator(
                   color: MetaGymTheme.primary,
@@ -384,7 +385,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                         ],
                         if (_messages.isEmpty && _error == null)
                           MetaGymGlassCard(
-                            solid: !isCoach,
+                            solid: false,
                             padding: const EdgeInsets.all(22),
                             child: Center(
                               child: Text(
@@ -448,62 +449,34 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     BuildContext context,
     MetaGymColors colors, {
     required bool isLight,
-    required bool isCoach,
   }) {
     final canPop = ModalRoute.of(context)?.canPop ?? false;
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
 
-    final titleColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final titleRow = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          isCoach ? 'META GYM · COACH' : 'META GYM · AI',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: colors.primaryText,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.3,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                widget.conversation.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ),
-            if (widget.onOpenHistory != null) ...[
-              const SizedBox(width: 4),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: colors.textSecondary,
-              ),
-            ],
-          ],
-        ),
-        if (!isCoach) ...[
-          const SizedBox(height: 1),
-          Text(
-            'Trợ lý AI Meta Gym',
+        Flexible(
+          child: Text(
+            widget.conversation.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: colors.textWarmMuted, fontSize: 11.5),
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 16.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+            ),
+          ),
+        ),
+        if (widget.onOpenHistory != null) ...[
+          const SizedBox(width: 4),
+          Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: colors.textSecondary,
           ),
         ],
       ],
@@ -559,11 +532,11 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                           horizontal: 2,
                           vertical: 4,
                         ),
-                        child: titleColumn,
+                        child: titleRow,
                       ),
                     ),
                   )
-                : titleColumn,
+                : titleRow,
           ),
           if (widget.onCreateConversation != null) ...[
             const SizedBox(width: 8),
@@ -650,7 +623,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: colors.error.withValues(alpha: 0.45)),
       ),
-        child: Row(
+      child: Row(
         children: [
           MetaGymSvgIcon(
             MetaGymIcons.stateError,
@@ -765,7 +738,9 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                       vertical: 11,
                     ),
                     decoration: BoxDecoration(
-                      color: colors.surface,
+                      color: isLight
+                          ? colors.surface
+                          : MetaGymWarmGlassTokens.cardFill,
                       borderRadius: const BorderRadius.only(
                         topLeft: Radius.circular(18),
                         topRight: Radius.circular(18),
@@ -836,7 +811,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                 colors: [Color(0xFFFFEBE3), Color(0xFFFFDED2)],
               )
             : null,
-        color: isLight ? null : const Color(0xFF222834),
+        color: isLight ? null : const Color(0xFF261E1A),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
           color: MetaGymTheme.primary.withValues(alpha: isLight ? 0.42 : 0.45),
@@ -861,9 +836,15 @@ class _AiMessagesViewState extends State<AiMessagesView> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: colors.surface,
+              color: isLight
+                  ? colors.surface
+                  : MetaGymWarmGlassTokens.cardFill,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.border),
+              border: Border.all(
+                color: isLight
+                    ? colors.border
+                    : MetaGymWarmGlassTokens.cardBorder,
+              ),
             ),
             child: Text(
               'Meta Kong đang phân tích…',
@@ -878,6 +859,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       ),
     );
   }
+
   Widget _buildComposerDock(
     BuildContext context, {
     required MetaGymColors colors,
@@ -968,9 +950,15 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 46),
                   decoration: BoxDecoration(
-                    color: colors.surface,
+                    color: isLight
+                        ? colors.surface
+                        : MetaGymWarmGlassTokens.metricPanelFill,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: colors.border),
+                    border: Border.all(
+                      color: isLight
+                          ? colors.border
+                          : MetaGymWarmGlassTokens.metricPanelBorder,
+                    ),
                   ),
                   child: TextField(
                     controller: _question,

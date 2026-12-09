@@ -559,12 +559,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   const SizedBox(height: 6),
                   MetaGymBrandHeader(
-                    eyebrow: isCoachView ? 'META GYM · COACH' : 'META GYM',
                     title: isCoachView ? 'Hồ sơ cá nhân' : 'Hồ sơ',
-                    subtitle: isCoachView
-                        ? 'Tài khoản & thiết lập huấn luyện viên'
-                        : null,
-                    inlineSubtitle: isCoachView,
                     actions: [
                       if (isBusy)
                         const Padding(

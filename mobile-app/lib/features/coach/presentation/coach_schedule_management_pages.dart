@@ -470,7 +470,6 @@ class _CoachWorkWeekPageState extends State<CoachWorkWeekPage> {
             child: Column(
               children: [
                 _SchedulePageHeader(
-                  eyebrow: 'THIẾT LẬP LỊCH DẠY',
                   title: 'Lịch làm việc tuần',
                   onBack: Navigator.of(context).canPop()
                       ? () => Navigator.of(context).maybePop()
@@ -1274,7 +1273,6 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
             child: Column(
               children: [
                 _SchedulePageHeader(
-                  eyebrow: 'KHÓA LỊCH CÁ NHÂN',
                   title: 'Chặn khung giờ bận',
                   onBack: Navigator.of(context).canPop()
                       ? () => Navigator.of(context).maybePop()
@@ -1738,7 +1736,6 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
 
 class _SchedulePageHeader extends StatelessWidget {
   const _SchedulePageHeader({
-    String? eyebrow,
     required this.title,
     this.onBack,
   });

@@ -777,7 +777,7 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
                       else ...[
                         if (_error != null)
                           MetaGymGlassCard(
-                            solid: !_isCoachView,
+                            solid: false,
                             margin: const EdgeInsets.only(bottom: 12),
                             padding: const EdgeInsets.all(12),
                             child: Column(
@@ -910,7 +910,7 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
             optionalProvider<ApiClient>(context) != null);
 
     return MetaGymGlassCard(
-      solid: !_isCoachView,
+      solid: false,
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       child: Column(

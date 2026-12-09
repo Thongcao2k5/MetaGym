@@ -40,6 +40,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Nhật ký tập luyện'), findsOneWidget);
+    expect(find.text('META GYM · NHẬT KÝ'), findsNothing);
     expect(find.text('Chỉ xem (hết hạn gói)'), findsOneWidget);
     expect(find.text('Chỉ số cơ thể'), findsOneWidget);
     expect(find.text('90 cm'), findsOneWidget);

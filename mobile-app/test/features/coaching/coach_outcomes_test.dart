@@ -202,7 +202,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('outcome-after-fat')), '17');
       await tester.pumpAndSettle();
       expect(find.textContaining('65 → 60 kg (-5 kg)'), findsOneWidget);
-      expect(find.text('THÀNH QUẢ ĐỒNG HÀNH'), findsOneWidget);
+      expect(find.text('THÀNH QUẢ ĐỒNG HÀNH'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

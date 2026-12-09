@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -35,6 +36,7 @@ import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
+import 'package:meta_gym_app/features/training/data/gym_visits_service.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
@@ -83,6 +85,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   TrainingPlan? _activePlan;
   List<TrainingSession> _sessions = const [];
   ProgressSummary? _progressSummary;
+  int _checkInCount = 0;
 
   @override
   void didChangeDependencies() {
@@ -122,6 +125,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         final readySnapshot = preloadStore.peek(userId);
         if (readySnapshot != null) {
           _applySnapshot(readySnapshot);
+          unawaited(_refreshCheckInCount());
           return;
         }
         final inFlight = preloadStore.inFlightFor(userId);
@@ -146,8 +150,13 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     final nextPlans = ctrl.plans
         .where((plan) => plan.isCurrentlyAvailable)
         .toList();
-    if (MembershipController.arePlansEqual(_plans, nextPlans)) return;
+    final nextMemberships = ctrl.memberships;
+    if (MembershipController.arePlansEqual(_plans, nextPlans) &&
+        listEquals(_memberships, nextMemberships)) {
+      return;
+    }
     setState(() {
+      _memberships = List.of(nextMemberships);
       _plans = nextPlans;
       _isPlansLoading = false;
       _plansLiveResolved = true;
@@ -161,12 +170,15 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       final preloadStore = context.read<MemberHomePreloadStore>();
       final userId = context.read<SessionController>().user?.id;
       if (userId == null) return;
-      final current = preloadStore.peek(userId, maxAge: const Duration(hours: 1));
+      final current = preloadStore.peek(
+        userId,
+        maxAge: const Duration(hours: 1),
+      );
       if (current != null) {
         preloadStore.save(
           MemberHomeSnapshot(
             userId: current.userId,
-            memberships: current.memberships,
+            memberships: _memberships,
             plans: nextPlans,
             activeRelationship: current.activeRelationship,
             coachNames: current.coachNames,
@@ -208,7 +220,8 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     _plansLiveResolved = true;
     PlanCardImageCache.prewarm(context, _plans);
     final ctrl = _membershipController;
-    if (ctrl != null && !MembershipController.arePlansEqual(ctrl.plans, _plans)) {
+    if (ctrl != null &&
+        !MembershipController.arePlansEqual(ctrl.plans, _plans)) {
       Future.microtask(() {
         if (mounted) ctrl.syncPlansFromExternal(_plans);
       });
@@ -222,9 +235,26 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     if (!mounted) return;
     if (snapshot != null) {
       setState(() => _applySnapshot(snapshot));
+      unawaited(_refreshCheckInCount());
     } else {
       await _loadFrame3Data();
     }
+  }
+
+  Future<void> _refreshCheckInCount() async {
+    if (widget.previewMode) return;
+    ApiClient? apiClient;
+    try {
+      apiClient = context.read<ApiClient>();
+    } catch (_) {
+      return;
+    }
+    try {
+      final month = await GymVisitsApi(apiClient).getMonth(DateTime.now());
+      if (mounted && _checkInCount != month.entryCount) {
+        setState(() => _checkInCount = month.entryCount);
+      }
+    } catch (_) {}
   }
 
   void _seedInitialPlans() {
@@ -316,6 +346,10 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     MembershipService? membershipService;
     MemberProgressService? progressService;
     NewsService? newsService;
+    ApiClient? apiClient;
+    try {
+      apiClient = context.read<ApiClient>();
+    } catch (_) {}
     final journalService = context.read<MemberJournalService?>();
 
     try {
@@ -357,6 +391,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
     String? articlesError;
     List<MemberCoachRequest> coachRequests = const [];
     ProgressSummary? progressSummary;
+    int checkInCount = _checkInCount;
     Object? firstError;
 
     final tasks = <Future<void>>[
@@ -446,9 +481,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         () async {
           try {
             final fetched = await membershipService!.getPlans();
-            plans = fetched
-                .where((plan) => plan.isCurrentlyAvailable)
-                .toList();
+            plans = fetched.where((plan) => plan.isCurrentlyAvailable).toList();
             fetchedPlansLive = true;
             _plansLiveResolved = true;
             if (mounted) {
@@ -480,6 +513,13 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         () async {
           try {
             progressSummary = await progressService!.getSummary();
+          } catch (_) {}
+        }(),
+      if (apiClient != null && !widget.previewMode)
+        () async {
+          try {
+            final month = await GymVisitsApi(apiClient!).getMonth(DateTime.now());
+            checkInCount = month.entryCount;
           } catch (_) {}
         }(),
       if (newsService != null && !widget.previewMode)
@@ -536,6 +576,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       }
       _coachRequests = coachRequests;
       _progressSummary = progressSummary;
+      _checkInCount = checkInCount;
       _isLoading = false;
       _isPlansLoading = false;
       _isArticlesLoading = false;
@@ -829,7 +870,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   }
 
   // ===========================================================================
-  // 1. HEADER: Obsidian blend, "META GYM" in #A9C7E8, "Chào, <Tên>" in #F7F9FC w700,
+  // 1. HEADER: Obsidian blend, "Chào, <Tên>" in #F7F9FC w700,
   //    Circular glass Search & Avatar with cool reflective border, no orange ring.
   // ===========================================================================
   Widget _buildLoadErrorBanner() {
@@ -839,27 +880,30 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       decoration: BoxDecoration(
         color: palette.warning.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: palette.warning.withValues(alpha: 0.30),
-        ),
+        border: Border.all(color: palette.warning.withValues(alpha: 0.30)),
       ),
       child: Row(
         children: [
-          MetaGymSvgIcon(MetaGymIcons.stateWarning, size: 19, fallbackIcon: Icons.warning_amber_rounded),
+          MetaGymSvgIcon(
+            MetaGymIcons.stateWarning,
+            size: 19,
+            fallbackIcon: Icons.warning_amber_rounded,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               _loadError!,
-              style: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 11.5,
-              ),
+              style: TextStyle(color: palette.textSecondary, fontSize: 11.5),
             ),
           ),
           IconButton(
             onPressed: _loadFrame3Data,
             tooltip: 'Thử lại',
-            icon: MetaGymSvgIcon(MetaGymIcons.commonRefresh, size: 19, fallbackIcon: Icons.refresh_rounded),
+            icon: MetaGymSvgIcon(
+              MetaGymIcons.commonRefresh,
+              size: 19,
+              fallbackIcon: Icons.refresh_rounded,
+            ),
           ),
         ],
       ),
@@ -934,36 +978,17 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'META GYM',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Chào, $shortName',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Chào, $shortName',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1057,10 +1082,10 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       children: [
         Expanded(
           child: _buildQuickActionButton(
-            label: 'Lịch tập',
-            icon: Icons.calendar_today_rounded,
-            icon3dAsset: MetaGym3dIcons.actionSchedule,
-            onTap: () => _pushAndReload('/member/features/sessions'),
+            label: 'Gói tập',
+            icon: Icons.workspace_premium_rounded,
+            icon3dAsset: MetaGym3dIcons.actionMembership,
+            onTap: () => _pushAndReload('/member/features/membership'),
           ),
         ),
         const SizedBox(width: 8),
@@ -1075,15 +1100,6 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         const SizedBox(width: 8),
         Expanded(
           child: _buildQuickActionButton(
-            label: 'Dinh dưỡng',
-            icon: Icons.spa_outlined,
-            icon3dAsset: MetaGym3dIcons.actionNutrition,
-            onTap: () => _pushAndReload('/member/features/nutrition'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildQuickActionButton(
             label: 'Coach',
             icon: Icons.groups_outlined,
             icon3dAsset: MetaGym3dIcons.actionCoach,
@@ -1092,6 +1108,15 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                   ? '/member/features/my-coach'
                   : '/member/features/coaching',
             ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _buildQuickActionButton(
+            label: 'Nhật ký',
+            icon: Icons.edit_note_rounded,
+            icon3dAsset: MetaGym3dIcons.actionJournal,
+            onTap: () => _pushAndReload('/member/features/workouts'),
           ),
         ),
       ],
@@ -1249,7 +1274,11 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 18, fallbackIcon: Icons.chevron_right_rounded),
+                      MetaGymSvgIcon(
+                        MetaGymIcons.commonChevronRight,
+                        size: 18,
+                        fallbackIcon: Icons.chevron_right_rounded,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 7),
@@ -1342,10 +1371,7 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
       color: palette.metricPanelBg,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: palette.metricPanelBorder,
-          width: 1,
-        ),
+        side: BorderSide(color: palette.metricPanelBorder, width: 1),
       ),
       child: MetaGymTap(
         onTap: onTap,
@@ -1406,9 +1432,11 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
         : '${_progressSummary!.workoutCount} buổi đã tập';
     if (!widget.previewMode && (membership == null || !_hasCoach)) {
       return _buildMembershipOnlyCard(
-        hasMembership: membership != null,
+        membership: membership,
         daysRemaining: displayDays,
-        workoutLabel: workoutLabel,
+        daysRemainingCount: daysRemaining,
+        endDate: endDate,
+        checkInCount: _checkInCount,
       );
     }
     final upcomingSessions = _sessions
@@ -1620,88 +1648,390 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
   }
 
   Widget _buildMembershipOnlyCard({
-    required bool hasMembership,
+    required Membership? membership,
     required String daysRemaining,
-    required String workoutLabel,
+    required int? daysRemainingCount,
+    required DateTime? endDate,
+    required int checkInCount,
   }) {
-    if (!hasMembership) {
+    if (membership == null) {
       return MemberHomeEmptyMembershipCard(
-        activePlans: widget.previewMode ? MemberHomeFanDeck.previewPlans : _plans,
+        activePlans: widget.previewMode
+            ? MemberHomeFanDeck.previewPlans
+            : _plans,
         useSolidGlassFallback: widget.useSolidGlassFallback,
         onExploreTap: () => _pushAndReload('/member/features/membership'),
       );
     }
 
     final palette = MetaGymTheme.paletteOf(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    final planTitle =
+        membership.planName != null && membership.planName!.trim().isNotEmpty
+        ? membership.planName!.trim()
+        : 'Gói tập hội viên';
+    final isScheduled = membership.status == 'SCHEDULED';
+    final statusLabel = isScheduled ? 'Chờ hiệu lực' : 'Hiệu lực';
+    final statusColor = isScheduled ? palette.info : palette.success;
+    final startDate = DateTime.tryParse(membership.startDate)?.toLocal();
+    final expiryText = endDate == null
+        ? 'Thẻ hội viên Meta Gym'
+        : 'Hết hạn ${endDate.day.toString().padLeft(2, '0')}/${endDate.month.toString().padLeft(2, '0')}/${endDate.year}';
+
+    double? remainingRatio;
+    int? remainingPercent;
+    if (startDate != null && endDate != null && daysRemainingCount != null) {
+      final totalDays =
+          DateTime(endDate.year, endDate.month, endDate.day)
+              .difference(
+                DateTime(startDate.year, startDate.month, startDate.day),
+              )
+              .inDays +
+          1;
+      if (totalDays > 0) {
+        final rawRatio = (daysRemainingCount / totalDays).clamp(0.0, 1.0);
+        remainingRatio = rawRatio.clamp(0.05, 1.0);
+        remainingPercent = (rawRatio * 100).round();
+      }
+    }
+
     return _buildMembershipGlassCard(
       child: Material(
         color: Colors.transparent,
         child: MetaGymTap(
           onTap: () => _pushAndReload('/member/features/membership'),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const MetaGymSvgIcon(
-                      MetaGymIcons.equipDumbbell,
-                      size: 18,
-                      fallbackIcon: Icons.fitness_center_rounded,
+          child: Stack(
+            children: [
+              Positioned(
+                top: -36,
+                right: -28,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 140,
+                    height: 110,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          MetaGymTheme.brandOrange.withValues(
+                            alpha: isLight ? 0.10 : 0.14,
+                          ),
+                          Colors.transparent,
+                        ],
+                      ),
                     ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        'Gói tập',
-                        style: TextStyle(
-                          color: palette.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: isLight
+                                  ? const [Color(0xFFFFEFE6), Color(0xFFFFE2D1)]
+                                  : const [
+                                      Color(0x33FF5E36),
+                                      Color(0x16F5B041),
+                                    ],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: MetaGymTheme.brandOrange.withValues(
+                                alpha: isLight ? 0.30 : 0.38,
+                              ),
+                            ),
+                          ),
+                          child: const MetaGymSvgIcon(
+                            MetaGymIcons.membershipActiveSeal,
+                            size: 20,
+                            fallbackIcon: Icons.workspace_premium_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                planTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                expiryText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: MetaGymTheme.tabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusFull,
+                            ),
+                            border: Border.all(
+                              color: statusColor.withValues(alpha: 0.34),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: statusColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                statusLabel,
+                                style: TextStyle(
+                                  color: statusColor,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: palette.textSecondary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                13,
+                                11,
+                                13,
+                                11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.metricPanelBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: palette.metricPanelBorder,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'THỜI HẠN CÒN LẠI',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
+                                      children: [
+                                        Text(
+                                          daysRemaining,
+                                          style: TextStyle(
+                                            color: palette.textPrimary,
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.05,
+                                            fontFeatures:
+                                                MetaGymTheme.tabularFigures,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'ngày',
+                                          style: TextStyle(
+                                            color: palette.textSecondary,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                13,
+                                11,
+                                13,
+                                11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.metricPanelBg,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: palette.metricPanelBorder,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'SỐ LẦN CHECK-IN',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.baseline,
+                                      textBaseline: TextBaseline.alphabetic,
+                                      children: [
+                                        Text(
+                                          '$checkInCount',
+                                          style: TextStyle(
+                                            color: palette.textPrimary,
+                                            fontSize: 28,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.05,
+                                            fontFeatures:
+                                                MetaGymTheme.tabularFigures,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          'lần',
+                                          style: TextStyle(
+                                            color: palette.textSecondary,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (remainingRatio != null && remainingPercent != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Chu kỳ gói tập',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            'Còn $remainingPercent%',
+                            style: TextStyle(
+                              color: palette.primaryText,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: MetaGymTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusFull,
+                        ),
+                        child: Container(
+                          height: 6,
+                          color: isLight
+                              ? const Color(0xFFE2E8F0)
+                              : const Color(0x22FFFFFF),
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: remainingRatio,
+                            child: Container(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    MetaGymTheme.brandOrange,
+                                    Color(0xFFFF9A56),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                    const MetaGymSvgIcon(
-                      MetaGymIcons.commonChevronRight,
-                      fallbackIcon: Icons.chevron_right_rounded,
-                    ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Text(
-                      daysRemaining,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'ngày còn lại',
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const Spacer(),
-                    Flexible(
-                      child: Text(
-                        workoutLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: palette.textWarmMuted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1710,65 +2040,247 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
 
   Widget _buildSelfWorkoutCard() {
     final palette = MetaGymTheme.paletteOf(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    final workoutCount = _progressSummary?.workoutCount ?? 0;
+
     return _buildLiquidGlassCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: Stack(
+        children: [
+          Positioned(
+            bottom: -44,
+            right: -30,
+            child: IgnorePointer(
+              child: Container(
+                width: 150,
+                height: 120,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      MetaGymTheme.brandOrange.withValues(
+                        alpha: isLight ? 0.10 : 0.15,
+                      ),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const MetaGymSvgIcon(MetaGymIcons.equipDumbbell, size: 18, fallbackIcon: Icons.fitness_center_rounded),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Nhật ký tập luyện',
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isLight
+                              ? const [Color(0xFFFFEFE6), Color(0xFFFFE2D1)]
+                              : const [Color(0x33FF5E36), Color(0x18FF8A5B)],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: MetaGymTheme.brandOrange.withValues(
+                            alpha: isLight ? 0.30 : 0.38,
+                          ),
+                        ),
+                      ),
+                      child: const MetaGymSvgIcon(
+                        MetaGymIcons.workoutHistory,
+                        size: 20,
+                        fallbackIcon: Icons.edit_calendar_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Nhật ký tập luyện',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Lưu lại hành trình, mức tạ & kỷ lục cá nhân',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.chipActiveBg,
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusFull,
+                        ),
+                        border: Border.all(
+                          color: MetaGymTheme.brandOrange.withValues(
+                            alpha: isLight ? 0.28 : 0.36,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            workoutCount > 0
+                                ? Icons.local_fire_department_rounded
+                                : Icons.bolt_rounded,
+                            size: 13,
+                            color: palette.primaryText,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            workoutCount > 0
+                                ? '$workoutCount buổi'
+                                : 'Sẵn sàng',
+                            style: TextStyle(
+                              color: palette.primaryText,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: MetaGymTheme.tabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _buildJournalFeaturePill(
+                      icon: Icons.fitness_center_rounded,
+                      label: 'Hiệp & mức tạ',
+                    ),
+                    _buildJournalFeaturePill(
+                      icon: Icons.timeline_rounded,
+                      label: 'Tiến độ tuần',
+                    ),
+                    _buildJournalFeaturePill(
+                      icon: Icons.emoji_events_outlined,
+                      label: 'Kỷ lục PR',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    boxShadow: [
+                      BoxShadow(
+                        color: MetaGymTheme.brandOrange.withValues(
+                          alpha: isLight ? 0.22 : 0.28,
+                        ),
+                        blurRadius: 14,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: FilledButton(
+                    onPressed: () =>
+                        _pushAndReload('/member/features/workouts'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: MetaGymTheme.brandOrange,
+                      foregroundColor: Colors.white,
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        MetaGymSvgIcon(
+                          MetaGymIcons.workoutPlanCalendar,
+                          size: 18,
+                          color: Colors.white,
+                          adaptForLightMode: false,
+                          fallbackIcon: Icons.calendar_month_rounded,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Mở nhật ký',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(Icons.arrow_forward_rounded, size: 18),
+                      ],
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final description = Text(
-                  'Lưu lại hành trình và kết quả tập luyện',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 12,
-                  ),
-                );
-                final action = FilledButton.icon(
-                  onPressed: () => _pushAndReload('/member/features/workouts'),
-                  icon: const MetaGymSvgIcon(MetaGymIcons.workoutPlanCalendar, size: 17, color: Colors.white, adaptForLightMode: false, fallbackIcon: Icons.calendar_month_rounded),
-                  label: const Text('Mở nhật ký'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MetaGymTheme.brandOrange,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                  ),
-                );
-                if (constraints.maxWidth < 440) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [description, const SizedBox(height: 8), action],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: description),
-                    const SizedBox(width: 12),
-                    action,
-                  ],
-                );
-              },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJournalFeaturePill({
+    required IconData icon,
+    required String label,
+  }) {
+    final palette = MetaGymTheme.paletteOf(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: palette.metricPanelBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.metricPanelBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: palette.primaryText),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1944,7 +2456,9 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                                 color: palette.success.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: palette.success.withValues(alpha: 0.30),
+                                  color: palette.success.withValues(
+                                    alpha: 0.30,
+                                  ),
                                   width: 0.6,
                                 ),
                               ),
@@ -1992,7 +2506,8 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                                         color: palette.textPrimary,
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w600,
-                                        fontFeatures: MetaGymTheme.tabularFigures,
+                                        fontFeatures:
+                                            MetaGymTheme.tabularFigures,
                                       ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -2002,7 +2517,8 @@ class _MemberDashboardViewState extends State<MemberDashboardView> {
                                   const MetaGymSvgIcon(
                                     MetaGymIcons.streakFlame,
                                     size: 13,
-                                    fallbackIcon: Icons.local_fire_department_rounded,
+                                    fallbackIcon:
+                                        Icons.local_fire_department_rounded,
                                   ),
                                 ],
                               ),

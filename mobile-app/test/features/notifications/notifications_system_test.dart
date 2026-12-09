@@ -503,7 +503,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tất cả cập nhật & nhắc lịch'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-training')), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-message')), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-system')), findsOneWidget);

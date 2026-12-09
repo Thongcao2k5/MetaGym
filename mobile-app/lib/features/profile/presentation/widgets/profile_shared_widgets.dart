@@ -75,11 +75,10 @@ void showProfileToast(
 
 /// Khung trang con đồng bộ preview (`5.2`, `5.3`, `5.11`–`5.14`):
 /// - Nền [MetaGymBackground] thích ứng Dark/Light + `RepaintBoundary`
-/// - Header với [MetaGymCircleIconButton] dùng `common_back.svg`, eyebrow cam, tiêu đề đậm
+/// - Header với [MetaGymCircleIconButton] dùng `common_back.svg`, tiêu đề đậm
 /// - Thanh CTA đáy `.bottom-cta-dock` có `SafeArea(top: false)` khi truyền [bottomBar].
 class ProfileSubPageScaffold extends StatelessWidget {
   const ProfileSubPageScaffold({
-    required this.eyebrow,
     required this.title,
     required this.body,
     this.actions = const <Widget>[],
@@ -88,7 +87,6 @@ class ProfileSubPageScaffold extends StatelessWidget {
     super.key,
   });
 
-  final String eyebrow;
   final String title;
   final Widget body;
   final List<Widget> actions;
@@ -119,36 +117,17 @@ class ProfileSubPageScaffold extends StatelessWidget {
                       ),
                       const SizedBox(width: 11),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              eyebrow.toUpperCase(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.primaryText,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.2,
-                                height: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 18.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                                height: 1.2,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 18.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            height: 1.2,
+                          ),
                         ),
                       ),
                       for (final action in actions) ...[
@@ -781,8 +760,12 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: colors.textPrimary,
-                      backgroundColor: colors.surfaceRaised,
-                      side: BorderSide(color: colors.border),
+                      backgroundColor: MetaGymTheme.paletteOf(
+                        ctx,
+                      ).metricPanelBg,
+                      side: BorderSide(
+                        color: MetaGymTheme.paletteOf(ctx).metricPanelBorder,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
@@ -835,6 +818,7 @@ class _AvatarActionOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
+    final palette = MetaGymTheme.paletteOf(context);
     return MetaGymTap(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
@@ -842,9 +826,9 @@ class _AvatarActionOption extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 54),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
-          color: colors.surfaceRaised,
+          color: palette.metricPanelBg,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.border),
+          border: Border.all(color: palette.metricPanelBorder),
         ),
         child: Row(
           children: [
@@ -990,9 +974,11 @@ Future<bool?> showProfileSignOutDialog(
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceRaised,
+                    color: MetaGymTheme.paletteOf(ctx).metricPanelBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.border),
+                    border: Border.all(
+                      color: MetaGymTheme.paletteOf(ctx).metricPanelBorder,
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1029,8 +1015,14 @@ Future<bool?> showProfileSignOutDialog(
                         child: OutlinedButton(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: colors.textPrimary,
-                            backgroundColor: colors.surfaceRaised,
-                            side: BorderSide(color: colors.border),
+                            backgroundColor: MetaGymTheme.paletteOf(
+                              ctx,
+                            ).metricPanelBg,
+                            side: BorderSide(
+                              color: MetaGymTheme.paletteOf(
+                                ctx,
+                              ).metricPanelBorder,
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),

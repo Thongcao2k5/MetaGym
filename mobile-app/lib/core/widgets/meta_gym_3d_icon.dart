@@ -6,9 +6,11 @@ abstract final class MetaGym3dIcons {
   static const String _root = 'assets/images/icons_3d';
 
   static const String actionSchedule = '$_root/action_schedule_3d.webp';
+  static const String actionMembership = '$_root/action_membership_3d.webp';
   static const String actionCurriculum = '$_root/action_curriculum_3d.webp';
   static const String actionNutrition = '$_root/action_nutrition_3d.webp';
   static const String actionCoach = '$_root/action_coach_3d.webp';
+  static const String actionJournal = '$_root/action_journal_3d.webp';
   static const String equipMachine = '$_root/equip_machine_3d.webp';
   static const String checkinBadge = '$_root/checkin_badge_3d.webp';
   static const String bodyWeightScale = '$_root/body_weight_scale_3d.webp';

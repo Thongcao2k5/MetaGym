@@ -612,7 +612,6 @@ class _TrainingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MetaGymBrandHeader(
-      eyebrow: 'META GYM · TẬP LUYỆN',
       title: 'Tập luyện',
       actionSpacing: 4,
       actions: [

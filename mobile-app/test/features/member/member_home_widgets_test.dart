@@ -72,7 +72,9 @@ void main() {
     expect(find.text('Tin tức & Bài viết'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.ensureVisible(find.byKey(const ValueKey<String>('fan-card-2')));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('fan-card-2')),
+    );
     await tester.tap(find.byKey(const ValueKey<String>('fan-card-2')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -190,52 +192,49 @@ void main() {
     },
   );
 
-  test(
-    'MembershipPlan.fromJson parses card metadata and filters unavailable plans',
-    () {
-      final diamond = MembershipPlan.fromJson({
-        'id': 'plan-d',
-        'name': 'Kim Cương Elite',
-        'price': 8490000,
-        'durationDays': 365,
-        'status': 'ACTIVE',
-        'cardTier': 'DIAMOND',
-        'frontImageUrl': '/api/v1/media/public/front-1',
-        'backImageUrl': '/api/v1/media/public/back-1',
-        'cardHighlights': ['  Thẻ kim loại VIP  ', '', 'InBody không giới hạn'],
-        'salePhase': 'ON_SALE',
-        'isOnSale': true,
-      });
-      final paused = MembershipPlan.fromJson({
-        'id': 'plan-paused',
-        'name': 'Kim Cương Tạm Dừng',
-        'price': 8490000,
-        'durationDays': 365,
-        'status': 'INACTIVE',
-        'cardTier': 'DIAMOND',
-      });
-      final upcoming = MembershipPlan.fromJson({
-        'id': 'plan-upcoming',
-        'name': 'Gói Sắp Mở Bán',
-        'price': 2000000,
-        'durationDays': 90,
-        'status': 'ACTIVE',
-        'salePhase': 'UPCOMING',
-        'isOnSale': false,
-      });
+  test('MembershipPlan.fromJson parses card metadata and filters unavailable plans', () {
+    final diamond = MembershipPlan.fromJson({
+      'id': 'plan-d',
+      'name': 'Kim Cương Elite',
+      'price': 8490000,
+      'durationDays': 365,
+      'status': 'ACTIVE',
+      'cardTier': 'DIAMOND',
+      'frontImageUrl': '/api/v1/media/public/front-1',
+      'backImageUrl': '/api/v1/media/public/back-1',
+      'cardHighlights': ['  Thẻ kim loại VIP  ', '', 'InBody không giới hạn'],
+      'salePhase': 'ON_SALE',
+      'isOnSale': true,
+    });
+    final paused = MembershipPlan.fromJson({
+      'id': 'plan-paused',
+      'name': 'Kim Cương Tạm Dừng',
+      'price': 8490000,
+      'durationDays': 365,
+      'status': 'INACTIVE',
+      'cardTier': 'DIAMOND',
+    });
+    final upcoming = MembershipPlan.fromJson({
+      'id': 'plan-upcoming',
+      'name': 'Gói Sắp Mở Bán',
+      'price': 2000000,
+      'durationDays': 90,
+      'status': 'ACTIVE',
+      'salePhase': 'UPCOMING',
+      'isOnSale': false,
+    });
 
-      expect(diamond.cardTier, 'DIAMOND');
-      expect(diamond.frontImageUrl, '/api/v1/media/public/front-1');
-      expect(diamond.backImageUrl, '/api/v1/media/public/back-1');
-      expect(diamond.cardHighlights, [
-        'Thẻ kim loại VIP',
-        'InBody không giới hạn',
-      ]);
-      expect(diamond.isCurrentlyAvailable, isTrue);
-      expect(paused.isCurrentlyAvailable, isFalse);
-      expect(upcoming.isCurrentlyAvailable, isFalse);
-    },
-  );
+    expect(diamond.cardTier, 'DIAMOND');
+    expect(diamond.frontImageUrl, '/api/v1/media/public/front-1');
+    expect(diamond.backImageUrl, '/api/v1/media/public/back-1');
+    expect(diamond.cardHighlights, [
+      'Thẻ kim loại VIP',
+      'InBody không giới hạn',
+    ]);
+    expect(diamond.isCurrentlyAvailable, isTrue);
+    expect(paused.isCurrentlyAvailable, isFalse);
+    expect(upcoming.isCurrentlyAvailable, isFalse);
+  });
 
   testWidgets(
     'MemberDashboardView loads active plans from MembershipService and hides deactivated Diamond card',
@@ -382,38 +381,36 @@ void main() {
     },
   );
 
-  test(
-    'PlanCardImageCache deduplicates in-flight fetches and serves RAM hits synchronously',
-    () async {
-      PlanCardImageCache.clearForTest();
-      const url = 'https://metagym-api.onrender.com/api/v1/media/public/abc?v=abc';
-      var fetchCalls = 0;
-      final gate = Completer<List<int>?>();
+  test('PlanCardImageCache deduplicates in-flight fetches and serves RAM hits synchronously', () async {
+    PlanCardImageCache.clearForTest();
+    const url =
+        'https://metagym-api.onrender.com/api/v1/media/public/abc?v=abc';
+    var fetchCalls = 0;
+    final gate = Completer<List<int>?>();
 
-      final future1 = PlanCardImageCache.load(
-        url,
-        fetcher: () {
-          fetchCalls += 1;
-          return gate.future;
-        },
-      );
-      final future2 = PlanCardImageCache.load(
-        url,
-        fetcher: () {
-          fetchCalls += 1;
-          return gate.future;
-        },
-      );
+    final future1 = PlanCardImageCache.load(
+      url,
+      fetcher: () {
+        fetchCalls += 1;
+        return gate.future;
+      },
+    );
+    final future2 = PlanCardImageCache.load(
+      url,
+      fetcher: () {
+        fetchCalls += 1;
+        return gate.future;
+      },
+    );
 
-      expect(fetchCalls, 1);
-      gate.complete([1, 2, 3, 4]);
-      final results = await Future.wait([future1, future2]);
-      expect(results[0], [1, 2, 3, 4]);
-      expect(results[1], [1, 2, 3, 4]);
-      expect(PlanCardImageCache.getMemory(url), [1, 2, 3, 4]);
-      PlanCardImageCache.clearForTest();
-    },
-  );
+    expect(fetchCalls, 1);
+    gate.complete([1, 2, 3, 4]);
+    final results = await Future.wait([future1, future2]);
+    expect(results[0], [1, 2, 3, 4]);
+    expect(results[1], [1, 2, 3, 4]);
+    expect(PlanCardImageCache.getMemory(url), [1, 2, 3, 4]);
+    PlanCardImageCache.clearForTest();
+  });
 
   testWidgets(
     'MemberDashboardView renders Splash-preloaded MemberHomeSnapshot on first frame without spinner',
@@ -584,6 +581,63 @@ void main() {
   );
 
   testWidgets(
+    'Home updates purchased membership when plan catalog stays unchanged',
+    (tester) async {
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-1',
+          email: 'member@metagym.test',
+          fullName: 'Hội viên',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+      addTearDown(session.dispose);
+      final service = _MutableDashboardMembershipService(
+        initialPlans: MemberHomeFanDeck.previewPlans,
+      );
+      final controller = MembershipController(service);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
+            Provider<MembershipService>.value(value: service),
+            ChangeNotifierProvider<MembershipController>.value(
+              value: controller,
+            ),
+            Provider<MemberJournalService?>.value(value: null),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: MemberDashboardView(
+              useSolidGlassFallback: true,
+              onNavigateTab: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberHomeEmptyMembershipCard), findsOneWidget);
+      service.currentMemberships = const [
+        Membership(
+          id: 'new-purchase',
+          startDate: '2026-12-01',
+          endDate: '2027-12-31',
+          status: 'ACTIVE',
+          planName: 'Gói vừa mua',
+        ),
+      ];
+      await controller.load();
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberHomeEmptyMembershipCard), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'MemberHomeEmptyMembershipCard renders cleanly on 360px in Dark and Light themes',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 640));
@@ -608,7 +662,12 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 100));
 
-        expect(tester.takeException(), isNull);
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : '$err',
+        );
         expect(find.text('Mở khóa đặc quyền tập luyện'), findsOneWidget);
         expect(
           find.text('Chưa có gói tập · Chạm để khám phá gói'),
@@ -624,40 +683,41 @@ void main() {
     },
   );
 
-  testWidgets('MemberHomeEmptyMembershipCard handles 0 active plans gracefully', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 640));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets(
+    'MemberHomeEmptyMembershipCard handles 0 active plans gracefully',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    var tapped = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.dark,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: MemberHomeEmptyMembershipCard(
-              activePlans: const <MembershipPlan>[],
-              onExploreTap: () => tapped += 1,
+      var tapped = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: MemberHomeEmptyMembershipCard(
+                activePlans: const <MembershipPlan>[],
+                onExploreTap: () => tapped += 1,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
+      );
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('Khám phá gói tập'), findsOneWidget);
-    expect(
-      find.text('Chưa có gói tập · Chạm để khám phá gói'),
-      findsOneWidget,
-    );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Khám phá gói tập'), findsOneWidget);
+      expect(
+        find.text('Chưa có gói tập · Chạm để khám phá gói'),
+        findsOneWidget,
+      );
 
-    await tester.tap(find.text('Khám phá gói tập'));
-    await tester.pump();
-    expect(tapped, 1);
-  });
+      await tester.tap(find.text('Khám phá gói tập'));
+      await tester.pump();
+      expect(tapped, 1);
+    },
+  );
 
   testWidgets('Member QR Check-in modal opens and regenerates session token', (
     tester,
@@ -901,6 +961,93 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'MemberDashboardView renders redesigned Membership-only and Workout Journal cards cleanly at 375x812 @ 1.3x in Dark and Light themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now();
+      final start = now.subtract(const Duration(days: 1));
+      final end = now.add(const Duration(days: 29));
+      String isoDate(DateTime d) =>
+          '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+      final session = SessionController(
+        _FakeTokenStorage('valid-token'),
+        (_) async => const AuthUser(
+          id: 'member-no-coach',
+          email: 'member@metagym.test',
+          fullName: 'Minh Quân',
+          role: UserRole.member,
+          status: 'ACTIVE',
+        ),
+      );
+      await session.restore();
+
+      final membershipService =
+          _MutableDashboardMembershipService(initialPlans: const [])
+            ..currentMemberships = [
+              Membership(
+                id: 'mem-trial-30',
+                startDate: isoDate(start),
+                endDate: isoDate(end),
+                status: 'ACTIVE',
+                planName: 'Gói tập thử 30 ngày',
+              ),
+            ];
+      final membershipController = MembershipController(membershipService);
+
+      for (final theme in [AppTheme.dark, AppTheme.light]) {
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<SessionController>.value(value: session),
+              Provider<MembershipService>.value(value: membershipService),
+              ChangeNotifierProvider<MembershipController>.value(
+                value: membershipController,
+              ),
+              Provider<MemberJournalService?>.value(value: null),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.3)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: MemberDashboardView(
+                  useSolidGlassFallback: true,
+                  onNavigateTab: (_) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Gói tập'), findsOneWidget);
+        expect(find.text('Giáo trình'), findsOneWidget);
+        expect(find.text('Coach'), findsWidgets);
+        expect(find.text('Nhật ký'), findsOneWidget);
+        expect(find.text('Dinh dưỡng'), findsNothing);
+        expect(find.text('Gói tập thử 30 ngày'), findsOneWidget);
+        expect(find.text('Hiệu lực'), findsOneWidget);
+        expect(find.text('THỜI HẠN CÒN LẠI'), findsOneWidget);
+        expect(find.text('SỐ LẦN CHECK-IN'), findsOneWidget);
+        expect(find.text('Chu kỳ gói tập'), findsOneWidget);
+        expect(find.text('Nhật ký tập luyện'), findsOneWidget);
+        expect(find.text('Hiệp & mức tạ'), findsOneWidget);
+        expect(find.text('Tiến độ tuần'), findsOneWidget);
+        expect(find.text('Kỷ lục PR'), findsOneWidget);
+        expect(find.text('Mở nhật ký'), findsOneWidget);
+      }
+    },
+  );
 }
 
 class _FakeTokenStorage implements TokenStorage {
@@ -1023,16 +1170,18 @@ class _PendingPlansMembershipService implements MembershipService {
 }
 
 class _MutableDashboardMembershipService implements MembershipService {
-  _MutableDashboardMembershipService({required List<MembershipPlan> initialPlans})
-    : currentPlans = initialPlans;
+  _MutableDashboardMembershipService({
+    required List<MembershipPlan> initialPlans,
+  }) : currentPlans = initialPlans;
 
   List<MembershipPlan> currentPlans;
+  List<Membership> currentMemberships = const [];
 
   @override
   Future<List<MembershipPlan>> getPlans() async => currentPlans;
 
   @override
-  Future<List<Membership>> getCurrentMemberships() async => const [];
+  Future<List<Membership>> getCurrentMemberships() async => currentMemberships;
 
   @override
   Future<List<Membership>> getMembershipHistory() async => const [];

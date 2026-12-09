@@ -141,7 +141,7 @@ void main() {
           ),
           label: '2.1 CoachSessionsPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('META GYM · COACH'), findsOneWidget);
+            expect(find.text('META GYM · COACH'), findsNothing);
             expect(find.text('Lịch dạy'), findsOneWidget);
             expect(find.text('Hôm nay'), findsOneWidget);
             expect(find.text('Sắp tới'), findsOneWidget);
@@ -399,7 +399,7 @@ void main() {
           ),
           label: '2.4 CoachBookingHistoryPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('THỐNG KÊ GIẢNG DẠY'), findsOneWidget);
+            expect(find.text('THỐNG KÊ GIẢNG DẠY'), findsNothing);
             expect(find.text('Lịch sử buổi dạy'), findsOneWidget);
             expect(find.text('Tổng hợp chuyên cần'), findsOneWidget);
             expect(find.text('50% hoàn thành'), findsOneWidget);

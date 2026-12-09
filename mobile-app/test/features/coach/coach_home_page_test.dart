@@ -206,7 +206,7 @@ void main() {
       expect(find.byType(CoachSessionsPage), findsOneWidget);
       expect(find.text('Lịch dạy & Học viên'), findsNothing);
       expect(find.text('Lịch dạy (90p)'), findsNothing);
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
       expect(find.text('Hôm nay'), findsOneWidget);
       expect(find.text('Sắp tới'), findsOneWidget);
       expect(find.text('Đã xong'), findsOneWidget);
@@ -257,7 +257,7 @@ void main() {
 
       // Tab 0: Trang chủ uses left photo avatar header (no MG / GH duplicates)
       expect(find.byType(MetaGymBrandHeader), findsNothing);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(find.text('Chào, Lê Hoàng Nam'), findsOneWidget);
       expect(find.byKey(const Key('coach-home-avatar-btn')), findsOneWidget);
       expect(
@@ -298,7 +298,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       final tab1Top = tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy;
       expect(
         find.descendant(
@@ -307,7 +307,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
 
       // Tab 2: AI
       await tester.tap(
@@ -318,12 +318,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
       expect(find.text('Trợ lý AI'), findsOneWidget);
       expect(
         find.text('Hỏi đáp giáo trình, dinh dưỡng & lịch tập'),
-        findsOneWidget,
+        findsNothing,
       );
 
       // Tab 3: Tin nhắn
@@ -335,9 +335,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
-      expect(find.text('Trao đổi cùng học viên & hỗ trợ'), findsOneWidget);
+      expect(find.text('Trao đổi cùng học viên & hỗ trợ'), findsNothing);
 
       // Tab 4: Hồ sơ
       await tester.tap(
@@ -348,12 +348,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
       expect(
         find.text('Tài khoản & thiết lập huấn luyện viên'),
-        findsOneWidget,
+        findsNothing,
       );
 
       expect(tester.takeException(), isNull);

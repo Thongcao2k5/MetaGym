@@ -5,6 +5,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -506,10 +507,18 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                   _buildHeader(context, colors, showHistory: showHistory),
                   Expanded(
                     child: _loading && plan == null && _error == null
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
+                        ? ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              4,
+                              gutter,
+                              media.bottom + 36,
                             ),
+                            children: [
+                              MetaGymCalendarPageSkeleton(
+                                solid: widget.useSolidGlassFallback,
+                              ),
+                            ],
                           )
                         : Column(
                             children: [

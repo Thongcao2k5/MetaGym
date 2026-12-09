@@ -93,7 +93,7 @@ void main() {
             label: '1.1 CoachHomePage',
             verifyPerViewport: (isDark) {
               expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
-              expect(find.text('META GYM · COACH'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
               expect(find.text('Học viên'), findsNWidgets(2));
               expect(find.text('Giáo trình'), findsNothing);
               expect(find.text('Dinh dưỡng'), findsNothing);

@@ -18,7 +18,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
 /// Màn hình **5.5 Nhật ký & Số đo** đồng bộ `tab5-profile.js` (`member-measurement`)
 /// và chuẩn Warm Smoked Liquid Glass:
-/// - Header với `common_back.svg`, eyebrow `TIẾN ĐỘ & SỐ ĐO`, nút thêm nhanh `common_add.svg`
+/// - Header với `common_back.svg`, nút thêm nhanh `common_add.svg`
 /// - Thẻ Hero Warm Glass `Chỉ số mới nhất` (`body_weight_scale.svg`) gồm 3 ô: Cân nặng (mở Cân Đĩa Tạ), Mỡ cơ thể, BMI
 /// - Danh sách `Lịch sử số đo vòng` dạng Warm Smoked Glass kèm lưới 3 vòng (`Ngực · Eo · Hông`)
 /// - Thanh CTA đáy `.bottom-cta-dock` có `SafeArea(top: false)`.
@@ -148,33 +148,16 @@ class _MemberMeasurementPageState extends State<MemberMeasurementPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'TIẾN ĐỘ & SỐ ĐO',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Nhật ký & Số đo',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Nhật ký & Số đo',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -1012,30 +995,15 @@ class _MeasurementFormPageState extends State<_MeasurementFormPage> {
                       ),
                       const SizedBox(width: 11),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'TIẾN ĐỘ & SỐ ĐO',
-                              style: TextStyle(
-                                color: colors.primaryText,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              widget.measurement == null
-                                  ? 'Thêm số đo'
-                                  : 'Sửa số đo',
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 19,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          widget.measurement == null
+                              ? 'Thêm số đo'
+                              : 'Sửa số đo',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],

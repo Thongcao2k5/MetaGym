@@ -258,7 +258,6 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: 'VÍ ƯU ĐÃI HỘI VIÊN',
                   title: 'Ưu đãi của tôi',
                   actions: [
                     ConstrainedBox(

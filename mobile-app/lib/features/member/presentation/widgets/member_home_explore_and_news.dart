@@ -267,7 +267,7 @@ class MemberHomeArticlesSection extends StatelessWidget {
           const _ArticlesLoadingPlaceholder()
         else if (visible.isEmpty && errorMessage != null)
           MetaGymGlassCard(
-            solid: true,
+            solid: false,
             borderRadius: BorderRadius.circular(20),
             padding: const EdgeInsets.all(16),
             child: Row(
@@ -291,7 +291,7 @@ class MemberHomeArticlesSection extends StatelessWidget {
           )
         else if (visible.isEmpty)
           MetaGymGlassCard(
-            solid: true,
+            solid: false,
             borderRadius: BorderRadius.circular(20),
             padding: const EdgeInsets.all(16),
             child: Text(
@@ -327,7 +327,7 @@ class _ArticlesLoadingPlaceholder extends StatelessWidget {
         (index) => Padding(
           padding: EdgeInsets.only(bottom: index == 0 ? 8 : 0),
           child: MetaGymGlassCard(
-            solid: true,
+            solid: false,
             borderRadius: BorderRadius.circular(20),
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -380,7 +380,7 @@ class _ArticleCard extends StatelessWidget {
     final categoryColor = newsCategoryColor(palette, article);
     final coverUrl = article.coverThumbnailUrl ?? article.coverUrl;
     return MetaGymGlassCard(
-      solid: true,
+      solid: false,
       borderRadius: BorderRadius.circular(20),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       onTap: onTap,

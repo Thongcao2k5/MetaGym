@@ -4,18 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
-import 'package:meta_gym_app/core/network/api_cache_interceptor.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/network/metagym_realtime.dart';
-import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
-import 'package:meta_gym_app/core/storage/offline_mutation_queue.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_responsive_scale.dart';
-import 'package:meta_gym_app/core/widgets/offline_cache_banner.dart';
 import 'package:meta_gym_app/features/auth/data/auth_api.dart';
 import 'package:meta_gym_app/features/auth/data/auth_service.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
@@ -69,7 +65,6 @@ import 'package:meta_gym_app/features/training/data/member_training_service.dart
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
-import 'package:meta_gym_app/features/training/data/nutrition_tracking_api.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:provider/provider.dart';
@@ -144,12 +139,9 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   late final ThemeModeController _themeModeController;
   late final bool _ownsThemeModeController;
   late final SessionController _sessionController;
-  late final ApiCacheStatusController _apiCacheStatus;
-  late final OfflineSyncManager _offlineSyncManager;
   late final ApiClient _apiClient;
   late final MemberHomePreloadStore _memberHomePreloadStore;
   late final CoachHomePreloadStore _coachHomePreloadStore;
-  String? _prewarmedUserId;
   bool _isAppForeground = true;
   Timer? _plansSyncTimer;
   late final AuthService _authService;
@@ -193,7 +185,6 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     _ownsThemeModeController = widget.themeModeController == null;
     _themeModeController = widget.themeModeController ?? ThemeModeController();
     _themeModeController.restore();
-    _apiCacheStatus = ApiCacheStatusController();
     _memberHomePreloadStore = MemberHomePreloadStore();
     _coachHomePreloadStore = CoachHomePreloadStore();
     if (widget.sessionController case final injected?) {
@@ -204,8 +195,8 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
             config: ApiConfig.fromEnvironment(),
             accessTokenProvider: () => injected.accessToken,
             onSessionExpired: injected.expire,
-            cacheStatus: _apiCacheStatus,
-            isDeviceOffline: () => _apiCacheStatus.isDeviceOffline,
+            enableLocalDemoMode: false,
+            enableOfflineCache: false,
           );
     } else {
       late final SessionController session;
@@ -213,19 +204,19 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         config: ApiConfig.fromEnvironment(),
         accessTokenProvider: () => session.accessToken,
         onSessionExpired: () => session.expire(),
-        cacheStatus: _apiCacheStatus,
-        isDeviceOffline: () => _apiCacheStatus.isDeviceOffline,
+        enableLocalDemoMode: false,
+        enableOfflineCache: false,
       );
       final authApi = AuthApi(_apiClient);
       session = SessionController(
         const SecureTokenStorage(),
         authApi.loadCurrentUser,
+        allowLocalDemoTokens: false,
         onClearCache: () async {
           _memberHomePreloadStore.clear();
           _coachHomePreloadStore.clear();
           await _apiClient.clearCache();
         },
-        onOfflineSessionRestored: _apiCacheStatus.recordCacheFallback,
         onUserPreloaded: _handleUserPreloadedDuringSplash,
       );
       _sessionController = session;
@@ -298,14 +289,6 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
       sessionController: _sessionController,
       navigatorKey: _navigatorKey,
     );
-    _offlineSyncManager = OfflineSyncManager(
-      apiClient: _apiClient,
-      mutationQueue: _apiClient.mutationQueue ?? MemoryOfflineMutationQueue(),
-      statusController: _apiCacheStatus,
-      sessionController: _sessionController,
-      onRefreshControllers: _refreshCoreControllers,
-    );
-    unawaited(_offlineSyncManager.start());
     _sessionController.addListener(_handleSessionChanged);
     _handleSessionChanged();
     _sessionController.restore();
@@ -327,8 +310,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive;
     if (state == AppLifecycleState.resumed) {
       _refreshPlansIfForeground();
-      if (_sessionController.status == SessionStatus.authenticated &&
-          !_apiCacheStatus.isDeviceOffline) {
+      if (_sessionController.status == SessionStatus.authenticated) {
         unawaited(_notificationsController.retryTokenSyncIfNeeded());
         unawaited(_notificationsController.refresh(initial: false));
       }
@@ -336,9 +318,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
   }
 
   void _refreshPlansIfForeground() {
-    if (MetaGymTheme.isFlutterTestEnvironment ||
-        !_isAppForeground ||
-        _apiCacheStatus.isDeviceOffline) {
+    if (MetaGymTheme.isFlutterTestEnvironment || !_isAppForeground) {
       return;
     }
     if (_sessionController.status != SessionStatus.authenticated ||
@@ -739,57 +719,9 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     final user = _sessionController.user;
     if (_sessionController.status != SessionStatus.authenticated ||
         user == null) {
-      _prewarmedUserId = null;
       _memberHomePreloadStore.clear();
       _coachHomePreloadStore.clear();
-      return;
     }
-    if (_prewarmedUserId == user.id) return;
-    _prewarmedUserId = user.id;
-    unawaited(_prewarmOfflineCatalog());
-  }
-
-  Future<void> _prewarmOfflineCatalog() async {
-    if (_sessionController.status != SessionStatus.authenticated ||
-        _apiCacheStatus.isDeviceOffline) {
-      return;
-    }
-    final vnNow = DateTime.now().toUtc().add(const Duration(hours: 7));
-    final todayVn =
-        '${vnNow.year.toString().padLeft(4, '0')}-'
-        '${vnNow.month.toString().padLeft(2, '0')}-'
-        '${vnNow.day.toString().padLeft(2, '0')}';
-    final isMember = _sessionController.user?.role == UserRole.member;
-    final nutritionApi = NutritionTrackingApi(_apiClient);
-
-    await Future.wait<void>([
-      _catalogService.getGymProfile().then((_) {}).catchError((_) {}),
-      _catalogService.getEquipment().then((_) {}).catchError((_) {}),
-      _catalogService.getExercises().then((_) {}).catchError((_) {}),
-      _newsService.getCategories().then((_) {}).catchError((_) {}),
-      _newsService
-          .getArticles(page: 1, pageSize: 12)
-          .then((_) {})
-          .catchError((_) {}),
-      if (isMember) ...[
-        nutritionApi.day(todayVn).then((_) {}).catchError((_) {}),
-        nutritionApi.foods().then((_) {}).catchError((_) {}),
-        _memberJournalService.getPage(1).then((_) {}).catchError((_) {}),
-        _memberMeasurementService.getPage(1).then((_) {}).catchError((_) {}),
-        _memberProgressService.getSummary().then((_) {}).catchError((_) {}),
-      ],
-    ]);
-  }
-
-  Future<void> _refreshCoreControllers() async {
-    if (_sessionController.status != SessionStatus.authenticated) return;
-    await Future.wait<void>([
-      _profileController.load().then((_) {}).catchError((_) {}),
-      _membershipController.load().catchError((_) {}),
-      _notificationsController.retryTokenSyncIfNeeded().catchError((_) {}),
-      _notificationsController.refresh(initial: false).catchError((_) {}),
-      if (!MetaGymTheme.isFlutterTestEnvironment) _prewarmOfflineCatalog(),
-    ]);
   }
 
   @override
@@ -799,7 +731,6 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     }
     _plansSyncTimer?.cancel();
     _sessionController.removeListener(_handleSessionChanged);
-    _offlineSyncManager.dispose();
     if (_ownsNotificationsController) {
       _notificationsController.dispose();
     }
@@ -810,7 +741,6 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
     _passwordResetController.dispose();
     _membershipController.dispose();
     _loyaltyController.dispose();
-    _apiCacheStatus.dispose();
     if (_ownsThemeModeController) {
       _themeModeController.dispose();
     }
@@ -824,10 +754,6 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         Provider<ApiClient>.value(value: _apiClient),
         Provider<MemberHomePreloadStore>.value(value: _memberHomePreloadStore),
         Provider<CoachHomePreloadStore>.value(value: _coachHomePreloadStore),
-        ChangeNotifierProvider<ApiCacheStatusController>.value(
-          value: _apiCacheStatus,
-        ),
-        Provider<OfflineSyncManager>.value(value: _offlineSyncManager),
         Provider<MetaGymRealtime?>.value(value: _realtime),
         Provider<AuthService>.value(value: _authService),
         ChangeNotifierProvider<AuthController>.value(value: _authController),
@@ -906,15 +832,12 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
                     )
                   : child;
               return MetaGymResponsiveScale(
-                child: OfflineCacheBannerOverlay(
-                  controller: _apiCacheStatus,
-                  child: InAppNotificationListener(
-                    navigatorKey: _navigatorKey,
-                    controller: _notificationsController,
-                    session: _sessionController,
-                    router: _router,
-                    child: wrappedCalls,
-                  ),
+                child: InAppNotificationListener(
+                  navigatorKey: _navigatorKey,
+                  controller: _notificationsController,
+                  session: _sessionController,
+                  router: _router,
+                  child: wrappedCalls,
                 ),
               );
             },

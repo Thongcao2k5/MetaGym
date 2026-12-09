@@ -26,7 +26,8 @@ void main() {
     expect(find.text('Mã ưu đãi'), findsOneWidget);
     await tester.tap(find.byKey(const Key('checkout-pay-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('META-GYM-MOCK:MG-1'), findsOneWidget);
+    expect(find.text('META-GYM-MOCK:MG-1'), findsNothing);
+    expect(find.byType(QrImageView), findsOneWidget);
 
     await tester.tap(find.text('Mô phỏng thanh toán thành công'));
     await tester.pumpAndSettle();
@@ -58,18 +59,36 @@ void main() {
     expect(find.text('Giao dịch chờ thanh toán'), findsOneWidget);
     await tester.tap(find.text('Tiếp tục thanh toán'));
     await tester.pumpAndSettle();
+    expect(find.text('META GYM FITNESS'), findsOneWidget);
     expect(find.text('MG-PREVIOUS'), findsOneWidget);
-    await tester.tap(find.text('Kiểm tra trạng thái'));
+    expect(find.text('METAGYM MG-PREVIOUS'), findsOneWidget);
+    expect(find.byKey(const Key('copy-transfer-code-btn')), findsOneWidget);
+    expect(find.byType(QrImageView), findsNothing);
+    expect(find.text('Kiểm tra trạng thái'), findsNothing);
+    expect(find.text('Hủy giao dịch'), findsNothing);
+
+    await tester.tap(find.byTooltip('Quay lại'));
     await tester.pumpAndSettle();
-    expect(fixture.checkedId, 'previous');
-    await tester.ensureVisible(find.text('Hủy giao dịch'));
-    await tester.tap(find.text('Hủy giao dịch'));
+    expect(find.text('Hủy giao dịch này?'), findsOneWidget);
+    expect(
+      find.widgetWithText(OutlinedButton, 'Tiếp tục thanh toán'),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(FilledButton, 'Hủy giao dịch'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.widgetWithText(OutlinedButton, 'Tiếp tục thanh toán'),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Hủy giao dịch').last);
+    expect(fixture.recovered?.id, 'previous');
+
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Đã hủy'), findsOneWidget);
-    await tester.tap(find.text('Về Gói tập'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Hủy giao dịch'));
     await tester.pumpAndSettle();
+    expect(fixture.recovered, isNull);
     expect(find.byKey(const Key('empty-membership-cta')), findsOneWidget);
   });
 
@@ -104,7 +123,7 @@ void main() {
     );
     expect(find.text('Mã QR ZaloPay Sandbox'), findsOneWidget);
     expect(find.text('Mở lại ZaloPay Sandbox'), findsNothing);
-    expect(find.text('Kiểm tra trạng thái'), findsOneWidget);
+    expect(find.text('Kiểm tra trạng thái'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -405,7 +424,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('THẺ HỘI VIÊN NFC · 3 HẠNG'), findsOneWidget);
+      expect(find.text('THẺ HỘI VIÊN NFC · 3 HẠNG'), findsNothing);
       expect(find.text('Kim Cương'), findsNothing);
       expect(find.text('Kim Cương VIP — 12 Tháng'), findsNothing);
       expect(find.text('Hạng Vàng — Pro 6 Tháng'), findsOneWidget);
@@ -457,7 +476,6 @@ class _MembershipFixture
   ];
 
   Payment? recovered;
-  String? checkedId;
   final List<Membership> currentMemberships;
   final List<MembershipPlan> _availablePlans;
 
@@ -465,10 +483,7 @@ class _MembershipFixture
   Future<Payment?> getPendingPayment() async => recovered;
 
   @override
-  Future<Payment> getPayment(String id) async {
-    checkedId = id;
-    return recovered!;
-  }
+  Future<Payment> getPayment(String id) async => recovered!;
 
   @override
   Future<Payment> cancelPayment(String id) async {

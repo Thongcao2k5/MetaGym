@@ -66,7 +66,6 @@ class _LoyaltyHistoryPageState extends State<LoyaltyHistoryPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: 'SỔ GIAO DỊCH ĐIỂM',
                   title: 'Lịch sử điểm',
                   actions: [
                     ConstrainedBox(

@@ -255,7 +255,6 @@ class _PersonalInfoDetailPageState extends State<PersonalInfoDetailPage> {
     final colors = MetaGymColors.of(context);
     final isCoach = widget.role == UserRole.coach;
     return ProfileSubPageScaffold(
-      eyebrow: 'Hồ sơ cá nhân',
       title: 'Thông tin cá nhân',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

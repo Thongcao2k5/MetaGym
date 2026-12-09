@@ -6,6 +6,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
@@ -356,10 +357,21 @@ class _CoachTrainingPageState extends State<CoachTrainingPage> {
                   _buildHeader(context, colors),
                   Expanded(
                     child: _loading
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
+                        ? ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              4,
+                              gutter,
+                              media.bottom + 36,
                             ),
+                            children: [
+                              MetaGymListSkeleton(
+                                itemCount: 4,
+                                showHeroBanner: true,
+                                showFilterChips: true,
+                                solid: widget.useSolidGlassFallback,
+                              ),
+                            ],
                           )
                         : RefreshIndicator(
                             color: MetaGymTheme.primary,
@@ -1071,10 +1083,21 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
                   _buildHeader(context, colors, canCreate: canCreate),
                   Expanded(
                     child: _loading
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
+                        ? ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              4,
+                              gutter,
+                              media.bottom + 36,
                             ),
+                            children: [
+                              MetaGymListSkeleton(
+                                itemCount: 4,
+                                showHeroBanner: true,
+                                showFilterChips: true,
+                                solid: widget.useSolidGlassFallback,
+                              ),
+                            ],
                           )
                         : RefreshIndicator(
                             color: MetaGymTheme.primary,

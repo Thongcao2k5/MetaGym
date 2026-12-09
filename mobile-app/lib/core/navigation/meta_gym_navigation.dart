@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_motion.dart';
 
 /// Prevents rapid repeated taps from pushing the same declarative route twice.
 /// The in-flight route remains locked until it is popped from the stack.
@@ -135,13 +136,10 @@ class MetaGymPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return super.buildTransitions(
-      context,
-      animation,
-      secondaryAnimation,
-      child,
-    );
-  }
+  ) => MetaGymPageTransitionsBuilder.buildTransition(
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
 }

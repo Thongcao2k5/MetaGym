@@ -27,14 +27,21 @@ void main() {
       await tester.tap(find.text('Xác nhận công bố'));
       await tester.pumpAndSettle();
       expect(service.published, true);
-      expect(find.text('Đã công bố · Phiên bản 2'), findsOneWidget);
+      expect(find.text('Giáo án tập luyện'), findsOneWidget);
+      expect(find.text('Công bố'), findsNothing);
       expect(find.text('Sửa bản nháp'), findsNothing);
 
       await tester.pumpWidget(
         MaterialApp(home: MemberTrainingPage(service: service)),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Giáo trình mới'), findsOneWidget);
+      expect(find.text('Buổi mới công bố'), findsOneWidget);
+      expect(find.text('Deadlift'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Giáo trình cũ'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Giáo trình cũ'), findsOneWidget);
     },
   );
@@ -55,7 +62,9 @@ void main() {
       find.textContaining('quan hệ Coach–Member không còn hoạt động'),
       findsOneWidget,
     );
-    expect(find.text('Bản nháp · Phiên bản 2'), findsOneWidget);
+    expect(service.published, false);
+    expect(find.text('Công bố'), findsOneWidget);
+    expect(find.text('Sửa bản nháp'), findsOneWidget);
   });
 }
 
@@ -71,6 +80,21 @@ class _PublicationFixture
     title: 'Giáo trình mới',
     status: published ? 'ACTIVE' : 'DRAFT',
     version: 2,
+    days: const [
+      TrainingDay(
+        dayNumber: 1,
+        title: 'Buổi mới công bố',
+        exercises: [
+          TrainingExercise(
+            exerciseId: 'ex-new',
+            exerciseName: 'Deadlift',
+            displayOrder: 1,
+            sets: 4,
+            reps: '8',
+          ),
+        ],
+      ),
+    ],
   );
 
   @override

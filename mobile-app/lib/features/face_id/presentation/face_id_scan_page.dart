@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 
 class FaceIdScanPage<T> extends StatefulWidget {
   const FaceIdScanPage({
@@ -15,11 +17,15 @@ class FaceIdScanPage<T> extends StatefulWidget {
     this.subtitle,
     this.successMessage = 'Xác thực khuôn mặt thành công!',
     this.autoCapture = true,
+    this.compactSuccess = false,
+    this.autoCloseSuccess = true,
   });
   final String title;
   final String? subtitle;
   final String successMessage;
   final bool autoCapture;
+  final bool compactSuccess;
+  final bool autoCloseSuccess;
   final Future<T> Function(Uint8List image) onScan;
   @override
   State<FaceIdScanPage<T>> createState() => _FaceIdScanPageState<T>();
@@ -41,6 +47,8 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   CameraController? _camera;
   Timer? _timer;
+  Timer? _successTimer;
+  VoidCallback? _completeSuccess;
   late final AnimationController _scanAnim;
   int _generation = 0;
   int _autoAttempts = 0;
@@ -110,7 +118,7 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
       });
       _syncScanAnimation();
       if (widget.autoCapture) {
-        _scheduleAutoScan(const Duration(milliseconds: 1200));
+        _scheduleAutoScan(const Duration(milliseconds: 500));
       }
     } on CameraException catch (error) {
       await controller?.dispose();
@@ -164,7 +172,7 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
     setState(() {
       _busy = true;
       _needsAdjustment = false;
-      _message = 'Đang nhận diện khuôn mặt…';
+      _message = 'Đang xác thực và đối chiếu khuôn mặt…';
     });
     try {
       final photo = await camera.takePicture();
@@ -172,26 +180,34 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
       try {
         bytes = await photo.readAsBytes();
       } finally {
-        try {
-          await File(photo.path).delete();
-        } on FileSystemException {
-          /* Camera cache may already be removed. */
-        }
+        unawaited(_deleteCapture(photo.path));
       }
       if (!mounted || generation != _generation) return;
       final result = await widget.onScan(bytes);
       if (!mounted || generation != _generation) return;
       unawaited(HapticFeedback.mediumImpact());
+      void complete() {
+        if (!mounted ||
+            _completeSuccess == null ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        _completeSuccess = null;
+        _successTimer?.cancel();
+        Navigator.of(context).pop<T>(result);
+      }
+
       setState(() {
+        _completeSuccess = complete;
         _busy = false;
         _succeeded = true;
         _needsAdjustment = false;
         _message = widget.successMessage;
       });
       _syncScanAnimation();
-      await Future<void>.delayed(const Duration(milliseconds: 1600));
-      if (!mounted || generation != _generation) return;
-      Navigator.of(context).pop<T>(result);
+      if (widget.autoCloseSuccess) {
+        _successTimer = Timer(const Duration(milliseconds: 1600), complete);
+      }
     } on ApiException catch (error) {
       if (!mounted || generation != _generation) return;
       final canRetry =
@@ -207,7 +223,7 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
       });
       _syncScanAnimation();
       if (canRetry) {
-        _scheduleAutoScan(const Duration(milliseconds: 1500));
+        _scheduleAutoScan(const Duration(milliseconds: 900));
       }
     } on CameraException {
       if (mounted && generation == _generation) {
@@ -234,6 +250,14 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
     }
   }
 
+  Future<void> _deleteCapture(String path) async {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // The camera cache may already have removed the file.
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive ||
@@ -248,10 +272,12 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
         setState(() {
           _busy = false;
           _opening = false;
-          _message = 'Camera đã tạm dừng.';
+          if (!_succeeded) _message = 'Camera đã tạm dừng.';
         });
       }
-    } else if (state == AppLifecycleState.resumed && _camera == null) {
+    } else if (state == AppLifecycleState.resumed &&
+        _camera == null &&
+        !_succeeded) {
       unawaited(_initialize());
     }
   }
@@ -260,6 +286,7 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
   void dispose() {
     _generation++;
     _timer?.cancel();
+    _successTimer?.cancel();
     _scanAnim.dispose();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_camera?.dispose());
@@ -269,224 +296,428 @@ class _FaceIdScanPageState<T> extends State<FaceIdScanPage<T>>
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
+    final colors = MetaGymColors.of(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    final gutter = MediaQuery.sizeOf(context).width >= 600
+        ? MetaGymTheme.tabletGutter
+        : MetaGymTheme.pageGutter;
     final camera = _camera;
-    return Scaffold(
-      backgroundColor: palette.canvas,
-      appBar: AppBar(title: Text(widget.title)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+    final compactSuccess = _succeeded && widget.compactSuccess;
+    final frameColor = _succeeded && !compactSuccess
+        ? palette.success
+        : _needsAdjustment
+        ? palette.warning
+        : MetaGymTheme.brandOrange;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: palette.canvas,
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            if (widget.subtitle != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  widget.subtitle!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            SizedBox(
-              height: 400,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ColoredBox(color: palette.surfaceSolid),
-                    if (camera != null && camera.value.isInitialized)
-                      Center(child: CameraPreview(camera)),
-                    IgnorePointer(
-                      child: AnimatedBuilder(
-                        animation: _scanAnim,
-                        builder: (_, _) => CustomPaint(
-                          painter: _FaceFramePainter(
-                            color: _succeeded
-                                ? const Color(0xFF22C55E)
-                                : _needsAdjustment
-                                ? const Color(0xFFF59E0B)
-                                : MetaGymTheme.brandOrange,
-                            scanProgress:
-                                camera != null && !_succeeded && !_autoPaused
-                                ? _scanAnim.value
-                                : null,
+            const MetaGymBackground(),
+            SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
+                    child: Row(
+                      children: [
+                        MetaGymCircleIconButton(
+                          svgAsset: MetaGymIcons.commonBack,
+                          icon: Icons.arrow_back_rounded,
+                          tooltip: 'Quay lại',
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                              height: 1.2,
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                    Positioned(
-                      top: 14,
-                      left: 16,
-                      right: 16,
-                      child: Center(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 7,
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        4,
+                        gutter,
+                        MediaQuery.paddingOf(context).bottom + 32,
+                      ),
+                      children: [
+                        if (widget.subtitle != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Text(
+                              widget.subtitle!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                height: 1.4,
+                              ),
+                            ),
                           ),
+                        Container(
+                          height: 400,
                           decoration: BoxDecoration(
-                            color: _succeeded
-                                ? const Color(0xDD14532D)
-                                : _needsAdjustment
-                                ? const Color(0xDD78350F)
-                                : const Color(0xCC111318),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(24),
                             border: Border.all(
-                              color: _succeeded
-                                  ? const Color(0xFF22C55E)
-                                  : _needsAdjustment
-                                  ? const Color(0xFFF59E0B)
-                                  : MetaGymTheme.brandOrange,
+                              color: frameColor.withValues(alpha: 0.45),
                               width: 1.2,
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _succeeded
-                                    ? Icons.check_circle_rounded
-                                    : _needsAdjustment
-                                    ? Icons.warning_amber_rounded
-                                    : Icons.face_retouching_natural_rounded,
-                                size: 16,
-                                color: _succeeded
-                                    ? const Color(0xFF4ADE80)
-                                    : _needsAdjustment
-                                    ? const Color(0xFFFBBF24)
-                                    : MetaGymTheme.brandOrange,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  _succeeded
-                                      ? 'Xác thực thành công'
-                                      : _busy
-                                      ? 'Đang quét khuôn mặt…'
-                                      : _needsAdjustment
-                                      ? 'Điều chỉnh vị trí khuôn mặt'
-                                      : camera == null
-                                      ? 'Đang mở camera…'
-                                      : 'Đưa khuôn mặt vào khung',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (_succeeded)
-                      ColoredBox(
-                        color: const Color(0xB3071B10),
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(23),
+                            child: Stack(
+                              fit: StackFit.expand,
                               children: [
-                                const Icon(
-                                  Icons.check_circle_rounded,
-                                  color: Color(0xFF22C55E),
-                                  size: 84,
-                                ),
-                                const SizedBox(height: 12),
-                                const Text(
-                                  'Thành công',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
+                                ColoredBox(color: palette.surfaceSolid),
+                                if (camera != null &&
+                                    camera.value.isInitialized)
+                                  Center(child: CameraPreview(camera)),
+                                IgnorePointer(
+                                  child: AnimatedBuilder(
+                                    animation: _scanAnim,
+                                    builder: (_, _) => CustomPaint(
+                                      painter: _FaceFramePainter(
+                                        color: frameColor,
+                                        scanProgress:
+                                            camera != null &&
+                                                !_succeeded &&
+                                                !_autoPaused
+                                            ? _scanAnim.value
+                                            : null,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  widget.successMessage,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFFD1FAE5),
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
+                                if (!compactSuccess)
+                                  Positioned(
+                                    top: 14,
+                                    left: 16,
+                                    right: 16,
+                                    child: Center(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 7,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.overlayGlass,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          border: Border.all(
+                                            color: frameColor.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              _succeeded
+                                                  ? Icons.check_circle_rounded
+                                                  : _needsAdjustment
+                                                  ? Icons.warning_amber_rounded
+                                                  : Icons
+                                                        .face_retouching_natural_rounded,
+                                              size: 16,
+                                              color: frameColor,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                _succeeded
+                                                    ? 'Xác thực thành công'
+                                                    : _busy
+                                                    ? 'Đang quét khuôn mặt…'
+                                                    : _needsAdjustment
+                                                    ? 'Điều chỉnh vị trí khuôn mặt'
+                                                    : camera == null
+                                                    ? 'Đang mở camera…'
+                                                    : 'Đưa khuôn mặt vào khung',
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: isLight
+                                                      ? palette.textPrimary
+                                                      : Colors.white,
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                if (compactSuccess)
+                                  Positioned.fill(
+                                    child: Center(
+                                      child: TweenAnimationBuilder<double>(
+                                        duration:
+                                            MediaQuery.disableAnimationsOf(
+                                              context,
+                                            )
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 240),
+                                        tween: Tween(begin: 0, end: 1),
+                                        curve: Curves.easeOutCubic,
+                                        builder: (_, progress, child) =>
+                                            Opacity(
+                                              opacity: progress,
+                                              child: Transform.scale(
+                                                scale: 0.92 + 0.08 * progress,
+                                                child: child,
+                                              ),
+                                            ),
+                                        child: Semantics(
+                                          liveRegion: true,
+                                          child: Material(
+                                            color: palette.surfaceSolid,
+                                            elevation: 6,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              side: BorderSide(
+                                                color: palette.success
+                                                    .withValues(alpha: 0.4),
+                                              ),
+                                            ),
+                                            clipBehavior: Clip.antiAlias,
+                                            child: InkWell(
+                                              key: const Key('face-id-success'),
+                                              onTap: _completeSuccess,
+                                              child: SizedBox.square(
+                                                dimension: 184,
+                                                child: Padding(
+                                                  padding: const EdgeInsets.all(
+                                                    20,
+                                                  ),
+                                                  child: Column(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .check_circle_rounded,
+                                                        size: 48,
+                                                        color: palette.success,
+                                                      ),
+                                                      const SizedBox(
+                                                        height: 16,
+                                                      ),
+                                                      Text(
+                                                        widget.successMessage,
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: TextStyle(
+                                                          color: palette
+                                                              .textPrimary,
+                                                          fontSize: 14,
+                                                          height: 1.4,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else if (_succeeded)
+                                  ColoredBox(
+                                    color: colors.overlayGlass.withValues(
+                                      alpha: 0.86,
+                                    ),
+                                    child: Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 24,
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.check_circle_rounded,
+                                              color: palette.success,
+                                              size: 80,
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              'Thành công',
+                                              style: TextStyle(
+                                                color: isLight
+                                                    ? palette.textPrimary
+                                                    : Colors.white,
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              widget.successMessage,
+                                              textAlign: TextAlign.center,
+                                              style: TextStyle(
+                                                color: palette.success,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                else if (_busy)
+                                  const Positioned(
+                                    bottom: 16,
+                                    left: 0,
+                                    right: 0,
+                                    child: Center(
+                                      child: SizedBox(
+                                        width: 28,
+                                        height: 28,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 3,
+                                          color: MetaGymTheme.brandOrange,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
                         ),
-                      )
-                    else if (_busy)
-                      const Positioned(
-                        bottom: 16,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: SizedBox(
-                            width: 28,
-                            height: 28,
-                            child: CircularProgressIndicator(strokeWidth: 3),
+                        const SizedBox(height: 16),
+                        if (!compactSuccess)
+                          MetaGymGlassCard(
+                            solid: false,
+                            borderColor: _succeeded
+                                ? palette.success.withValues(alpha: 0.45)
+                                : _needsAdjustment
+                                ? palette.warning.withValues(alpha: 0.45)
+                                : null,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                _message,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: _succeeded
+                                      ? palette.success
+                                      : _needsAdjustment
+                                      ? palette.warning
+                                      : palette.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: _succeeded
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
-                ),
+                        const SizedBox(height: 16),
+                        if (!_succeeded &&
+                            (!widget.autoCapture ||
+                                camera == null ||
+                                _autoPaused)) ...[
+                          FilledButton.icon(
+                            key: const Key('face-id-scan'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: MetaGymTheme.brandOrange,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.fromHeight(48),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _busy || _opening
+                                ? null
+                                : camera == null
+                                ? _initialize
+                                : widget.autoCapture
+                                ? _restartAutoScan
+                                : _scan,
+                            icon: Icon(
+                              camera == null
+                                  ? Icons.videocam_outlined
+                                  : Icons.face_rounded,
+                              size: 20,
+                            ),
+                            label: Text(
+                              _busy
+                                  ? 'Đang xác thực…'
+                                  : camera == null
+                                  ? 'Mở lại camera'
+                                  : widget.autoCapture
+                                  ? 'Thử lại'
+                                  : 'Quét khuôn mặt',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (!_succeeded)
+                          OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: palette.textSecondary,
+                              backgroundColor: palette.metricPanelBg,
+                              side: BorderSide(
+                                color: palette.metricPanelBorder,
+                              ),
+                              minimumSize: const Size.fromHeight(46),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text(
+                              'Hủy xác thực',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 20),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _message,
-                textAlign: TextAlign.center,
-                style: _succeeded
-                    ? const TextStyle(
-                        color: Color(0xFF22C55E),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      )
-                    : null,
-              ),
-            ),
-            const SizedBox(height: 20),
-            if (!_succeeded &&
-                (!widget.autoCapture || camera == null || _autoPaused))
-              FilledButton.icon(
-                key: const Key('face-id-scan'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                onPressed: _busy || _opening
-                    ? null
-                    : camera == null
-                    ? _initialize
-                    : widget.autoCapture
-                    ? _restartAutoScan
-                    : _scan,
-                icon: Icon(
-                  camera == null ? Icons.videocam_outlined : Icons.face,
-                ),
-                label: Text(
-                  _busy
-                      ? 'Đang xác thực…'
-                      : camera == null
-                      ? 'Mở lại camera'
-                      : widget.autoCapture
-                      ? 'Thử lại'
-                      : 'Quét khuôn mặt',
-                ),
-              ),
-            if (!_succeeded)
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Hủy xác thực'),
-              ),
           ],
         ),
       ),
@@ -510,7 +741,10 @@ class _FaceFramePainter extends CustomPainter {
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
       ..addOval(oval);
-    canvas.drawPath(mask, Paint()..color = Colors.black.withValues(alpha: 0.55));
+    canvas.drawPath(
+      mask,
+      Paint()..color = Colors.black.withValues(alpha: 0.55),
+    );
 
     if (scanProgress != null) {
       canvas.save();

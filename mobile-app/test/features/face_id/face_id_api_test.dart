@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -7,6 +8,7 @@ import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/offline_mutation_policy.dart';
 import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/membership/data/membership_api.dart';
 
 class _Adapter implements HttpClientAdapter {
@@ -43,6 +45,61 @@ void main() {
       logger: (_) {},
     );
   });
+  test('login prepares challenge before capture and never reuses a consumed challenge', () async {
+    final api = _LoginApi(client);
+    final login = FaceIdLoginScan(api, 'member@test.local', {});
+    expect(api.challenges, 1);
+    api.pending.complete('prepared');
+    await login.scan(Uint8List(0));
+    await login.scan(Uint8List(0));
+    expect(api.verified, ['prepared', 'fresh-2']);
+  });
+  test(
+    'an old prepared challenge is renewed before sending an image',
+    () async {
+      var now = DateTime(2026, 12, 9);
+      final api = _LoginApi(client);
+      final login = FaceIdLoginScan(
+        api,
+        'member@test.local',
+        {},
+        clock: () => now,
+      );
+      api.pending.complete('expired');
+      now = now.add(const Duration(minutes: 2));
+      await login.scan(Uint8List(0));
+      expect(api.verified, ['fresh-2']);
+    },
+  );
+  test(
+    'preparation failure is handled even if the camera was closed',
+    () async {
+      final api = _LoginApi(client);
+      final login = FaceIdLoginScan(api, 'member@test.local', {});
+      api.pending.completeError(StateError('unavailable'));
+      await Future<void>.delayed(Duration.zero);
+      await expectLater(login.scan(Uint8List(0)), throwsStateError);
+      expect(api.verified, isEmpty);
+    },
+  );
+  test(
+    'a challenge that ages while awaiting its response is renewed',
+    () async {
+      var now = DateTime(2026, 12, 9);
+      final api = _LoginApi(client);
+      final login = FaceIdLoginScan(
+        api,
+        'member@test.local',
+        {},
+        clock: () => now,
+      );
+      final scan = login.scan(Uint8List(0));
+      now = now.add(const Duration(minutes: 2));
+      api.pending.complete('old-in-flight');
+      await scan;
+      expect(api.verified, ['fresh-2']);
+    },
+  );
   test('FaceID credentials and pictures can never be queued offline', () {
     for (final path in [
       '/face-id/enrollment',
@@ -83,6 +140,18 @@ void main() {
       expect(adapter.requests.single.path, '/face-id/status');
     },
   );
+  test('enrollment is requested for the successful checkout payment', () async {
+    adapter.response = {'canEnroll': true};
+    final api = FaceIdApi(client);
+    expect(await api.canEnrollAfterPayment('first-payment'), isTrue);
+    expect(adapter.requests.single.data, {'paymentId': 'first-payment'});
+    await api.enroll(
+      paymentId: 'first-payment',
+      image: Uint8List.fromList([1, 2, 3]),
+      binding: FaceIdDeviceStore.createBinding(),
+    );
+    expect(adapter.requests.last.data['paymentId'], 'first-payment');
+  });
   test('payment scan binds context and submits image, never a trusted matched flag', () async {
     final api = FaceIdApi(client);
     adapter.response = {'challengeId': 'challenge-1'};
@@ -150,4 +219,31 @@ void main() {
       expect(first['deviceSecret'], isNot(second['deviceSecret']));
     },
   );
+}
+
+class _LoginApi extends FaceIdApi {
+  _LoginApi(super.client);
+  final pending = Completer<String>();
+  final verified = <String>[];
+  int challenges = 0;
+  @override
+  Future<String> loginChallenge(String email, Map<String, String> binding) {
+    challenges++;
+    return challenges == 1 ? pending.future : Future.value('fresh-$challenges');
+  }
+
+  @override
+  Future<AuthSession> login(String challengeId, Uint8List image) async {
+    verified.add(challengeId);
+    return const AuthSession(
+      accessToken: 'test',
+      user: AuthUser(
+        id: 'member',
+        email: 'member@test.local',
+        fullName: 'Test',
+        role: UserRole.member,
+        status: 'ACTIVE',
+      ),
+    );
+  }
 }

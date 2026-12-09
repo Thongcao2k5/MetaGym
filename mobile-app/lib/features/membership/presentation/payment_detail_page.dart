@@ -70,7 +70,6 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: 'BIÊN LAI ĐIỆN TỬ',
                   title: 'Chi tiết giao dịch',
                   actions: [
                     MetaGymCircleIconButton(

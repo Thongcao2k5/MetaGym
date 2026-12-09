@@ -226,7 +226,6 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
             child: Column(
               children: [
                 const MembershipTopBar(
-                  eyebrow: 'XÁC NHẬN QUY ĐỔI',
                   title: 'Chi tiết ưu đãi',
                 ),
                 Expanded(

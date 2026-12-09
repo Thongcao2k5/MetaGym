@@ -356,7 +356,7 @@ void main() {
       await flushAsyncAndPump(tester);
 
       expect(find.byType(CoachSessionsPage), findsOneWidget);
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
     });
 
     testWidgets('CoachProfileDetailPage omits quick schedule links and shows fixed schedule card', (tester) async {

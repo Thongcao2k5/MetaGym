@@ -50,22 +50,22 @@ Color membershipStatusColor(String status) => switch (status) {
 /// Thanh tiêu đề đồng bộ Warm Smoked Glass cho cụm màn hình Gói tập & Giao dịch.
 class MembershipTopBar extends StatelessWidget {
   const MembershipTopBar({
-    required this.eyebrow,
     required this.title,
     this.actions = const [],
     this.onBack,
+    this.showBack = true,
     super.key,
   });
 
-  final String eyebrow;
   final String title;
   final List<Widget> actions;
   final VoidCallback? onBack;
+  final bool showBack;
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
-    final canPop = onBack != null || Navigator.of(context).canPop();
+    final canPop = showBack && (onBack != null || Navigator.of(context).canPop());
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       child: Row(
@@ -80,35 +80,16 @@ class MembershipTopBar extends StatelessWidget {
             const SizedBox(width: 12),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.4,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
           if (actions.isNotEmpty) ...[
