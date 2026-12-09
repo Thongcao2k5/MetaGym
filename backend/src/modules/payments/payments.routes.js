@@ -22,7 +22,7 @@ const uuid = z.uuid();
 const voucherCodeSchema = z.string().trim().min(3).max(40).transform((v) => v.toUpperCase()).optional();
 const paymentIntentSchema = z.strictObject({
   planId: uuid,
-  method: z.enum(['ZALOPAY', 'MOMO', 'VNPAY', 'MOCK_QR']).default('MOCK_QR'),
+  method: z.enum(['ZALOPAY', 'MOMO', 'VNPAY', 'VIETQR', 'MOCK_QR']).default('MOCK_QR'),
   voucherCode: voucherCodeSchema,
 });
 const gatewayPrefixes = { VNPAY: 'vnpay', MOMO: 'momo', ZALOPAY: 'zalopay' };
@@ -46,6 +46,19 @@ function publicPayment(row) {
     ...(row.renewed_membership_id ? { membershipId: row.renewed_membership_id } : {}),
     ...(row.method === 'MOCK_QR' && row.status === 'PENDING'
       ? { qrPayload: `META-GYM-MOCK:${row.transaction_code}` } : {}),
+    ...(row.method === 'VIETQR' && row.vietqr_payload
+      ? {
+          ...(row.status === 'PENDING' ? { qrPayload: row.vietqr_payload } : {}),
+          bankTransfer: {
+            bankBin: row.vietqr_bank_bin,
+            bankCode: row.vietqr_bank_code,
+            bankName: row.vietqr_bank_name,
+            accountNumber: row.vietqr_account_number,
+            accountName: row.vietqr_account_name,
+            transferContent: row.vietqr_transfer_content,
+          },
+        }
+      : {}),
     confirmedAt: row.confirmed_at, createdAt: row.created_at,
   };
 }
@@ -542,6 +555,8 @@ function paymentChannelLabel(method) {
       return 'MoMo Sandbox';
     case 'ZALOPAY':
       return 'ZaloPay Sandbox';
+    case 'VIETQR':
+      return 'VietQR (Chuyển khoản)';
     case 'MOCK_QR':
       return 'Thanh toán mô phỏng (Mock QR)';
     case 'FRONT_DESK':
@@ -682,6 +697,84 @@ async function applyGatewayResult(database, gatewayResult, method, { realtime, f
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally { client.release(); }
+}
+
+export async function applyVietqrWebhookSettlement(
+  database,
+  { providerTxId, referenceCode, amount, transferCode },
+  { realtime, fcm } = {},
+) {
+  const collector = createPostCommitNotificationCollector();
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const duplicate = await client.query(
+      "SELECT id FROM payments WHERE method = 'VIETQR' AND vietqr_provider_tx_id = $1 LIMIT 1",
+      [providerTxId],
+    );
+    if (duplicate.rows.length) {
+      await client.query('COMMIT');
+      return { status: 'DUPLICATE', paymentId: duplicate.rows[0].id };
+    }
+
+    const found = await client.query(
+      `SELECT id, member_id FROM payments
+       WHERE method = 'VIETQR' AND upper(vietqr_transfer_content) = upper($1)
+       ORDER BY created_at DESC LIMIT 1`,
+      [transferCode],
+    );
+    if (!found.rows.length) {
+      await client.query('ROLLBACK');
+      return { status: 'NOT_FOUND' };
+    }
+
+    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [found.rows[0].member_id]);
+    const payment = await paymentById(client, found.rows[0].id, true);
+    if (!payment) {
+      await client.query('ROLLBACK');
+      return { status: 'NOT_FOUND' };
+    }
+    if (payment.status === 'SUCCESS') {
+      await client.query('COMMIT');
+      return { status: 'DUPLICATE', paymentId: payment.id };
+    }
+    if (payment.status !== 'PENDING') {
+      await client.query('COMMIT');
+      return { status: 'NOT_PENDING', paymentId: payment.id };
+    }
+    if (BigInt(amount) < BigInt(payment.amount)) {
+      await client.query('ROLLBACK');
+      return { status: 'UNDERPAID', paymentId: payment.id };
+    }
+
+    const { rows: [updated] } = await client.query(
+      `UPDATE payments
+       SET status = 'SUCCESS',
+           confirmed_at = now(),
+           decided_at = now(),
+           vietqr_provider_tx_id = $2,
+           vietqr_reference_code = $3
+       WHERE id = $1 AND status = 'PENDING'
+       RETURNING *`,
+      [payment.id, providerTxId, referenceCode ?? null],
+    );
+    if (!updated) {
+      await client.query('ROLLBACK');
+      return { status: 'NOT_PENDING', paymentId: payment.id };
+    }
+    const membership = await applyMembershipPayment(client, updated);
+    await queueGymPaymentNotifications(client, collector, { payment: updated, membership });
+    await client.query('COMMIT');
+    if (collector.size > 0) {
+      void collector.flush({ database, realtime, fcm }).catch(() => {});
+    }
+    return { status: 'CONFIRMED', paymentId: updated.id };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function reconcileGatewayPayment(database, gateway, payment, ip, notify = {}) {
@@ -862,7 +955,7 @@ export function createZalopayCallbacksRouter({ database, zalopay, realtime, fcm 
   return router;
 }
 
-export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay,
+export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, vietqr,
   preferredPaymentGateway,
   authorizeFaceIdPayment,
   allowMockPayments = !vnpay && !momo && !zalopay,
@@ -929,7 +1022,10 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     }
     const { planId, method, voucherCode } = parsed.data;
     if (preferredPaymentGateway && method !== preferredPaymentGateway && method !== 'MOCK_QR') {
-      return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', `Hãy chọn ${preferredPaymentGateway} Sandbox để thanh toán gói tập.`);
+      return fail(response, 409, 'CHECKOUT_METHOD_CHANGED', `Hãy chọn ${preferredPaymentGateway} để thanh toán gói tập.`);
+    }
+    if (method === 'VIETQR' && !vietqr) {
+      return fail(response, 503, 'VIETQR_NOT_CONFIGURED', 'Chuyển khoản VietQR chưa được cấu hình.');
     }
     if (method === 'ZALOPAY' && !zalopay) {
       return fail(response, 503, 'ZALOPAY_NOT_CONFIGURED', 'ZaloPay Sandbox chưa được cấu hình.');
@@ -976,7 +1072,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
             await startRemoteCheckout(database, gateways[method], prior), vnpay, request.ip) })
           : fail(response, 422, 'IDEMPOTENCY_KEY_CONFLICT', 'Khóa đã dùng với nội dung khác');
       }
-      if (Object.hasOwn(gateways, method)) {
+      if (Object.hasOwn(gateways, method) || method === 'VIETQR') {
         const pending = await client.query(
           "SELECT 1 FROM payments WHERE member_id = $1 AND method = $2 AND status = 'PENDING'",
           [request.authUser.id, method],
@@ -1036,6 +1132,10 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         await client.query('ROLLBACK');
         return fail(response, 422, 'VNPAY_INVALID_AMOUNT', 'Giá gói này nằm ngoài mức thanh toán VNPay Sandbox.');
       }
+      if (method === 'VIETQR' && (!Number.isSafeInteger(finalAmount) || finalAmount <= 0)) {
+        await client.query('ROLLBACK');
+        return fail(response, 422, 'VIETQR_INVALID_AMOUNT', 'Giá gói này không hợp lệ cho chuyển khoản VietQR.');
+      }
       const faceIdFailure = await authorizeFaceIdPayment?.(client, {
         user: request.authUser, body: { planId, method, voucherCode }, amount: finalAmount,
         token: request.get('x-face-id-authorization'),
@@ -1045,9 +1145,11 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
         return fail(response, 403, faceIdFailure.code, faceIdFailure.message);
       }
       const id = randomUUID();
+      const vietqrTransfer = method === 'VIETQR' ? vietqr.createTransfer({ paymentId: id, amount: finalAmount }) : null;
       const code = method === 'ZALOPAY' ? zalopayReference(id)
         : method === 'MOMO' ? `MM${id.replaceAll('-', '')}`
-        : method === 'VNPAY' ? `MG${id.replaceAll('-', '')}` : `MG-${id.slice(0, 18)}`;
+        : method === 'VNPAY' ? `MG${id.replaceAll('-', '')}`
+        : method === 'VIETQR' ? vietqrTransfer.transferContent : `MG-${id.slice(0, 18)}`;
       if (voucherRow) {
         await client.query(
           `INSERT INTO payments
@@ -1085,6 +1187,29 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2)`,
           [id, request.authUser.id, p.id, p.name, p.duration_days, p.price,
             method, code, key, hash],
+        );
+      }
+      if (vietqrTransfer) {
+        await client.query(
+          `UPDATE payments
+           SET vietqr_bank_bin = $2,
+               vietqr_bank_code = $3,
+               vietqr_bank_name = $4,
+               vietqr_account_number = $5,
+               vietqr_account_name = $6,
+               vietqr_transfer_content = $7,
+               vietqr_payload = $8
+           WHERE id = $1`,
+          [
+            id,
+            vietqrTransfer.bankBin,
+            vietqrTransfer.bankCode,
+            vietqrTransfer.bankName,
+            vietqrTransfer.accountNumber,
+            vietqrTransfer.accountName,
+            vietqrTransfer.transferContent,
+            vietqrTransfer.qrPayload,
+          ],
         );
       }
       const payment = await paymentById(client, id);
@@ -1171,15 +1296,17 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     try {
       const { rows: [payment] } = await database.query(
         `UPDATE payments SET status = 'CANCELLED', decided_at = now(),
-           failure_reason = 'Member hủy thanh toán mô phỏng'
-         WHERE id = $1 AND member_id = $2 AND method = 'MOCK_QR'
+           failure_reason = CASE WHEN method = 'VIETQR'
+             THEN 'Member hủy chuyển khoản VietQR'
+             ELSE 'Member hủy thanh toán mô phỏng' END
+         WHERE id = $1 AND member_id = $2 AND method IN ('MOCK_QR', 'VIETQR')
            AND status = 'PENDING'
          RETURNING *`,
         [paymentId, request.authUser.id],
       );
       if (payment) return response.json({ data: publicPayment(payment) });
       const existing = await paymentById(database, paymentId);
-      if (existing?.member_id !== request.authUser.id || existing.method !== 'MOCK_QR') {
+      if (existing?.member_id !== request.authUser.id || !['MOCK_QR', 'VIETQR'].includes(existing.method)) {
         return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
       }
       if (existing.status === 'CANCELLED') return response.json({ data: publicPayment(existing) });
@@ -1248,6 +1375,21 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       return response.json({ data: checkoutPayment(ready, vnpay, request.ip) });
     } catch {
       return fail(response, 503, 'ZALOPAY_STATUS_UNAVAILABLE', 'Chưa kiểm tra được giao dịch ZaloPay. Hãy thử lại.');
+    }
+  });
+
+  router.post('/payments/:paymentId/vietqr-status', async (request, response) => {
+    const id = uuid.safeParse(request.params.paymentId);
+    if (!id.success || request.authUser.role !== 'MEMBER') return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch');
+    try {
+      const payment = await paymentById(database, id.data);
+      if (!payment || payment.member_id !== request.authUser.id || payment.method !== 'VIETQR') {
+        return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy giao dịch VietQR');
+      }
+      response.set('Cache-Control', 'no-store');
+      return response.json({ data: publicPayment(payment) });
+    } catch {
+      return fail(response, 503, 'VIETQR_STATUS_UNAVAILABLE', 'Chưa kiểm tra được giao dịch VietQR. Hãy thử lại.');
     }
   });
 
@@ -1483,7 +1625,7 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
     if (request.authUser.role !== 'ADMIN') return fail(response, 403, 'FORBIDDEN', 'Không có quyền quản trị');
     const parsed = z.strictObject({
       status: z.enum(['PENDING', 'SUCCESS', 'FAILED', 'CANCELLED']).optional(),
-      method: z.enum(['FRONT_DESK', 'MOCK_QR', 'VNPAY', 'MOMO', 'ZALOPAY']).optional(),
+      method: z.enum(['FRONT_DESK', 'MOCK_QR', 'VNPAY', 'MOMO', 'ZALOPAY', 'VIETQR']).optional(),
       memberId: uuid.optional(),
       search: z.string().trim().max(120).optional(),
       from: z.iso.date().optional(),

@@ -33,6 +33,7 @@ String formatMembershipDateTime(String value) {
 
 String formatPaymentMethodLabel(String? method) => switch (method) {
   'MOCK_QR' => 'VNPAY-QR (Giả lập)',
+  'VIETQR' => 'VietQR · Chuyển khoản 24/7',
   'VNPAY' => 'VNPay Sandbox',
   'MOMO' => 'MoMo Sandbox',
   'ZALOPAY' => 'ZaloPay Sandbox',

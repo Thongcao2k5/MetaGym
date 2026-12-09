@@ -134,7 +134,8 @@ class MembershipApi
     return payments
         .where(
           (payment) =>
-              payment.method == 'ZALOPAY' && payment.status == 'PENDING',
+              (payment.method == 'VIETQR' || payment.method == 'ZALOPAY') &&
+              payment.status == 'PENDING',
         )
         .firstOrNull;
   }

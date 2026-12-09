@@ -26,6 +26,7 @@ import {
   createVnpayCallbacksRouter,
   createMomoCallbacksRouter,
   createZalopayCallbacksRouter,
+  createVietqrCallbacksRouter,
   createVouchersRouter,
 } from './modules/payments/index.js';
 import {
@@ -113,6 +114,7 @@ export function createApp({
   vnpay,
   momo,
   zalopay,
+  vietqr,
   preferredPaymentGateway,
   corsAllowedOrigins = process.env.CORS_ALLOWED_ORIGINS,
   nodeEnv = process.env.NODE_ENV,
@@ -193,6 +195,7 @@ export function createApp({
   app.use('/api/v1/payments/vnpay', createVnpayCallbacksRouter({ database, vnpay, realtime, fcm }));
   app.use('/api/v1/payments/momo', createMomoCallbacksRouter({ database, momo, realtime, fcm }));
   app.use('/api/v1/payments/zalopay', createZalopayCallbacksRouter({ database, zalopay, realtime, fcm }));
+  app.use('/api/v1/payments/sepay', createVietqrCallbacksRouter({ database, vietqr, realtime, fcm }));
   app.use('/api/v1', createPasswordResetsRouter({ database, sendPasswordResetCode }));
   app.use('/api/v1', createMediaRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createSystemInfoRouter({ database, jwtSecret, imageStorage }));
@@ -227,7 +230,7 @@ export function createApp({
   app.use('/api/v1', createDashboardRouter({ database, jwtSecret }));
   app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));
-  app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, preferredPaymentGateway,
+  app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, vietqr, preferredPaymentGateway,
     authorizeFaceIdPayment: faceId?.authorizePayment,
     allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay, realtime, fcm }));
   app.use('/api/v1', createCoachingRouter({ database, jwtSecret, realtime, fcm }));

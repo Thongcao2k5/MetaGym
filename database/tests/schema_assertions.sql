@@ -80,7 +80,8 @@ DECLARE
     'ck_coach_outcome_different_pair',
     'uq_member_membership_owner', 'fk_payment_renewed_membership',
     'ck_payments_vnpay_confirmation', 'ck_payments_momo_confirmation',
-    'ck_payments_zalopay_confirmation', 'uq_simulated_refund_idempotency',
+    'ck_payments_zalopay_confirmation', 'ck_payments_vietqr_confirmation',
+    'uq_simulated_refund_idempotency',
     'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency',
     'uq_users_account_number'
   ];

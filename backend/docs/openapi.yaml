@@ -3253,6 +3253,39 @@ paths:
           description: Trạng thái giao dịch mới nhất
         "404":
           $ref: "#/components/responses/NotFound"
+  /payments/{paymentId}/vietqr-status:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Kiểm tra trạng thái giao dịch chuyển khoản VietQR trong app
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: UUID thanh toán
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Trạng thái giao dịch VietQR mới nhất
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /payments/sepay/webhook:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Webhook SePay Bank API nhận biến động số dư và tự kích hoạt gói tập cho giao dịch VietQR
+      security: []
+      responses:
+        "200":
+          description: Đã xử lý webhook (xác nhận, trùng lặp hoặc bỏ qua)
+        "401":
+          description: Thiếu hoặc sai khóa Authorization Apikey
+        "422":
+          description: Payload webhook không hợp lệ
+        "503":
+          description: Chưa cấu hình SEPAY_WEBHOOK_API_KEY hoặc lỗi tạm thời
   /vouchers:
     get:
       tags:

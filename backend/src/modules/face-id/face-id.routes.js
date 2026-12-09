@@ -11,7 +11,7 @@ const image = z.string().min(100).max(1_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)
 const password = z.string().min(1).max(72);
 const hasPurchased = "EXISTS (SELECT 1 FROM payments WHERE member_id = u.id AND status = 'SUCCESS')";
 const device = z.object({ deviceId: z.string().regex(/^[a-f0-9]{64}$/), deviceSecret: z.string().regex(/^[a-f0-9]{64}$/) });
-const context = z.strictObject({ planId: z.uuid(), method: z.enum(['VNPAY', 'MOMO', 'ZALOPAY', 'MOCK_QR']),
+const context = z.strictObject({ planId: z.uuid(), method: z.enum(['VNPAY', 'MOMO', 'ZALOPAY', 'VIETQR', 'MOCK_QR']),
   voucherCode: z.string().trim().toUpperCase().max(100).optional(), amount: z.number().finite().nonnegative() });
 export function facePaymentHash(value) {
   return digest(JSON.stringify([value.planId, value.method, value.voucherCode?.trim().toUpperCase() || '', Number(value.amount)]));
