@@ -10,9 +10,9 @@ const password = z.string().min(8).refine((value) =>
   Buffer.byteLength(value, 'utf8') <= 72 && /[a-z]/.test(value) &&
   /[A-Z]/.test(value) && /[0-9]/.test(value));
 
-function fail(response, status, codeName, message) {
+function fail(response, status, codeName, message, details = {}) {
   return response.status(status).json({ error: {
-    code: codeName, message, details: {},
+    code: codeName, message, details,
   } });
 }
 
@@ -24,9 +24,27 @@ function bucket(scope, value) {
 async function recordRequest(client, email, ip) {
   const buckets = [bucket('ACCOUNT', email), bucket('IP', ip)]
     .sort((a, b) => a.key.localeCompare(b.key));
-  let limited = false;
+  // Consistent bucket locks also cover first requests, before rows exist.
   for (const item of buckets) {
-    const result = await client.query(
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [item.key]);
+  }
+  const { rows } = await client.query(`SELECT scope, request_count,
+    EXTRACT(EPOCH FROM (now() - updated_at)) AS age_seconds,
+    EXTRACT(EPOCH FROM (window_started_at + interval '15 minutes' - now())) AS window_remaining
+    FROM auth_password_reset_rate_limits WHERE key_hash = ANY($1::text[]) FOR UPDATE`,
+    [buckets.map(item => item.key)]);
+  let retryAfterSeconds = 0;
+  for (const row of rows) {
+    if (row.request_count >= 3 && Number(row.window_remaining) > 0) {
+      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil(Number(row.window_remaining)));
+    }
+    if (row.scope === 'ACCOUNT' && Number(row.age_seconds) < 60) {
+      retryAfterSeconds = Math.max(retryAfterSeconds, Math.ceil(60 - Number(row.age_seconds)));
+    }
+  }
+  if (retryAfterSeconds) return retryAfterSeconds;
+  for (const item of buckets) {
+    await client.query(
       `INSERT INTO auth_password_reset_rate_limits
        (key_hash, scope, request_count, window_started_at)
        VALUES ($1, $2, 1, now())
@@ -40,9 +58,8 @@ async function recordRequest(client, email, ip) {
          updated_at = now()
        RETURNING request_count`, [item.key, item.scope],
     );
-    if (result.rows[0].request_count > 3) limited = true;
   }
-  return limited;
+  return 0;
 }
 
 async function checkCode(client, requestId, enteredCode) {
@@ -81,13 +98,14 @@ export function createPasswordResetsRouter({ database, sendPasswordResetCode }) 
     let delivery;
     try {
       await client.query('BEGIN');
-      const limited = await recordRequest(client, email, request.ip ?? 'unknown');
-      if (limited) {
+      const retryAfterSeconds = await recordRequest(client, email, request.ip ?? 'unknown');
+      if (retryAfterSeconds) {
         await client.query('COMMIT');
-        return fail(response, 429, 'TOO_MANY_REQUESTS', 'Quá nhiều yêu cầu, vui lòng thử lại sau');
+        response.set('Retry-After', String(retryAfterSeconds));
+        return fail(response, 429, 'TOO_MANY_REQUESTS', 'Vui lòng chờ trước khi yêu cầu mã mới.', { retryAfterSeconds });
       }
       const user = await client.query(
-        `SELECT id, email::text FROM users WHERE email = $1 AND status = 'ACTIVE'`,
+        `SELECT id, email::text FROM users WHERE email = $1 AND status = 'ACTIVE' FOR UPDATE`,
         [email],
       );
       const resetCode = randomInt(0, 1000000).toString().padStart(6, '0');
@@ -115,6 +133,8 @@ export function createPasswordResetsRouter({ database, sendPasswordResetCode }) 
       try {
         await sendPasswordResetCode(delivery);
       } catch {
+        // No email, OTP, password or provider credentials in operational logs.
+        console.warn('PASSWORD_RESET_DELIVERY_FAILED', { requestId });
         await database.query(
           `UPDATE password_reset_codes SET invalidated_at = now()
            WHERE id = $1 AND used_at IS NULL AND invalidated_at IS NULL`,
@@ -122,7 +142,7 @@ export function createPasswordResetsRouter({ database, sendPasswordResetCode }) 
         ).catch(() => {});
       }
     }
-    return response.status(202).json({ data: { accepted: true, requestId } });
+    return response.status(202).json({ data: { accepted: true, requestId, expiresInSeconds: 900, resendAfterSeconds: 60 } });
   });
 
   router.post('/password-reset-verifications', async (request, response) => {
@@ -152,17 +172,13 @@ export function createPasswordResetsRouter({ database, sendPasswordResetCode }) 
     if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
     try {
       await client.query('BEGIN');
-      const valid = await checkCode(client, parsed.data.requestId, parsed.data.code);
+      const { rows: [target] } = await client.query('SELECT user_id FROM password_reset_codes WHERE id=$1', [parsed.data.requestId]);
+      // All operations that touch both tables lock user before reset codes.
+      const { rows: [user] } = target ? await client.query(
+        "SELECT id, session_version FROM users WHERE id=$1 AND status='ACTIVE' FOR UPDATE", [target.user_id]) : { rows: [] };
+      const valid = user ? await checkCode(client, parsed.data.requestId, parsed.data.code) : null;
       if (!valid) {
         await client.query('COMMIT');
-        return fail(response, 401, 'INVALID_RESET_CODE', 'Mã không hợp lệ hoặc đã hết hạn');
-      }
-      const user = await client.query(
-        `SELECT id FROM users WHERE id = $1 AND status = 'ACTIVE' FOR UPDATE`,
-        [valid.user_id],
-      );
-      if (!user.rows.length) {
-        await client.query('ROLLBACK');
         return fail(response, 401, 'INVALID_RESET_CODE', 'Mã không hợp lệ hoặc đã hết hạn');
       }
       await client.query(
@@ -174,6 +190,16 @@ export function createPasswordResetsRouter({ database, sendPasswordResetCode }) 
         `UPDATE password_reset_codes SET used_at = now() WHERE id = $1`,
         [valid.id],
       );
+      await client.query(`UPDATE password_reset_codes SET invalidated_at=now()
+        WHERE user_id=$1 AND id<>$2 AND used_at IS NULL AND invalidated_at IS NULL`, [valid.user_id, valid.id]);
+      // Keep an already-valid physical gym identity, revoke biometric login/payment.
+      // A profile already stale before recovery stays stale.
+      await client.query(`UPDATE face_id_profiles SET
+        enrolled_session_version=CASE WHEN enrolled_session_version=$2 THEN $3 ELSE enrolled_session_version END,
+        login_enabled=false, payment_enabled=false, updated_at=now() WHERE user_id=$1`,
+        [valid.user_id, user.session_version, user.session_version + 1]);
+      await client.query('DELETE FROM face_id_devices WHERE user_id=$1', [valid.user_id]);
+      await client.query('DELETE FROM face_id_challenges WHERE user_id=$1', [valid.user_id]);
       await client.query('COMMIT');
       return response.json({ data: { changed: true } });
     } catch {

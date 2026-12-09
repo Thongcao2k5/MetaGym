@@ -509,9 +509,9 @@ paths:
           description: Vượt quá giới hạn đăng nhập (`auth_login_rate_limits`)
   /password-reset-requests:
     post:
-      tags:
-        - 02. Auth & Password Reset
-      summary: Yêu cầu gửi mã đặt lại mật khẩu qua email
+      tags: [02. Auth & Password Reset]
+      summary: Yêu cầu mã xác minh 6 số qua email
+      description: Tiếp nhận đồng nhất cho email đang hoạt động hoặc chưa có tài khoản. Mã dùng một lần, hạn 15 phút. Gửi lại sau 60 giây; tối đa 3 yêu cầu/15 phút theo email và IP. HTTP 202 không xác nhận thư đã đến hộp thư.
       security: []
       requestBody:
         required: true
@@ -519,22 +519,39 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
+              additionalProperties: false
+              required: [email]
               properties:
-                email:
-                  type: string
-                  format: email
+                email: {type: string, format: email}
       responses:
         "202":
           description: Đã tiếp nhận yêu cầu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accepted: {type: boolean}
+                      requestId: {type: string, format: uuid}
+                      expiresInSeconds: {type: integer, example: 900}
+                      resendAfterSeconds: {type: integer, example: 60}
+        "422": {description: Email không hợp lệ}
+        "429":
+          description: Chờ gửi lại hoặc vượt giới hạn. error.details.retryAfterSeconds cho biết thời gian chờ.
+          headers:
+            Retry-After:
+              schema: {type: integer}
+              description: Số giây cần chờ
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /password-reset-verifications:
     post:
-      tags:
-        - 02. Auth & Password Reset
+      tags: [02. Auth & Password Reset]
       summary: Xác minh mã đặt lại mật khẩu
+      description: Xác minh không đổi mật khẩu. Mã vẫn phải được kiểm tra lại ở bước đặt mật khẩu mới. Tối đa 5 lần nhập sai cho một requestId.
       security: []
       requestBody:
         required: true
@@ -542,22 +559,22 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
-                - code
+              additionalProperties: false
+              required: [requestId, code]
               properties:
-                email:
-                  type: string
-                code:
-                  type: string
+                requestId: {type: string, format: uuid}
+                code: {type: string, pattern: '^[0-9]{6}$', example: '012345'}
       responses:
         "200":
-          description: Mã hợp lệ
+          description: data.valid=true
+        "401":
+          description: INVALID_RESET_CODE — mã sai, hết hạn, bị vô hiệu hoặc đã dùng
+        "422": {description: Dữ liệu không hợp lệ}
   /password-resets:
     post:
-      tags:
-        - 02. Auth & Password Reset
-      summary: Đặt mật khẩu mới sau khi xác minh mã
+      tags: [02. Auth & Password Reset]
+      summary: Đặt mật khẩu mới bằng mã đã nhận
+      description: Tăng phiên để thu hồi JWT cũ. Giữ mẫu Face ID đang hợp lệ cho điểm danh, tắt đăng nhập và thanh toán Face ID, thu hồi liên kết thiết bị/challenge cũ. Không tự đăng nhập người dùng.
       security: []
       requestBody:
         required: true
@@ -565,20 +582,22 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
-                - code
-                - newPassword
+              additionalProperties: false
+              required: [requestId, code, newPassword]
               properties:
-                email:
-                  type: string
-                code:
-                  type: string
+                requestId: {type: string, format: uuid}
+                code: {type: string, pattern: '^[0-9]{6}$'}
                 newPassword:
                   type: string
+                  minLength: 8
+                  writeOnly: true
+                  description: Có chữ hoa, chữ thường, số; tối đa 72 byte UTF-8.
       responses:
         "200":
-          description: Đổi mật khẩu thành công
+          description: data.changed=true; mã bị tiêu thụ và không thể dùng lại
+        "401":
+          description: INVALID_RESET_CODE — mã sai, hết hạn, đã dùng hoặc tài khoản không hoạt động
+        "422": {description: Dữ liệu hoặc mật khẩu không hợp lệ}
   /users/me:
     get:
       tags:
@@ -1930,6 +1949,62 @@ paths:
       responses:
         "201":
           description: Check-in thành công
+
+  /gym-visits/admin/today:
+    get:
+      tags:
+        - 04. Gym Catalog & Check-in QR
+      summary: Admin xem lượt đến hôm nay theo giờ Việt Nam
+      responses:
+        '200':
+          description: Ngày, tổng số lượt, số hội viên khác nhau và tối đa 200 lượt gần nhất.
+        '401':
+          description: Phiên đăng nhập không hợp lệ
+        '403':
+          description: Chỉ Admin được xem lượt đến
+        '500':
+          description: Không tải được lịch sử hôm nay
+
+  /gym-visits/face-check-in:
+    post:
+      tags:
+        - 04. Gym Catalog & Check-in QR
+      summary: Admin điểm danh hội viên bằng mẫu khuôn mặt đã đăng ký trên app
+      description: Backend đối chiếu ảnh camera với mẫu đăng ký trên app và kiểm tra gói tập còn hiệu lực trước khi ghi lượt. Ảnh camera được xử lý trong bộ nhớ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  description: JPEG hoặc PNG dạng base64 hoặc data URL, tối đa 1,5 MB sau giải mã.
+      responses:
+        '200':
+          description: Hội viên đã có lượt hôm nay. data chứa memberName, duplicated và visit.
+        '201':
+          description: Đã ghi lượt. data chứa thông tin lượt, memberName, duplicated và số điểm nếu được cộng.
+        '400':
+          description: JSON không hợp lệ
+        '401':
+          description: Phiên Admin không hợp lệ
+        '403':
+          description: Thiếu quyền Admin hoặc gói Gym hết hiệu lực
+        '404':
+          description: Không tìm thấy hội viên đang hoạt động
+        '413':
+          description: Yêu cầu vượt quá 2 MB
+        '422':
+          description: Ảnh không hợp lệ, không khớp mẫu, hoặc khớp nhiều mẫu
+        '429':
+          description: Quá nhiều lần quét trong thời gian ngắn
+        '503':
+          description: Điểm danh khuôn mặt chưa bật, bộ nhận diện chưa sẵn sàng hoặc chưa cấu hình phòng gym
+
   /training-plans/me/active:
     get:
       tags:
