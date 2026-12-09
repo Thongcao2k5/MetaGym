@@ -719,3 +719,36 @@ triển khai production vẫn là việc riêng; không đóng các mục đó b
 - T23-UI-5 ban đầu chỉ khóa Member bằng API vì nút Admin thiếu `reason`, nên không tính là UI pass tại thời điểm báo cáo. Đã sửa handler, thêm năm ca hồi quy (đỏ trước sửa, xanh sau sửa), và chạy lại nút **Khóa/Mở** trên Admin Web + PostgreSQL test thật; chi tiết và ảnh tại `tasks/evidence/t23-admin-lock.md`.
 - Sau sửa: Admin test 5/5 và build đạt; backend 54/54 PostgreSQL (0 skip) cùng `npm run check` đạt; Flutter 138/138 và analyze sạch. Không dùng database demo. Các ô T23-C/D/E ở trên thể hiện kết quả sau lượt hồi quy này, không phải kết quả UI-5 ban đầu.
 
+
+
+## Bổ sung 30/11/2026 — hoàn thiện API Coach sau merge
+
+Các task sau bổ sung chi tiết Coach của kế hoạch MVP, không đổi trạng thái
+checkbox lịch sử. Nội dung, phụ thuộc, file, contract và tiêu chí nghiệm thu:
+[coach-api-integration-2026-11-30.md](coach-api-integration-2026-11-30.md).
+
+- [ ] CAPI-00: Khóa baseline b7a63fe và ánh xạ màn/CTA → method/path → handler/quyền.
+- [ ] CAPI-01: Stack test riêng, migration ledger/schema đúng, API_BASE_URL tường minh, demo tắt.
+- [ ] CAPI-02: Quote + sáu endpoint loyalty hoạt động trên test; OpenAPI đủ; R1–R3/RR1–RR2 đạt.
+- [ ] CAPI-03: Fixtures có vòng đời và đăng nhập Coach qua UI thật, hai phiên Coach/Member.
+- [ ] Checkpoint A: Codex review CAPI-00–03, migration và regression tài chính.
+- [ ] CAPI-04: Trang chủ/học viên/điều hướng/ownership với dữ liệu thật và lỗi nguồn.
+- [ ] CAPI-05a: Lịch cố định, khung bận, timezone và commitments qua UI/API/DB.
+- [ ] CAPI-05b: Vòng đời booking, trừ buổi, replay/race và lịch sử hai phía đúng.
+- [ ] CAPI-06: Giáo án V2 lưu/reload, Member nhận đúng, không nhầm publish V1.
+- [ ] CAPI-07: Thực đơn có cấu trúc, kcal/grams, quyền sửa và Member đọc lại đúng.
+- [ ] Checkpoint B: Codex review CAPI-04–07 trên cùng chuỗi học viên kiểm thử.
+- [ ] CAPI-08a: Chấm dứt sớm, phản hồi, thời hạn/tranh chấp và quyền/historical data.
+- [ ] CAPI-08b: Outcome/ảnh/consent/public/rút consent đúng, không mở dữ liệu riêng tư.
+- [ ] CAPI-09: Chat/ảnh/read-state/pagination/reconnect/retry trên hai phiên.
+- [ ] CAPI-10a: LiveKit và call/access-token contract đúng quyền, secrets ở backend.
+- [ ] CAPI-10b: Thoại/video hai phía, cancel/reject/end/lỗi quyền và thu hồi access.
+- [ ] CAPI-11a: AI provider thật, CRUD conversation, history/timeout/quota/ownership.
+- [ ] CAPI-11b: Notification trigger/read/unread/deep link và FCM foreground/background.
+- [ ] CAPI-12: Profile/avatar/catalog, đúng 5 tab, demo/preview không lọt runtime.
+- [ ] Checkpoint C: Codex review CAPI-08–12; provider chưa thử được ghi blocked riêng.
+- [ ] CAPI-13: PostgreSQL thật, xử lý test race baseline có căn cứ, Flutter/full suite/APK và E2E cuối.
+- [ ] CAPI-14: Review cuối, chuẩn bị PR/deploy; chỉ triển khai khi có chỉ dẫn, rồi smoke lại môi trường đích.
+
+Bàn giao mỗi checkpoint: SHA/diff, task IDs, route matrix, fixtures/môi trường,
+exit code + pass/fail/skip, ảnh/video UI cùng API/DB và lỗi còn mở.
