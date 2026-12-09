@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { Worker } from 'node:worker_threads';
 import sharp from 'sharp';
@@ -11,9 +11,23 @@ export class FaceIdError extends Error {
   }
 }
 
+// Starting point from Human's Face ID demo, pending calibration on our cameras.
+const minPresentationConfidence = 0.6;
+
+export function assertFacePresentation({ real, live }) {
+  const passed = [real, live].every((score) =>
+    Number.isFinite(score) && score >= minPresentationConfidence && score <= 1);
+  if (!passed) {
+    throw new FaceIdError(
+      'FACE_PRESENTATION_REJECTED',
+      'Chưa xác thực được người thật. Hãy nhìn trực tiếp vào camera ở nơi đủ sáng.',
+    );
+  }
+}
+
 // Serialized CPU inference keeps model state and memory bounded. No browser result
 // or client-supplied embedding is accepted by the API.
-export function createCpuFaceEngine() {
+export function createCpuFaceEngine({ backend = 'wasm' } = {}) {
   let loading;
   let running = false;
   let ioRegistered = false;
@@ -49,24 +63,36 @@ export function createCpuFaceEngine() {
         },
       } : null);
       ioRegistered = true;
-      const engine = new Human({
-        backend: 'cpu', debug: false, cacheSensitivity: 0,
+      const wasmPath = join(dirname(require.resolve('@tensorflow/tfjs-backend-wasm/package.json')), 'wasm-out') + sep;
+      const config = {
+        backend, wasmPath, debug: false, cacheSensitivity: 0,
         modelBasePath: modelPrefix,
         face: {
           detector: { maxDetected: 2, minConfidence: 0.7, rotation: true },
           mesh: { enabled: true }, description: { enabled: true },
           iris: { enabled: false }, emotion: { enabled: false },
-          antispoof: { enabled: false }, liveness: { enabled: false },
+          antispoof: { enabled: true, skipFrames: 0, skipTime: 0 },
+          liveness: { enabled: true, skipFrames: 0, skipTime: 0 },
         },
         body: { enabled: false }, hand: { enabled: false },
         object: { enabled: false }, gesture: { enabled: false },
-      });
-      await engine.load();
-      return engine;
+      };
+      const engine = new Human(config);
+      try {
+        await engine.load();
+        if (engine.tf.getBackend() === backend) return engine;
+        throw new Error('Face inference backend failed to initialize');
+      } catch (error) {
+        if (backend !== 'wasm') throw error;
+        const fallback = new Human({ ...config, backend: 'cpu' });
+        await fallback.load();
+        return fallback;
+      }
     })().catch((error) => { loading = undefined; throw error; });
     return loading;
   }
   return {
+    async warmup() { await load(); },
     async extract(buffer) {
       if (running) throw new FaceIdError('FACE_BUSY', 'Bộ nhận diện đang bận. Hãy thử lại.', 503);
       running = true;
@@ -83,7 +109,7 @@ export function createCpuFaceEngine() {
         if (face.length !== 1) throw new FaceIdError('FACE_COUNT', 'Hãy để đúng một khuôn mặt trong khung hình.');
         const result = face[0];
         const angle = result.rotation?.angle;
-        if (!result.embedding?.length || !angle || result.mesh?.length < 468 ||
+        if (!result.embedding?.length || !angle || (result.mesh?.length ?? 0) < 468 ||
             Math.abs(angle.yaw) > 35 * Math.PI / 180 || Math.abs(angle.pitch) > 35 * Math.PI / 180) {
           throw new FaceIdError('FACE_POSE', 'Nhìn thẳng vào camera để thấy rõ cả hai mắt.');
         }
@@ -95,6 +121,7 @@ export function createCpuFaceEngine() {
             Math.abs((y + height / 2) / info.height - .5) > .22) {
           throw new FaceIdError('FACE_POSITION', 'Đặt khuôn mặt vào giữa khung hình.');
         }
+        assertFacePresentation(result);
         return Array.from(result.embedding);
       } catch (error) {
         if (error instanceof FaceIdError) throw error;
@@ -115,6 +142,7 @@ export function createCpuFaceEngine() {
 export function createFaceEngine() {
   let worker;
   let pending;
+  let warming;
   function run(operation, args) {
     if (pending) return Promise.reject(new FaceIdError('FACE_BUSY', 'Bộ nhận diện đang bận. Hãy thử lại.', 503));
     if (!worker) {
@@ -154,5 +182,22 @@ export function createFaceEngine() {
       current.postMessage({ operation, args });
     });
   }
-  return { extract: (image) => run('extract', [image]), matches: (left, right) => run('matches', [left, right]) };
+  function warmup() {
+    if (warming) return warming;
+    // An active extraction already loads the models; do not interrupt it.
+    if (pending) return Promise.resolve();
+    warming = run('warmup', []).finally(() => { warming = undefined; });
+    return warming;
+  }
+  return {
+    warmup,
+    async extract(image) {
+      if (warming) await warming;
+      return run('extract', [image]);
+    },
+    async matches(left, right) {
+      if (warming) await warming;
+      return run('matches', [left, right]);
+    },
+  };
 }

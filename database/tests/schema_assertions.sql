@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 82 THEN
-    RAISE EXCEPTION 'Expected 82 public tables, found %', table_count;
+  IF table_count <> 86 THEN
+    RAISE EXCEPTION 'Expected 86 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -44,7 +44,9 @@ DECLARE
     'admin_notification_broadcasts', 'notification_delivery_logs',
     'news_categories', 'news_articles',
     'loyalty_accounts', 'loyalty_rewards',
-    'loyalty_redemptions', 'loyalty_point_transactions'
+    'loyalty_redemptions', 'loyalty_point_transactions',
+    'face_id_profiles', 'face_id_devices',
+    'face_id_challenges', 'face_id_rate_limits'
   ];
   missing_tables text[];
 BEGIN
@@ -79,7 +81,8 @@ DECLARE
     'uq_member_membership_owner', 'fk_payment_renewed_membership',
     'ck_payments_vnpay_confirmation', 'ck_payments_momo_confirmation',
     'ck_payments_zalopay_confirmation', 'uq_simulated_refund_idempotency',
-    'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency'
+    'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency',
+    'uq_users_account_number'
   ];
   missing_constraints text[];
 BEGIN

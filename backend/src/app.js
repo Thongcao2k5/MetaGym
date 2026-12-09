@@ -125,6 +125,7 @@ export function createApp({
   databaseUiPassword = process.env.DB_UI_PASSWORD || 'admin',
   enableFaceId = process.env.ENABLE_FACE_ID === 'true',
   faceIdEncryptionKey = process.env.FACE_ID_ENCRYPTION_KEY,
+  faceEngine,
 }) {
   validateJwtSecret(jwtSecret);
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
@@ -133,12 +134,29 @@ export function createApp({
   if (enableFaceId && nodeEnv === 'production') {
     throw new Error('Camera FaceID currently has no verified liveness protection; do not enable in production');
   }
-  const faceId = enableFaceId ? createFaceIdFeature({ database, jwtSecret, encryptionKey: faceIdEncryptionKey }) : null;
+  const faceId = enableFaceId ? createFaceIdFeature({ database, jwtSecret, encryptionKey: faceIdEncryptionKey, engine: faceEngine }) : null;
   app.set('trust proxy', trustProxy);
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: corsOrigin }));
   if (faceId) app.use('/api/v1/face-id', express.json({ limit: '1500kb' }), faceId.router);
+  const parseFaceCheckin = express.json({ limit: '2mb' });
+  app.post('/api/v1/gym-visits/face-check-in', (request, response, next) => {
+    parseFaceCheckin(request, response, (error) => {
+      if (!error) return next();
+      if (error.status === 413) {
+        return response.status(413).json({ error: {
+          code: 'FACE_IMAGE_TOO_LARGE', message: 'Ảnh điểm danh vượt quá dung lượng cho phép.', details: {},
+        } });
+      }
+      if (error.status === 400) {
+        return response.status(400).json({ error: {
+          code: 'VALIDATION_ERROR', message: 'Dữ liệu điểm danh không hợp lệ.', details: {},
+        } });
+      }
+      return next(error);
+    });
+  });
   app.use(express.json());
   app.use(morgan((tokens, request, response) =>
     `${tokens.method(request, response)} ${request.originalUrl.split('?')[0]} ${tokens.status(request, response)} ${tokens['response-time'](request, response)} ms`));
@@ -205,7 +223,7 @@ export function createApp({
   app.use('/api/v1', createProgressRouter({ database, jwtSecret }));
   app.use('/api/v1', createJournalRouter({ database, jwtSecret }));
   app.use('/api/v1', createMemberSelfTrainingRouter({ database, jwtSecret }));
-  app.use('/api/v1', createGymVisitsRouter({ database, jwtSecret }));
+  app.use('/api/v1', createGymVisitsRouter({ database, jwtSecret, identifyFaceForCheckin: faceId?.identifyForCheckin }));
   app.use('/api/v1', createDashboardRouter({ database, jwtSecret }));
   app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));

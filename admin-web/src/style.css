@@ -7766,3 +7766,67 @@ body.meta-scroll-locked {
     justify-content: space-between;
   }
 }
+
+/* Webcam check-in feedback. Status text remains visible alongside the border. */
+.face-camera-frame {
+  border: 2px solid var(--meta-border);
+  border-radius: var(--meta-radius-md);
+  padding: 4px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.face-camera-preview {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--meta-radius-md);
+}
+
+.face-camera-frame video {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--meta-surface-raised);
+}
+
+.face-camera-guide {
+  position: absolute;
+  inset: 12% 24%;
+  border: 2px dashed rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+.face-camera-member {
+  position: absolute;
+  inset: auto 8px 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+  padding: 6px 14px;
+  border-radius: var(--meta-radius-md);
+  background: #131819;
+  color: #fff;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.face-camera-ready,
+.face-camera-ready .face-camera-guide,
+.face-camera-success .face-camera-guide {
+  border-color: var(--meta-success);
+}
+
+.face-camera-scanning .face-camera-guide {
+  border-color: var(--meta-warning);
+}
+
+.face-camera-failure .face-camera-guide {
+  border-color: var(--meta-danger);
+}
+
+.face-camera-waiting { border-color: var(--meta-border); }
+.face-camera-scanning { border-color: var(--meta-warning); }
+.face-camera-success { border-color: var(--meta-success); }
+.face-camera-failure { border-color: var(--meta-danger); }

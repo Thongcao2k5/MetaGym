@@ -343,7 +343,7 @@ test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId with
   });
 
   assert.ok(env.root.querySelector('#face-camera-toggle'));
-  assert.equal(env.root.querySelector('#face-scan').disabled, true);
+  assert.ok(!env.root.querySelector('#face-scan'));
   assert.equal(env.root.querySelector('#print-checkin'), null);
   assert.equal(env.root.querySelector('#rotate-checkin'), null);
   assert.ok(requests.every(({ path }) => !path.includes('gym-checkin-code')));

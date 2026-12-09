@@ -1,4 +1,4 @@
-import { api, buildQuery, resolveApiAssetUrl, uploadRaw } from '../services/api.js';
+import { api, buildQuery, getCurrentUser, resolveApiAssetUrl, uploadRaw } from '../services/api.js';
 import {
   debounce,
   esc,
@@ -31,6 +31,7 @@ import {
 } from '../components/states.js';
 import { notice, toast } from '../components/toast.js';
 import { buildHash, updateQuery } from '../state/router.js';
+import { openMemberFaceTemplate } from './member-face-template.js';
 
 const DEFAULT_TEMP_PW_REMINDER = 'Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập.';
 const GENDERS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', PREFER_NOT_TO_SAY: 'Không muốn tiết lộ' };
@@ -371,6 +372,9 @@ function buildDetailDrawerHtml(role, detail) {
 
   return `<div class="stack-16">
     <div class="impact-box">${identityRows}</div>
+    ${role === 'MEMBER' && detail.status === 'ACTIVE' && getCurrentUser()?.role === 'ADMIN'
+      ? '<div><button type="button" class="btn btn-ghost" data-update-face-template>Cập nhật mẫu khuôn mặt</button></div>'
+      : ''}
     ${opsBlock}
     ${auditBlock}
   </div>`;
@@ -851,6 +855,11 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
           const res = await api(`/admin/users/${encodeURIComponent(btn.dataset.id)}`);
           const detail = res?.data || row;
           drawer?.setBody(buildDetailDrawerHtml(activeRole, detail));
+          const replaceFace = drawer?.panel.querySelector('[data-update-face-template]');
+          if (replaceFace) replaceFace.onclick = () => {
+            drawer.close();
+            openMemberFaceTemplate(detail);
+          };
           drawer?.dialog?.querySelectorAll?.('[data-view-avatar]')?.forEach((el) => {
             el.onclick = (e) => {
               e.stopPropagation();
