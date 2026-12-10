@@ -360,10 +360,13 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     }
     final controller = context.read<MembershipController>();
     final method = controller.pendingPayment?.method;
-    if (['ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
+    if (['VIETQR', 'ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
       unawaited(
         controller.refreshPayment(
-          reconcile: reconcile || (allowZalopayQuery && method == 'ZALOPAY'),
+          reconcile:
+              reconcile ||
+              method == 'VIETQR' ||
+              (allowZalopayQuery && method == 'ZALOPAY'),
         ),
       );
     }
