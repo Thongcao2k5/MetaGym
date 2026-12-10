@@ -25,6 +25,8 @@ bool canQueueOffline(RequestOptions options) {
 
   final normalizedPath = _normalizeMutationPath(options.path);
   const excludedPrefixes = <String>[
+    '/face-id',
+    '/api/v1/face-id',
     '/auth',
     '/password-reset',
     '/password-reset-requests',
@@ -150,10 +152,7 @@ Future<Object> buildOptimisticEnvelopeAndPatchCache({
 
   if (method == 'PATCH' && path == '/notifications/read-all') {
     return const <String, dynamic>{
-      'data': <String, dynamic>{
-        'updatedCount': 0,
-        offlineQueuedExtraKey: true,
-      },
+      'data': <String, dynamic>{'updatedCount': 0, offlineQueuedExtraKey: true},
     };
   }
 
@@ -186,14 +185,16 @@ Future<Object> _optimisticUpdateUserProfile({
 }) async {
   final userCacheKey = buildGetCacheKey('/users/me', const {}, options);
   final existing = await _readMapData(cacheStore, userCacheKey);
-  final current = existing ?? <String, dynamic>{
-    'id': 'offline-user',
-    'email': '',
-    'fullName': '',
-    'role': 'MEMBER',
-    'status': 'ACTIVE',
-    'profile': <String, dynamic>{},
-  };
+  final current =
+      existing ??
+      <String, dynamic>{
+        'id': 'offline-user',
+        'email': '',
+        'fullName': '',
+        'role': 'MEMBER',
+        'status': 'ACTIVE',
+        'profile': <String, dynamic>{},
+      };
   final profile = current['profile'] is Map
       ? Map<String, dynamic>.from(current['profile'] as Map)
       : <String, dynamic>{};
@@ -232,7 +233,9 @@ Future<Object> _optimisticNutritionMutation({
   required DateTime nowUtc,
 }) async {
   final segments = path.split('/');
-  final targetId = segments.length > 4 ? Uri.decodeComponent(segments.last) : null;
+  final targetId = segments.length > 4
+      ? Uri.decodeComponent(segments.last)
+      : null;
   final entryId = targetId ?? mutationId;
   final optimisticEntry = <String, dynamic>{
     'id': entryId,
@@ -330,9 +333,7 @@ Future<Object> _optimisticSelfTrainingMutation({
       ),
       (
         from: _formatDate(monthGridStart),
-        to: _formatDate(
-          monthGridStart.add(Duration(days: monthGridCount - 1)),
-        ),
+        to: _formatDate(monthGridStart.add(Duration(days: monthGridCount - 1))),
       ),
     };
 
@@ -384,7 +385,9 @@ Future<Object> _optimisticMeasurementMutation({
   required DateTime nowUtc,
 }) async {
   final segments = path.split('/');
-  final targetId = segments.length > 2 ? Uri.decodeComponent(segments.last) : null;
+  final targetId = segments.length > 2
+      ? Uri.decodeComponent(segments.last)
+      : null;
   final itemId = targetId ?? mutationId;
   final item = <String, dynamic>{
     'id': itemId,
@@ -434,7 +437,9 @@ Future<Object> _optimisticJournalMutation({
   required DateTime nowUtc,
 }) async {
   final segments = path.split('/');
-  final targetId = segments.length > 2 ? Uri.decodeComponent(segments.last) : null;
+  final targetId = segments.length > 2
+      ? Uri.decodeComponent(segments.last)
+      : null;
   final itemId = targetId ?? mutationId;
   final item = <String, dynamic>{
     'id': itemId,
@@ -444,11 +449,10 @@ Future<Object> _optimisticJournalMutation({
     ...bodyMap,
   };
 
-  final page1Key = buildGetCacheKey(
-    '/journal',
-    const <String, dynamic>{'page': 1, 'pageSize': 20},
-    options,
-  );
+  final page1Key = buildGetCacheKey('/journal', const <String, dynamic>{
+    'page': 1,
+    'pageSize': 20,
+  }, options);
   final existingList = await _readListData(cacheStore, page1Key);
   if (existingList != null) {
     if (method == 'POST') {

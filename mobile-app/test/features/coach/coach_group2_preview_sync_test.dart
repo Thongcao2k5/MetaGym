@@ -110,7 +110,7 @@ void main() {
           ),
           label: '1.4 CoachNotificationsPage',
           verifyPerViewport: (isDark) {
-            expect(find.text('META GYM · COACH'), findsOneWidget);
+            expect(find.text('META GYM · COACH'), findsNothing);
             expect(find.text('Thông báo'), findsOneWidget);
             expect(find.text('Tổng tuần này'), findsOneWidget);
             expect(find.text('Lịch dạy'), findsOneWidget);
@@ -141,7 +141,7 @@ void main() {
           ),
           label: '2.1 CoachSessionsPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('META GYM · COACH'), findsOneWidget);
+            expect(find.text('META GYM · COACH'), findsNothing);
             expect(find.text('Lịch dạy'), findsOneWidget);
             expect(find.text('Hôm nay'), findsOneWidget);
             expect(find.text('Sắp tới'), findsOneWidget);
@@ -248,7 +248,7 @@ void main() {
           ),
           label: '2.2 CoachWorkWeekPage',
           verifyPerViewport: (isDark) {
-            expect(find.text('THIẾT LẬP LỊCH DẠY'), findsOneWidget);
+            expect(find.text('THIẾT LẬP LỊCH DẠY'), findsNothing);
             expect(find.text('Lịch làm việc tuần'), findsOneWidget);
             expect(find.text('Quy chuẩn lịch Coach'), findsOneWidget);
             expect(find.text('6 / 7 ngày'), findsOneWidget);
@@ -321,7 +321,7 @@ void main() {
           () => CoachBlockedSlotsPage(apiClient: api, coachId: 'coach-1'),
           label: '2.3 CoachBlockedSlotsPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('KHÓA LỊCH CÁ NHÂN'), findsOneWidget);
+            expect(find.text('KHÓA LỊCH CÁ NHÂN'), findsNothing);
             expect(find.text('Chặn khung giờ bận'), findsOneWidget);
             expect(find.text('Khóa 1 ca 90 phút bận cá nhân'), findsOneWidget);
             final blockedSection = find.text('Các ca 90 phút đang khóa');
@@ -399,7 +399,7 @@ void main() {
           ),
           label: '2.4 CoachBookingHistoryPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('THỐNG KÊ GIẢNG DẠY'), findsOneWidget);
+            expect(find.text('THỐNG KÊ GIẢNG DẠY'), findsNothing);
             expect(find.text('Lịch sử buổi dạy'), findsOneWidget);
             expect(find.text('Tổng hợp chuyên cần'), findsOneWidget);
             expect(find.text('50% hoàn thành'), findsOneWidget);

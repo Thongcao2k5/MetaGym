@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 82 THEN
-    RAISE EXCEPTION 'Expected 82 public tables, found %', table_count;
+  IF table_count <> 86 THEN
+    RAISE EXCEPTION 'Expected 86 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -44,7 +44,9 @@ DECLARE
     'admin_notification_broadcasts', 'notification_delivery_logs',
     'news_categories', 'news_articles',
     'loyalty_accounts', 'loyalty_rewards',
-    'loyalty_redemptions', 'loyalty_point_transactions'
+    'loyalty_redemptions', 'loyalty_point_transactions',
+    'face_id_profiles', 'face_id_devices',
+    'face_id_challenges', 'face_id_rate_limits'
   ];
   missing_tables text[];
 BEGIN
@@ -78,8 +80,10 @@ DECLARE
     'ck_coach_outcome_different_pair',
     'uq_member_membership_owner', 'fk_payment_renewed_membership',
     'ck_payments_vnpay_confirmation', 'ck_payments_momo_confirmation',
-    'ck_payments_zalopay_confirmation', 'uq_simulated_refund_idempotency',
-    'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency'
+    'ck_payments_zalopay_confirmation', 'ck_payments_vietqr_confirmation',
+    'uq_simulated_refund_idempotency',
+    'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency',
+    'uq_users_account_number'
   ];
   missing_constraints text[];
 BEGIN
@@ -246,5 +250,21 @@ BEGIN
   END IF;
 END
 $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'users' AND column_name = 'account_number'
+      AND is_identity = 'YES' AND identity_generation = 'ALWAYS'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'uq_users_account_number'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'coach_profiles' AND column_name = 'gender'
+  ) THEN
+    RAISE EXCEPTION 'Missing 0048 account identity / Coach gender';
+  END IF;
+END $$;
 
 SELECT 'schema assertions passed' AS result;

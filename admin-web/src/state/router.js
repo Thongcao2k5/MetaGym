@@ -1,6 +1,9 @@
 const SECTION_ALIASES = {
   'gym-plans': 'plans',
   'gym-profile': 'gym',
+  checkin: 'face-checkin',
+  'face-id': 'face-checkin',
+  'diem-danh': 'face-checkin',
   'catalog-training': 'equipment',
   incidents: 'coach-incidents',
   foods: 'nutrition-foods',

@@ -206,7 +206,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AiMessagesPage), findsOneWidget);
-        expect(find.text('Trợ lý AI Meta Gym'), findsNWidgets(2));
+        expect(find.text('Trợ lý AI Meta Gym'), findsOneWidget);
         expect(
           find.text('Tối nay mình tập Upper Body xong ăn thêm gì?'),
           findsOneWidget,

@@ -6,6 +6,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
@@ -248,7 +249,6 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: 'GIAO DỊCH HỘI VIÊN',
                   title: 'Thanh toán',
                   actions: [
                     MetaGymCircleIconButton(
@@ -261,10 +261,15 @@ class _PaymentHistoryPageState extends State<PaymentHistoryPage> {
                 ),
                 Expanded(
                   child: _loading && _payments.isEmpty
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: MetaGymTheme.brandOrange,
-                          ),
+                      ? ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
+                          children: const [
+                            MetaGymListSkeleton(
+                              itemCount: 4,
+                              showHeroBanner: true,
+                              showFilterChips: true,
+                            ),
+                          ],
                         )
                       : RefreshIndicator(
                           color: MetaGymTheme.brandOrange,

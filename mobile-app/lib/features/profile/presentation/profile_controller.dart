@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/profile/data/profile_service.dart';
 
 class ProfileController extends ChangeNotifier {
@@ -12,6 +13,7 @@ class ProfileController extends ChangeNotifier {
 
   bool isBusy = false;
   String? errorMessage;
+  Future<bool>? _profileLoad;
 
   static const Set<String> _commonAllowedKeys = {'fullName', 'phone'};
   static const Set<String> _memberAllowedKeys = {
@@ -33,19 +35,34 @@ class ProfileController extends ChangeNotifier {
     'availabilityNote',
   };
 
-  Future<bool> load() => _run(() async {
+  Future<bool> load() => _profileLoad ??= _run(() async {
     _session.updateUser(await _service.getProfile());
-  });
+  }).whenComplete(() => _profileLoad = null);
 
-  Future<bool> uploadAvatar(Uint8List bytes) => _run(() async {
-    final updated = await _service.uploadAvatar(bytes);
-    _session.updateUser(updated);
-  });
+  Future<bool> uploadAvatar(Uint8List bytes) async {
+    // Returning from the native picker can refresh the profile in parallel.
+    // Wait for that read rather than silently dropping the user's upload.
+    final loading = _profileLoad;
+    if (loading != null) await loading;
+    return _run(() async {
+      final updated = await _service.uploadAvatar(bytes);
+      CoachingProtectedImage.evict(
+        updated.avatarUrl ?? _session.user?.avatarUrl,
+      );
+      _session.updateUser(updated);
+    });
+  }
 
-  Future<bool> deleteAvatar() => _run(() async {
-    final updated = await _service.deleteAvatar();
-    _session.updateUser(updated);
-  });
+  Future<bool> deleteAvatar() async {
+    final loading = _profileLoad;
+    if (loading != null) await loading;
+    final previousAvatarUrl = _session.user?.avatarUrl;
+    return _run(() async {
+      final updated = await _service.deleteAvatar();
+      CoachingProtectedImage.evict(previousAvatarUrl);
+      _session.updateUser(updated);
+    });
+  }
 
   Future<Uint8List?> fetchAvatarBytes(String avatarUrl) async {
     return _service.fetchAvatarBytes(avatarUrl);

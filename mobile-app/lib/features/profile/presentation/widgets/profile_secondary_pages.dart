@@ -2,8 +2,9 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
+import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/theme_mode_controller.dart';
@@ -11,22 +12,26 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/notifications/domain/notification_models.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
-import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:provider/provider.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_settings_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
-/// Trang **6.2 Chuyên môn & Bằng cấp Coach** (`CoachProfileDetailPage`)
-/// đồng bộ bản preview `workspace.js` (`coach-pro-profile`), layout & hệ thẻ của Member:
+/// Trang **6.2 Chuyên môn Coach** (`CoachProfileDetailPage`):
 /// - Nền [MetaGymBackground] Spatial Light Ribbons (`bg_app_dark.webp` / `bg_app_light.webp`)
-/// - Card 1 ([MetaGymHeroGlassCard] Warm Smoked Glass): Huy hiệu xác thực + tóm tắt uy tín + 3 ô chỉ số [MetaGymMetricPanel]
-/// - Card 2 ([MetaGymGlassCard] `solid: false`): Họ tên, SĐT & Giới thiệu bản thân (Bio)
-/// - Card 3 ([MetaGymGlassCard] `solid: false`): Chuyên môn nổi bật (chip `ProfileFilterPill`) & Chứng chỉ / Bằng cấp
-/// - Card 4 ([MetaGymGlassCard] `solid: false`): Kinh nghiệm (`tabularFigures` + thanh tiến độ + Slider) & Khung giờ dạy
+/// - Card 1 ([MetaGymHeroGlassCard] Warm Smoked Glass): Tóm tắt hồ sơ công khai + 3 ô chỉ số [MetaGymMetricPanel]
+/// - Card 2 ([MetaGymGlassCard] `solid: false`): Chuyên môn nổi bật (chip chọn nhanh + thêm chuyên môn gọn)
+/// - Card 3 ([MetaGymGlassCard] `solid: false`): Chứng chỉ & Bằng cấp dạng thẻ thêm/xóa trên cột `qualifications`
+/// - Card 4 ([MetaGymGlassCard] `solid: false`): Kinh nghiệm (`tabularFigures` + Slider) & Khung giờ dạy cố định đồng bộ từ Lịch làm việc tuần
+/// - Card 5 ([MetaGymGlassCard] `solid: false`): Thành tích công khai từ `coach_outcomes`
 /// - Thanh CTA đáy `.bottom-cta-dock`: `Lưu hồ sơ Huấn luyện viên`.
 class CoachProfileDetailPage extends StatefulWidget {
   const CoachProfileDetailPage({
@@ -36,6 +41,10 @@ class CoachProfileDetailPage extends StatefulWidget {
     required this.experienceYears,
     required this.availabilityNote,
     required this.onSave,
+    this.coachId,
+    this.initialPublicOutcomes,
+    this.loadPublicOutcomes,
+    this.loadWorkSchedule,
     this.initialFullName,
     this.initialPhone,
     this.email,
@@ -57,6 +66,10 @@ class CoachProfileDetailPage extends StatefulWidget {
     String avail,
   )
   onSave;
+  final String? coachId;
+  final List<CoachOutcomeCase>? initialPublicOutcomes;
+  final Future<List<CoachOutcomeCase>> Function()? loadPublicOutcomes;
+  final Future<List<Map<String, dynamic>>> Function()? loadWorkSchedule;
   final String? initialFullName;
   final String? initialPhone;
   final String? email;
@@ -72,87 +85,376 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     'Hypertrophy',
     'Sức mạnh',
     'Giảm mỡ',
-    'Giảm mỡ bền vững',
     'Phục hồi vận động',
     'Powerbuilding',
     'Mobility',
   ];
 
-  static const List<String> _availabilityPresets = <String>[
-    'Thứ 2 – Thứ 7 · 06:00 – 20:00',
-    'Thứ 2 – Thứ 6 · 14:00 – 21:00',
-    'Cuối tuần T7 – CN · 07:30 – 18:00',
-  ];
+  static const Map<int, String> _weekdayFullLabels = <int, String>{
+    1: 'Thứ 2',
+    2: 'Thứ 3',
+    3: 'Thứ 4',
+    4: 'Thứ 5',
+    5: 'Thứ 6',
+    6: 'Thứ 7',
+    7: 'Chủ nhật',
+  };
 
-  late final TextEditingController _nameCtrl = TextEditingController(
-    text: widget.initialFullName ?? '',
+  late final List<String> _selectedSpecialties = _normalizeSpecialties(
+    widget.specialties,
   );
-  late final TextEditingController _phoneCtrl = TextEditingController(
-    text: widget.initialPhone ?? '',
+  late final List<String> _extraSpecialtyChips = _normalizeSpecialties(
+    widget.specialties,
   );
-  late final TextEditingController _bioCtrl = TextEditingController(
-    text: widget.biography,
-  );
-  late final TextEditingController _specsCtrl = TextEditingController(
-    text: widget.specialties.join(', '),
-  );
-  late final TextEditingController _qualCtrl = TextEditingController(
-    text: widget.qualifications,
-  );
-  late final TextEditingController _availCtrl = TextEditingController(
-    text: widget.availabilityNote,
+  late final TextEditingController _customSpecCtrl = TextEditingController();
+  late final TextEditingController _certInputCtrl = TextEditingController();
+  late final List<String> _certificates = _parseCertificates(
+    widget.qualifications,
   );
   late int _years = widget.experienceYears;
   bool _isSaving = false;
+  late List<CoachOutcomeCase> _publicOutcomes =
+      widget.initialPublicOutcomes ?? const <CoachOutcomeCase>[];
+  late bool _loadingOutcomes = widget.initialPublicOutcomes == null;
+  String? _outcomesError;
+  bool _outcomesInitialized = false;
+  SyncRevisionBinding? _syncBinding;
+  List<_WorkScheduleGroup> _workScheduleGroups = const [];
+  int _workScheduleActiveDays = 0;
+  int _workScheduleTotalSlots = 0;
+  String _resolvedWorkScheduleSummary = '';
+  bool _loadingWorkSchedule = true;
+  bool _workScheduleInitialized = false;
 
-  bool get _showContactFields =>
-      widget.initialFullName != null ||
-      widget.initialPhone != null ||
-      widget.onSaveProfilePatch != null;
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _phoneCtrl.dispose();
-    _bioCtrl.dispose();
-    _specsCtrl.dispose();
-    _qualCtrl.dispose();
-    _availCtrl.dispose();
-    super.dispose();
-  }
-
-  List<String> _parseSpecialties(String raw) {
+  static List<String> _normalizeSpecialties(Iterable<String> raw) {
     final seen = <String>{};
     final result = <String>[];
-    for (final part in raw.split(',')) {
-      final trimmed = part.trim();
-      if (trimmed.isEmpty) continue;
-      final normalized = trimmed.toLowerCase();
-      if (seen.add(normalized)) {
-        result.add(trimmed);
+    for (final item in raw) {
+      for (final part in item.split(',')) {
+        final trimmed = part.trim();
+        if (trimmed.isEmpty) continue;
+        if (seen.add(trimmed.toLowerCase())) {
+          result.add(trimmed);
+        }
+        if (result.length >= 20) return result;
       }
-      if (result.length >= 20) break;
     }
     return result;
   }
 
+  static List<String> _parseCertificates(String raw) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final part in raw.split(RegExp(r'\s*[·,;]\s*'))) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      if (seen.add(trimmed.toLowerCase())) {
+        result.add(trimmed);
+      }
+      if (result.length >= 12) break;
+    }
+    return result;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBinding ??= bindApiCacheSync(context, () {
+      if (!mounted) return;
+      if (widget.initialPublicOutcomes == null) {
+        _loadPublicOutcomes(showSpinner: false);
+      }
+      _loadWorkSchedule();
+    });
+    if (!_outcomesInitialized) {
+      _outcomesInitialized = true;
+      if (widget.initialPublicOutcomes == null) {
+        _loadPublicOutcomes();
+      }
+    }
+    if (!_workScheduleInitialized) {
+      _workScheduleInitialized = true;
+      _loadWorkSchedule();
+    }
+  }
+
+  Future<void> _refreshAll() => Future.wait<void>([
+    if (widget.initialPublicOutcomes == null)
+      _loadPublicOutcomes(showSpinner: false),
+    _loadWorkSchedule(),
+  ]);
+
+  Future<void> _loadPublicOutcomes({bool showSpinner = true}) async {
+    Future<List<CoachOutcomeCase>> Function()? loader =
+        widget.loadPublicOutcomes;
+    if (loader == null) {
+      ApiClient? apiClient;
+      String? resolvedCoachId = widget.coachId;
+      try {
+        apiClient = context.read<ApiClient>();
+      } catch (_) {}
+      if (resolvedCoachId == null || resolvedCoachId.trim().isEmpty) {
+        try {
+          resolvedCoachId = context.read<SessionController>().user?.id;
+        } catch (_) {}
+      }
+      if (apiClient != null &&
+          resolvedCoachId != null &&
+          resolvedCoachId.trim().isNotEmpty) {
+        final client = apiClient;
+        final id = resolvedCoachId.trim();
+        loader = () => CoachOutcomeApi(client).getPublicOutcomes(id);
+      }
+    }
+
+    if (loader == null) {
+      if (mounted) {
+        setState(() {
+          _loadingOutcomes = false;
+          _outcomesError = null;
+        });
+      }
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        if (showSpinner) _loadingOutcomes = true;
+        _outcomesError = null;
+      });
+    }
+
+    try {
+      final items = await loader();
+      if (!mounted) return;
+      setState(() {
+        _publicOutcomes = items;
+        _outcomesError = null;
+        _loadingOutcomes = false;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _outcomesError = error.message;
+        _loadingOutcomes = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _outcomesError = 'Không tải được thành tích công khai.';
+        _loadingOutcomes = false;
+      });
+    }
+  }
+
+  Future<void> _loadWorkSchedule() async {
+    Future<List<Map<String, dynamic>>> Function()? loader =
+        widget.loadWorkSchedule;
+    if (loader == null) {
+      ApiClient? apiClient;
+      String? resolvedCoachId = widget.coachId;
+      try {
+        apiClient = context.read<ApiClient>();
+      } catch (_) {}
+      if (resolvedCoachId == null || resolvedCoachId.trim().isEmpty) {
+        try {
+          resolvedCoachId = context.read<SessionController>().user?.id;
+        } catch (_) {}
+      }
+      if (apiClient != null &&
+          resolvedCoachId != null &&
+          resolvedCoachId.trim().isNotEmpty) {
+        final client = apiClient;
+        final id = resolvedCoachId.trim();
+        loader = () async {
+          final schedule = await CoachV2Api(client)
+              .get('/coaches/$id/work-slots');
+          return (schedule['days'] as List? ?? const [])
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+        };
+      }
+    }
+
+    if (loader == null) {
+      if (mounted) setState(() => _loadingWorkSchedule = false);
+      return;
+    }
+
+    try {
+      final days = await loader();
+      if (!mounted) return;
+      final parsed = _parseWorkScheduleDays(days);
+      setState(() {
+        _workScheduleGroups = parsed.groups;
+        _workScheduleActiveDays = parsed.activeDays;
+        _workScheduleTotalSlots = parsed.totalSlots;
+        _resolvedWorkScheduleSummary = parsed.summary;
+        _loadingWorkSchedule = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingWorkSchedule = false);
+    }
+  }
+
+  static String _add90MinClock(String startClock) {
+    final parts = startClock.split(':');
+    if (parts.length != 2) return startClock;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return startClock;
+    final totalEnd = h * 60 + m + 90;
+    final eh = (totalEnd ~/ 60) % 24;
+    final em = totalEnd % 60;
+    return '${eh.toString().padLeft(2, '0')}:${em.toString().padLeft(2, '0')}';
+  }
+
+  static String _formatWeekdaysLabel(List<int> weekdays) {
+    if (weekdays.isEmpty) return '';
+    if (weekdays.length == 1) {
+      return _weekdayFullLabels[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+    }
+    var contiguous = true;
+    for (var i = 1; i < weekdays.length; i++) {
+      if (weekdays[i] != weekdays[i - 1] + 1) {
+        contiguous = false;
+        break;
+      }
+    }
+    if (contiguous) {
+      final first =
+          _weekdayFullLabels[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+      final last =
+          _weekdayFullLabels[weekdays.last] ?? 'Thứ ${weekdays.last + 1}';
+      return '$first – $last';
+    }
+    return weekdays.map((wd) => wd == 7 ? 'CN' : 'T${wd + 1}').join(', ');
+  }
+
+  static ({
+    List<_WorkScheduleGroup> groups,
+    int activeDays,
+    int totalSlots,
+    String summary,
+  })
+  _parseWorkScheduleDays(List<Map<String, dynamic>> days) {
+    final dayStarts = <int, List<String>>{};
+    for (final row in days) {
+      final wd = (row['weekday'] as num?)?.toInt();
+      if (wd == null || wd < 1 || wd > 7) continue;
+      final starts =
+          (row['starts'] as List? ?? const [])
+              .map((e) => e.toString().trim())
+              .where((s) => s.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
+      if (starts.isNotEmpty) {
+        dayStarts[wd] = starts;
+      }
+    }
+
+    final sortedWeekdays = dayStarts.keys.toList()..sort();
+    var totalSlots = 0;
+    final rangeToWeekdays = <String, List<int>>{};
+    for (final wd in sortedWeekdays) {
+      final starts = dayStarts[wd]!;
+      totalSlots += starts.length;
+      final timeRange = '${starts.first} – ${_add90MinClock(starts.last)}';
+      rangeToWeekdays.putIfAbsent(timeRange, () => <int>[]).add(wd);
+    }
+
+    final groups = <_WorkScheduleGroup>[
+      for (final entry in rangeToWeekdays.entries)
+        _WorkScheduleGroup(
+          daysLabel: _formatWeekdaysLabel(entry.value),
+          timeRange: entry.key,
+        ),
+    ];
+    final summary = groups
+        .map((g) => '${g.daysLabel} · ${g.timeRange}')
+        .join(' | ');
+    return (
+      groups: groups,
+      activeDays: sortedWeekdays.length,
+      totalSlots: totalSlots,
+      summary: summary,
+    );
+  }
+
+  @override
+  void dispose() {
+    _syncBinding?.dispose();
+    _customSpecCtrl.dispose();
+    _certInputCtrl.dispose();
+    super.dispose();
+  }
+
+  void _addCustomSpecialty() {
+    final parsed = _normalizeSpecialties([_customSpecCtrl.text]);
+    if (parsed.isEmpty) return;
+    setState(() {
+      final selectedSeen = _selectedSpecialties
+          .map((e) => e.toLowerCase())
+          .toSet();
+      final extraSeen = _extraSpecialtyChips
+          .map((e) => e.toLowerCase())
+          .toSet();
+      for (final spec in parsed) {
+        if (_selectedSpecialties.length >= 20) break;
+        final lower = spec.toLowerCase();
+        if (selectedSeen.add(lower)) {
+          _selectedSpecialties.add(spec);
+        }
+        if (extraSeen.add(lower)) {
+          _extraSpecialtyChips.add(spec);
+        }
+      }
+      _customSpecCtrl.clear();
+    });
+  }
+
+  void _addCertificate() {
+    final parsed = _parseCertificates(_certInputCtrl.text);
+    if (parsed.isEmpty) return;
+    setState(() {
+      final seen = _certificates.map((e) => e.toLowerCase()).toSet();
+      for (final cert in parsed) {
+        if (_certificates.length >= 12) break;
+        if (seen.add(cert.toLowerCase())) {
+          _certificates.add(cert);
+        }
+      }
+      _certInputCtrl.clear();
+    });
+  }
+
+  void _removeCertificate(int index) {
+    if (index < 0 || index >= _certificates.length) return;
+    setState(() {
+      _certificates.removeAt(index);
+    });
+  }
+
   bool _hasSpecialty(String tag) {
     final target = tag.trim().toLowerCase();
-    return _parseSpecialties(_specsCtrl.text)
-        .any((item) => item.toLowerCase() == target);
+    return _selectedSpecialties.any((item) => item.toLowerCase() == target);
   }
 
   void _toggleSpecialty(String tag) {
     final target = tag.trim().toLowerCase();
-    final current = _parseSpecialties(_specsCtrl.text);
-    final exists = current.any((item) => item.toLowerCase() == target);
-    if (exists) {
-      current.removeWhere((item) => item.toLowerCase() == target);
-    } else if (current.length < 20) {
-      current.add(tag.trim());
-    }
     setState(() {
-      _specsCtrl.text = current.join(', ');
+      final exists = _selectedSpecialties.any(
+        (item) => item.toLowerCase() == target,
+      );
+      if (exists) {
+        _selectedSpecialties.removeWhere(
+          (item) => item.toLowerCase() == target,
+        );
+      } else if (_selectedSpecialties.length < 20) {
+        _selectedSpecialties.add(tag.trim());
+      }
     });
   }
 
@@ -161,7 +463,8 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
     final chips = <String>[];
     for (final item in [
       ..._presetSpecialties,
-      ..._parseSpecialties(_specsCtrl.text),
+      ..._extraSpecialtyChips,
+      ..._selectedSpecialties,
     ]) {
       final lower = item.toLowerCase();
       if (seen.add(lower)) {
@@ -172,51 +475,31 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   }
 
   Future<void> _handleSave() async {
-    if (_showContactFields) {
-      final trimmedName = _nameCtrl.text.trim();
-      if (trimmedName.length < 2) {
-        final notify = widget.onShowToast;
-        if (notify != null) {
-          notify('Họ và tên cần ít nhất 2 ký tự', isError: true);
-        } else {
-          showProfileToast(
-            context,
-            'Họ và tên cần ít nhất 2 ký tự',
-            isError: true,
-          );
-        }
-        return;
-      }
-    }
-
+    _addCustomSpecialty();
+    _addCertificate();
     setState(() => _isSaving = true);
-    final parsedSpecs = _parseSpecialties(_specsCtrl.text);
-    final nextBio = _bioCtrl.text.trim().isNotEmpty
-        ? _bioCtrl.text.trim()
-        : widget.biography;
-    final nextQual = _qualCtrl.text.trim().isNotEmpty
-        ? _qualCtrl.text.trim()
-        : widget.qualifications;
-    final nextAvail = _availCtrl.text.trim().isNotEmpty
-        ? _availCtrl.text.trim()
-        : widget.availabilityNote;
-    final nextSpecs = parsedSpecs.isNotEmpty ? parsedSpecs : widget.specialties;
+    final nextQual = _certificates.join(' · ');
+    final nextAvail = _resolvedWorkScheduleSummary.isNotEmpty
+        ? _resolvedWorkScheduleSummary
+        : widget.availabilityNote.trim();
+    final nextSpecs = List<String>.from(_selectedSpecialties);
 
     bool ok;
     if (widget.onSaveProfilePatch != null) {
       ok = await widget.onSaveProfilePatch!({
-        if (_showContactFields) ...{
-          'fullName': _nameCtrl.text.trim(),
-          'phone': _phoneCtrl.text.trim(),
-        },
-        'biography': nextBio,
         'specialties': nextSpecs,
         'qualifications': nextQual,
         'experienceYears': _years,
         'availabilityNote': nextAvail,
       });
     } else {
-      ok = await widget.onSave(nextBio, nextSpecs, nextQual, _years, nextAvail);
+      ok = await widget.onSave(
+        widget.biography,
+        nextSpecs,
+        nextQual,
+        _years,
+        nextAvail,
+      );
     }
 
     if (!mounted) return;
@@ -229,15 +512,15 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final activeSpecs = _parseSpecialties(_specsCtrl.text);
-    final qualSummary = _qualCtrl.text.trim().isNotEmpty
-        ? _qualCtrl.text.trim()
-        : 'Chứng chỉ Huấn luyện viên cá nhân';
+    final activeSpecs = _selectedSpecialties;
+    final qualSummary = _certificates.isNotEmpty
+        ? '${_certificates.length} chứng chỉ'
+        : 'Chưa cập nhật chứng chỉ';
     final yearRatio = (_years / 10).clamp(0.06, 1.0).toDouble();
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Hồ sơ Huấn luyện viên',
-      title: 'Chuyên môn & Lịch dạy',
+      title: 'Chuyên môn',
+      onRefresh: _refreshAll,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -274,14 +557,6 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                flex: 0,
-                                child: _StatusPill(
-                                  label: '● Đã xác thực',
-                                  accentColor: colors.success,
-                                ),
-                              ),
                             ],
                           ),
                           const SizedBox(height: 3),
@@ -297,6 +572,22 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                               ],
                             ),
                           ),
+                          if (widget.initialFullName?.trim().isNotEmpty ==
+                                  true ||
+                              widget.biography.trim().isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              widget.biography.trim().isNotEmpty
+                                  ? widget.biography.trim()
+                                  : widget.initialFullName!.trim(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -425,78 +716,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // Card 2: Liên hệ & Giới thiệu bản thân (kiểu thẻ Member PersonalInfo)
-          MetaGymGlassCard(
-            solid: false,
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const MetaGymIcon(
-                      MetaGymIcons.settingPersonalInfo,
-                      size: MetaGymIconSize.sm,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        _showContactFields
-                            ? 'Thông tin liên hệ & Giới thiệu'
-                            : 'Giới thiệu bản thân',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_showContactFields) ...[
-                  ProfileLabeledTextField(
-                    key: const Key('coach-pro-name-field'),
-                    controller: _nameCtrl,
-                    label: 'Họ và tên',
-                    hintText: 'Nhập họ và tên Coach',
-                    leadingSvg: MetaGymIcons.settingPersonalInfo,
-                    onChanged: (value) {
-                      if (value.trim().length >= 2) {
-                        ScaffoldMessenger.maybeOf(context)
-                            ?.hideCurrentSnackBar();
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  ProfileLabeledTextField(
-                    key: const Key('coach-pro-phone-field'),
-                    controller: _phoneCtrl,
-                    label: 'Số điện thoại',
-                    hintText: '0912 345 678',
-                    leadingSvg: MetaGymIcons.callAudioBadge,
-                    keyboardType: TextInputType.phone,
-                    tabularFigures: true,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-bio-field'),
-                  controller: _bioCtrl,
-                  label: 'Giới thiệu bản thân (Bio)',
-                  hintText: 'Mô tả thế mạnh và kinh nghiệm huấn luyện...',
-                  minLines: 3,
-                  maxLines: 4,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Card 3: Chuyên môn nổi bật & Chứng chỉ (kiểu Member TrainingProfile chips + field)
+          // Card 2: Chuyên môn nổi bật (chip lọc gọn + thêm chuyên môn inline)
           MetaGymGlassCard(
             solid: false,
             padding: const EdgeInsets.all(15),
@@ -513,7 +733,7 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                     const SizedBox(width: 7),
                     Expanded(
                       child: Text(
-                        'Chuyên môn & Bằng cấp',
+                        'Chuyên môn nổi bật',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -523,49 +743,297 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    _StatusPill(
+                      label: '${activeSpecs.length}/20',
+                      accentColor: MetaGymTheme.brandOrange,
+                      tabularFigures: true,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  'Chuyên môn nổi bật',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                CoachSpecialtyGrid(
+                  items: _allSpecialtyChips,
+                  isSelected: _hasSpecialty,
+                  onToggle: _toggleSpecialty,
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    for (final tag in _allSpecialtyChips)
-                      ProfileFilterPill(
-                        label: tag,
-                        compact: true,
-                        selected: _hasSpecialty(tag),
-                        onTap: () => _toggleSpecialty(tag),
+                    Expanded(
+                      child: TextField(
+                        key: const Key('coach-pro-specialty-input'),
+                        controller: _customSpecCtrl,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _addCustomSpecialty(),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'Thêm chuyên môn khác...',
+                          hintStyle: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                          ),
+                          filled: true,
+                          fillColor: colors.metricPanelBg,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 13,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.focus,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('coach-pro-specialty-add-btn'),
+                        onPressed: _addCustomSpecialty,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                          foregroundColor: MetaGymTheme.onPrimary,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: const Text('Thêm'),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-specialties-field'),
-                  controller: _specsCtrl,
-                  label: 'Chuyên môn (phân tách bằng dấu phẩy)',
-                  hintText: 'Hypertrophy, Sức mạnh, Giảm mỡ...',
-                  maxLines: 2,
-                  onChanged: (_) => setState(() {}),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Card 3: Chứng chỉ & Bằng cấp dạng danh sách thẻ gọn
+          MetaGymGlassCard(
+            solid: false,
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const MetaGymIcon(
+                      MetaGymIcons.outcomeConsentBadge,
+                      size: MetaGymIconSize.sm,
+                      excludeFromSemantics: true,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Chứng chỉ & Bằng cấp',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _StatusPill(
+                      label: '${_certificates.length}',
+                      accentColor: _certificates.isNotEmpty
+                          ? colors.success
+                          : null,
+                      tabularFigures: true,
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 10),
+                if (_certificates.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: colors.metricPanelBorder),
+                    ),
+                    child: Text(
+                      'Chưa có chứng chỉ nào. Thêm chứng chỉ bên dưới để hiển thị trên hồ sơ công khai.',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  )
+                else
+                  Column(
+                    children: [
+                      for (var i = 0; i < _certificates.length; i++) ...[
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                          decoration: BoxDecoration(
+                            color: colors.metricPanelBg,
+                            borderRadius: BorderRadius.circular(13),
+                            border: Border.all(color: colors.metricPanelBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const MetaGymIcon(
+                                MetaGymIcons.outcomeConsentBadge,
+                                size: MetaGymIconSize.xs,
+                                excludeFromSemantics: true,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _certificates[i],
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: IconButton(
+                                  key: Key('coach-pro-remove-cert-$i'),
+                                  tooltip: 'Xóa chứng chỉ',
+                                  onPressed: () => _removeCertificate(i),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (i < _certificates.length - 1)
+                          const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
                 const SizedBox(height: 12),
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-qual-field'),
-                  controller: _qualCtrl,
-                  label: 'Chứng chỉ / Bằng cấp',
-                  hintText: 'VD: NASM-CPT · Precision Nutrition Level 1',
-                  leadingSvg: MetaGymIcons.outcomeConsentBadge,
-                  maxLines: 2,
-                  onChanged: (_) => setState(() {}),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('coach-pro-cert-input'),
+                        controller: _certInputCtrl,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _addCertificate(),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: 'VD: NASM-CPT · 2024',
+                          hintStyle: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 13,
+                          ),
+                          filled: true,
+                          fillColor: colors.metricPanelBg,
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 13,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            borderSide: BorderSide(
+                              color: colors.focus,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: FilledButton(
+                        key: const Key('coach-pro-cert-add-btn'),
+                        onPressed: _addCertificate,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                          foregroundColor: MetaGymTheme.onPrimary,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: const Text('Thêm'),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -641,63 +1109,280 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
                 ),
                 _buildWarmDivider(colors),
                 const SizedBox(height: 12),
-                ProfileLabeledTextField(
-                  key: const Key('coach-pro-avail-field'),
-                  controller: _availCtrl,
-                  label: 'Khung giờ dạy & Lưu ý lịch',
-                  hintText: 'VD: Thứ 2 – Thứ 7 · 06:00 – 20:00',
-                  leadingSvg: MetaGymIcons.workoutPlanCalendar,
-                  maxLines: 2,
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final preset in _availabilityPresets)
-                      ProfileFilterPill(
-                        label: preset,
-                        compact: true,
-                        selected: _availCtrl.text.trim() == preset,
-                        onTap: () => setState(() => _availCtrl.text = preset),
+                Container(
+                  key: const Key('coach-pro-fixed-schedule-card'),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.metricPanelBg,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: colors.metricPanelBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const MetaGymIcon(
+                            MetaGymIcons.workoutPlanCalendar,
+                            size: MetaGymIconSize.sm,
+                            excludeFromSemantics: true,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              'Khung giờ dạy cố định',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _StatusPill(
+                            label: 'Theo lịch tuần',
+                            accentColor: _workScheduleGroups.isNotEmpty
+                                ? colors.success
+                                : null,
+                          ),
+                        ],
                       ),
-                  ],
-                ),
-                _buildWarmDivider(colors),
-                const SizedBox(height: 12),
-                Text(
-                  'Liên kết nhanh lịch dạy',
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                      const SizedBox(height: 10),
+                      if (_loadingWorkSchedule)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: MetaGymTheme.brandOrange,
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (_workScheduleGroups.isNotEmpty) ...[
+                        for (
+                          var i = 0;
+                          i < _workScheduleGroups.length;
+                          i++
+                        ) ...[
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  _workScheduleGroups[i].daysLabel,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _workScheduleGroups[i].timeRange,
+                                  style: TextStyle(
+                                    color: colors.textWarmMuted,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (i < _workScheduleGroups.length - 1)
+                            const SizedBox(height: 6),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          '$_workScheduleActiveDays ngày/tuần · $_workScheduleTotalSlots ca 90 phút',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ] else if (widget.availabilityNote.trim().isNotEmpty) ...[
+                        Text(
+                          widget.availabilityNote.trim(),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Đồng bộ tự động từ mục Lịch làm việc cố định (Tuần).',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ] else
+                        Text(
+                          'Chưa thiết lập khung giờ. Vui lòng cài đặt trong mục Lịch làm việc cố định (Tuần).',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12.5,
+                            height: 1.4,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Card 5: Thành tích công khai từ coach_outcomes
+          MetaGymGlassCard(
+            solid: false,
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-sessions'),
-                      label: 'Lịch dạy & Buổi hẹn',
-                      svgAsset: MetaGymIcons.actionCoachSessions,
-                      onTap: _openCoachSessions,
+                    const MetaGymIcon(
+                      MetaGymIcons.coachAchievement,
+                      size: MetaGymIconSize.sm,
+                      excludeFromSemantics: true,
                     ),
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-workweek'),
-                      label: 'Lịch làm việc tuần',
-                      svgAsset: MetaGymIcons.actionCoachWorkweek,
-                      onTap: _openCoachWorkWeek,
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        'Thành tích công khai',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    _CoachScheduleShortcutChip(
-                      key: const Key('coach-pro-open-blocks'),
-                      label: 'Chặn khung giờ bận',
-                      svgAsset: MetaGymIcons.actionCoachBlockSlot,
-                      onTap: _openCoachBlockedSlots,
+                    const SizedBox(width: 8),
+                    _StatusPill(
+                      label: '${_publicOutcomes.length} ca',
+                      accentColor: _publicOutcomes.isNotEmpty
+                          ? colors.success
+                          : null,
+                      tabularFigures: true,
+                    ),
+                    const SizedBox(width: 2),
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: IconButton(
+                        key: const Key('coach-pro-refresh-outcomes-btn'),
+                        tooltip: 'Tải lại thành tích',
+                        onPressed: _loadingOutcomes
+                            ? null
+                            : () => _loadPublicOutcomes(),
+                        icon: Icon(
+                          Icons.refresh_rounded,
+                          size: 18,
+                          color: colors.textSecondary,
+                        ),
+                      ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                if (_loadingOutcomes)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: MetaGymTheme.brandOrange,
+                        ),
+                      ),
+                    ),
+                  )
+                else if (_outcomesError != null && _publicOutcomes.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: colors.error.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _outcomesError!,
+                          style: TextStyle(
+                            color: colors.error,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 44,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _loadPublicOutcomes(),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: colors.textPrimary,
+                              side: BorderSide(color: colors.metricPanelBorder),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.refresh_rounded, size: 16),
+                            label: const Text('Thử lại'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (_publicOutcomes.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.metricPanelBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: colors.metricPanelBorder),
+                    ),
+                    child: Text(
+                      'Chưa có kết quả học viên công khai. Khi học viên đồng ý công khai thành tích đồng hành, thẻ kết quả sẽ tự động hiển thị tại đây.',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  )
+                else
+                  Column(
+                    children: [
+                      for (var i = 0; i < _publicOutcomes.length; i++) ...[
+                        _PublicOutcomePreviewCard(outcome: _publicOutcomes[i]),
+                        if (i < _publicOutcomes.length - 1)
+                          const SizedBox(height: 10),
+                      ],
+                    ],
+                  ),
               ],
             ),
           ),
@@ -726,136 +1411,240 @@ class _CoachProfileDetailPageState extends State<CoachProfileDetailPage> {
       ),
     );
   }
-
-  T? _readOpt<T>() {
-    try {
-      return context.read<T?>();
-    } on ProviderNotFoundException {
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  void _openCoachSessions() {
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/sessions');
-      return;
-    }
-    final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachSessionsPage(coachId: coachId, apiClient: api),
-      ),
-    );
-  }
-
-  void _openCoachWorkWeek() {
-    final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachWorkWeekPage(coachId: coachId, apiClient: api),
-      ),
-    );
-  }
-
-  void _openCoachBlockedSlots() {
-    final api = _readOpt<ApiClient>();
-    final coachId = _readOpt<SessionController>()?.user?.id;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => CoachBlockedSlotsPage(coachId: coachId, apiClient: api),
-      ),
-    );
-  }
 }
 
-class _CoachScheduleShortcutChip extends StatelessWidget {
-  const _CoachScheduleShortcutChip({
-    required this.label,
-    required this.svgAsset,
-    required this.onTap,
-    super.key,
-  });
+class _WorkScheduleGroup {
+  const _WorkScheduleGroup({required this.daysLabel, required this.timeRange});
 
-  final String label;
-  final String svgAsset;
-  final VoidCallback onTap;
+  final String daysLabel;
+  final String timeRange;
+}
+
+class _PublicOutcomePreviewCard extends StatelessWidget {
+  const _PublicOutcomePreviewCard({required this.outcome});
+
+  final CoachOutcomeCase outcome;
 
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    return MetaGymTap(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          decoration: BoxDecoration(
-            color: colors.metricPanelBg,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: MetaGymTheme.brandOrange.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+    final weightLine =
+        '${CoachOutcomeCase.formatNumber(outcome.beforeWeightKg)} → ${CoachOutcomeCase.formatNumber(outcome.afterWeightKg)} kg';
+    final hasFat =
+        outcome.beforeBodyFatPercent != null &&
+        outcome.afterBodyFatPercent != null;
+    final fatLine = hasFat
+        ? '${CoachOutcomeCase.formatNumber(outcome.beforeBodyFatPercent!)}% → ${CoachOutcomeCase.formatNumber(outcome.afterBodyFatPercent!)}%'
+        : null;
+    final hasPhotos =
+        outcome.beforePhotoUrl != null || outcome.afterPhotoUrl != null;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              MetaGymIcon(
-                svgAsset,
-                size: MetaGymIconSize.xs,
-                excludeFromSemantics: true,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.35),
+                  ),
+                ),
+                alignment: Alignment.center,
                 child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  outcome.studentInitials,
                   style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    color: colors.primaryText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 16,
-                color: colors.textWarmMuted,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      outcome.studentName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Mục tiêu: ${outcome.goal}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textWarmMuted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _StatusPill(
+                label: '${outcome.durationWeeks} tuần',
+                accentColor: MetaGymTheme.brandOrange,
+                tabularFigures: true,
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Cân nặng: $weightLine',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (fatLine != null)
+                Text(
+                  'Mỡ: $fatLine',
+                  style: TextStyle(
+                    color: colors.textWarmMuted,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          if (hasPhotos) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _PreviewOutcomePhotoTile(
+                    label: 'Ảnh trước',
+                    url: outcome.beforePhotoUrl,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _PreviewOutcomePhotoTile(
+                    label: 'Ảnh sau',
+                    url: outcome.afterPhotoUrl,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            '● Đã được học viên đồng ý công khai',
+            style: TextStyle(
+              color: colors.success,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Phương thức sinh trắc học cho màn hình 5.11 Bảo mật & Tài khoản.
-enum _BiometricMethod { faceId, fingerprint }
+class _PreviewOutcomePhotoTile extends StatelessWidget {
+  const _PreviewOutcomePhotoTile({required this.label, required this.url});
 
-extension _BiometricMethodX on _BiometricMethod {
-  String get label => switch (this) {
-    _BiometricMethod.faceId => 'Face ID',
-    _BiometricMethod.fingerprint => 'Vân tay',
-  };
+  final String label;
+  final String? url;
 
-  String get svgAsset => switch (this) {
-    _BiometricMethod.faceId => MetaGymIcons.authFaceId,
-    _BiometricMethod.fingerprint => MetaGymIcons.authFingerprint,
-  };
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final radius = BorderRadius.circular(12);
+    final placeholder = Container(
+      height: 144,
+      decoration: BoxDecoration(
+        color: colors.overlayGlass.withValues(alpha: 0.45),
+        borderRadius: radius,
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.photo_outlined, size: 22, color: colors.textSecondary),
+          const SizedBox(height: 4),
+          Text(
+            url == null ? 'Không có $label' : 'Chưa tải được $label',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (url == null) return placeholder;
+
+    return SizedBox(
+      height: 144,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CoachingProtectedImage(
+            url: url,
+            height: 144,
+            borderRadius: radius,
+            fallback: placeholder,
+          ),
+          Positioned(
+            left: 7,
+            bottom: 7,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xDE1B1714),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0x66FFF5E9)),
+              ),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0xFFF7F9FC),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Trang **5.11 Bảo mật & Tài khoản** đồng bộ `tab5-profile-sub.js` (`member-security`):
 /// - Card 1 (`MetaGymHeroGlassCard`): Email + trạng thái tài khoản (`setting_security_shield.svg`)
-/// - Card 2 (`MetaGymGlassCard`): Sinh trắc học (`auth_face_id.svg`) với badge trạng thái,
-///   2 công tắc (Đăng nhập Face ID / Vân tay + Xác thực khi thanh toán) & modal thiết lập
+/// - Card 2: đăng ký và quản lý xác thực khuôn mặt khi được hỗ trợ.
 /// - Card 3 (`MetaGymGlassCard`): Đổi mật khẩu đăng nhập (`setting_password_key.svg`)
 /// - Card 4 (`MetaGymGlassCard`): Đăng xuất khỏi thiết bị này (`setting_logout.svg`)
 /// - Thanh CTA đáy `.bottom-cta-dock`: `Cập nhật mật khẩu`.
@@ -867,8 +1656,6 @@ class SecurityAccountDetailPage extends StatefulWidget {
     required this.onChangePassword,
     required this.onSignOut,
     required this.onShowToast,
-    this.initialBiometricLoginEnabled = false,
-    this.initialBiometricPaymentEnabled = true,
     super.key,
   });
 
@@ -879,8 +1666,6 @@ class SecurityAccountDetailPage extends StatefulWidget {
   onChangePassword;
   final VoidCallback onSignOut;
   final void Function(String message, {bool isError}) onShowToast;
-  final bool initialBiometricLoginEnabled;
-  final bool initialBiometricPaymentEnabled;
 
   @override
   State<SecurityAccountDetailPage> createState() =>
@@ -897,10 +1682,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
   String? _errorText;
   bool _isSaving = false;
 
-  late bool _biometricLoginEnabled = widget.initialBiometricLoginEnabled;
-  late bool _biometricPaymentEnabled = widget.initialBiometricPaymentEnabled;
-  _BiometricMethod _biometricMethod = _BiometricMethod.faceId;
-
   bool get _isCoachAccount =>
       widget.roleLabel.toLowerCase().contains('huấn luyện');
 
@@ -916,28 +1697,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
     if (_errorText != null) {
       setState(() => _errorText = null);
     }
-  }
-
-  Future<void> _handleBiometricLoginToggle(bool nextValue) async {
-    if (!nextValue) {
-      setState(() => _biometricLoginEnabled = false);
-      widget.onShowToast('Đã tắt đăng nhập Sinh trắc học');
-      return;
-    }
-    await _openBiometricSetupDialog();
-  }
-
-  Future<void> _openBiometricSetupDialog() async {
-    final chosen = await _showBiometricSetupDialog(
-      context,
-      initialMethod: _biometricMethod,
-    );
-    if (!mounted || chosen == null) return;
-    setState(() {
-      _biometricMethod = chosen;
-      _biometricLoginEnabled = true;
-    });
-    widget.onShowToast('Đã bật đăng nhập bằng ${chosen.label}');
   }
 
   Future<void> _handlePasswordChange() async {
@@ -1029,7 +1788,6 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
         : (_isCoachAccount ? 'coach@metagym.vn' : 'member@metagym.vn');
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Tài khoản & Thiết bị',
       title: 'Bảo mật & Tài khoản',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1078,122 +1836,43 @@ class _SecurityAccountDetailPageState extends State<SecurityAccountDetailPage> {
           ),
           const SizedBox(height: 12),
 
-          // Card 2: Sinh trắc học (Face ID / Vân tay) khớp tab5-profile-sub.js 5.11
-          MetaGymGlassCard(
-            solid: false,
-            padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const MetaGymIcon(
-                      MetaGymIcons.authFaceId,
-                      size: MetaGymIconSize.sm,
-                      excludeFromSemantics: true,
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        'Sinh trắc học',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+          if (FaceIdApi.supported && !_isCoachAccount)
+            const FaceIdSettingsPanel()
+          else
+            MetaGymGlassCard(
+              solid: false,
+              padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const MetaGymIcon(
+                        MetaGymIcons.authFaceId,
+                        size: MetaGymIconSize.sm,
+                        excludeFromSemantics: true,
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      flex: 0,
-                      child: _StatusPill(
-                        key: const Key('security-bio-status-pill'),
-                        label: _biometricLoginEnabled
-                            ? '● Đang bật (${_biometricMethod.label})'
-                            : '● Chưa bật',
-                        accentColor: _biometricLoginEnabled
-                            ? colors.success
-                            : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                _SettingToggleRow(
-                  switchKey: const Key('security-bio-login-toggle'),
-                  title: 'Đăng nhập Face ID / Vân tay',
-                  subtitle: 'Mở ứng dụng nhanh sau khi đăng nhập tài khoản',
-                  value: _biometricLoginEnabled,
-                  onChanged: _handleBiometricLoginToggle,
-                ),
-                _buildWarmDivider(colors),
-                _SettingToggleRow(
-                  switchKey: const Key('security-bio-payment-toggle'),
-                  title: _isCoachAccount
-                      ? 'Xác thực thao tác tài khoản'
-                      : 'Xác thực khi thanh toán',
-                  subtitle: _isCoachAccount
-                      ? 'Yêu cầu sinh trắc học khi thay đổi mật khẩu hoặc hồ sơ Coach'
-                      : 'Yêu cầu sinh trắc học khi mua hoặc nâng cấp gói',
-                  value: _biometricPaymentEnabled,
-                  onChanged: (next) {
-                    setState(() => _biometricPaymentEnabled = next);
-                    widget.onShowToast(
-                      next
-                          ? (_isCoachAccount
-                                ? 'Đã bật xác thực sinh trắc học cho thao tác Coach'
-                                : 'Đã bật xác thực sinh trắc học khi thanh toán')
-                          : (_isCoachAccount
-                                ? 'Đã tắt xác thực sinh trắc học cho thao tác Coach'
-                                : 'Đã tắt xác thực sinh trắc học khi thanh toán'),
-                    );
-                  },
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  height: 44,
-                  child: OutlinedButton(
-                    key: const Key('security-bio-setup-btn'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: colors.metricPanelBg,
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.metricPanelBorder),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _openBiometricSetupDialog,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const MetaGymIcon(
-                          MetaGymIcons.authFingerprint,
-                          size: MetaGymIconSize.xs,
-                          excludeFromSemantics: true,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Thiết lập Face ID / Vân tay',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'Sinh trắc học',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    'Sinh trắc học chưa khả dụng cho tài khoản này.',
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ],
+              ),
             ),
-          ),
           const SizedBox(height: 12),
 
           // Card 3: Đổi mật khẩu đăng nhập
@@ -1462,7 +2141,6 @@ class _PrivacySettingsDetailPageState extends State<PrivacySettingsDetailPage> {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     return ProfileSubPageScaffold(
-      eyebrow: 'Bảo vệ dữ liệu',
       title: 'Quyền riêng tư & Chia sẻ',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1789,7 +2467,6 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
         builder: (themedContext) {
           final colors = MetaGymColors.of(themedContext);
           return ProfileSubPageScaffold(
-            eyebrow: 'Tùy chỉnh trải nghiệm',
             title: 'Cài đặt ứng dụng',
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2193,7 +2870,9 @@ class SupportInfoDetailPage extends StatelessWidget {
     if (action == null) return;
     switch (action) {
       case _SupportContactChannel.chat:
-        onShowToast('Đã mở phòng chat Hỗ trợ Meta Gym');
+        onShowToast(
+          'Chat CSKH chưa khả dụng. Vui lòng gọi hotline hoặc gửi email.',
+        );
       case _SupportContactChannel.call:
         onShowToast('Đang kết nối tổng đài Meta Gym 1900 6868...');
         if (!MetaGymTheme.isFlutterTestEnvironment) {
@@ -2225,7 +2904,6 @@ class SupportInfoDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     return ProfileSubPageScaffold(
-      eyebrow: 'Meta Gym Center',
       title: 'Phòng tập & Hỗ trợ',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2721,224 +3399,6 @@ Widget _wrapOverlayGlassDialog({
   );
 }
 
-Future<_BiometricMethod?> _showBiometricSetupDialog(
-  BuildContext context, {
-  required _BiometricMethod initialMethod,
-}) {
-  return showDialog<_BiometricMethod>(
-    context: context,
-    barrierColor: MetaGymColors.of(context).scrim,
-    builder: (ctx) => _BiometricSetupDialog(initialMethod: initialMethod),
-  );
-}
-
-class _BiometricSetupDialog extends StatefulWidget {
-  const _BiometricSetupDialog({required this.initialMethod});
-
-  final _BiometricMethod initialMethod;
-
-  @override
-  State<_BiometricSetupDialog> createState() => _BiometricSetupDialogState();
-}
-
-class _BiometricSetupDialogState extends State<_BiometricSetupDialog> {
-  late _BiometricMethod _method = widget.initialMethod;
-  bool _verified = false;
-
-  Future<void> _handleVerify() async {
-    if (_verified) return;
-    setState(() => _verified = true);
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (!disableAnimations && !MetaGymTheme.isFlutterTestEnvironment) {
-      await Future<void>.delayed(const Duration(milliseconds: 280));
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop(_method);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MetaGymColors.of(context);
-    final ringColor = _verified ? colors.success : MetaGymTheme.brandOrange;
-    return _wrapOverlayGlassDialog(
-      context: context,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: colors.metricPanelBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.metricPanelBorder),
-            ),
-            child: Row(
-              children: [
-                for (final option in _BiometricMethod.values)
-                  Expanded(
-                    child: Material(
-                      color: _method == option
-                          ? MetaGymTheme.brandOrange
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: Key('bio-modal-method-${option.name}'),
-                        onTap: _verified
-                            ? null
-                            : () => setState(() => _method = option),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 9),
-                          child: Text(
-                            option.label,
-                            textAlign: TextAlign.center,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: _method == option
-                                  ? MetaGymTheme.onPrimary
-                                  : colors.textSecondary,
-                              fontSize: 13,
-                              fontWeight: _method == option
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Center(
-            child: Container(
-              width: 78,
-              height: 78,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: ringColor.withValues(alpha: 0.16),
-                border: Border.all(
-                  color: ringColor.withValues(alpha: 0.72),
-                  width: 2,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: ringColor.withValues(alpha: 0.28),
-                    blurRadius: 24,
-                  ),
-                ],
-              ),
-              alignment: Alignment.center,
-              child: MetaGymIcon(
-                _method.svgAsset,
-                size: 38,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (_verified) ...[
-                MetaGymSvgIcon(
-                  MetaGymIcons.stateSuccess,
-                  size: 20,
-                  fallbackIcon: Icons.check_circle_rounded,
-                ),
-                const SizedBox(width: 6),
-              ],
-              Flexible(
-                child: Text(
-                  _verified
-                      ? 'Đã xác thực ${_method.label}'
-                      : 'Kích hoạt ${_method.label}',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Liên kết ${_method.label} của thiết bị này để đăng nhập nhanh sau mỗi phiên sử dụng Meta Gym.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: 12,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: OutlinedButton(
-                    key: const Key('bio-modal-cancel-btn'),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: colors.metricPanelBg,
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.metricPanelBorder),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _verified
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text(
-                      'Để sau',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: FilledButton(
-                    key: const Key('bio-modal-verify-btn'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.brandOrange,
-                      foregroundColor: MetaGymTheme.onPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: _verified ? null : _handleVerify,
-                    child: const Text(
-                      'Xác thực ngay',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 enum _SupportContactChannel { chat, call, email }
 
 Future<_SupportContactChannel?> _showSupportContactDialog(
@@ -2969,14 +3429,6 @@ Future<_SupportContactChannel?> _showSupportContactDialog(
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  flex: 0,
-                  child: _StatusPill(
-                    label: '● Trực tuyến',
-                    accentColor: colors.success,
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 4),
@@ -2989,9 +3441,9 @@ Future<_SupportContactChannel?> _showSupportContactDialog(
               key: const Key('support-channel-chat'),
               svgAsset: MetaGymIcons.commChat,
               accentColor: MetaGymTheme.brandOrange,
-              highlighted: true,
-              title: 'Chat trực tuyến với CSKH',
-              subtitle: 'Phản hồi nhanh trong ~2 phút',
+              highlighted: false,
+              title: 'Chat CSKH · Chưa khả dụng',
+              subtitle: 'Vui lòng gọi hotline hoặc gửi email',
               onTap: () => Navigator.of(ctx).pop(_SupportContactChannel.chat),
             ),
             const SizedBox(height: 8),

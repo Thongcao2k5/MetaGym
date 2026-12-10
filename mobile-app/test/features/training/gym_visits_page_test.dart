@@ -7,55 +7,45 @@ import 'package:meta_gym_app/features/training/presentation/gym_visits_page.dart
 void main() {
   final fixedToday = DateTime(2026, 11, 22);
 
-  testWidgets(
-    'shows unchecked-in today alert, month stats, visit card, and opens QR check-in modal',
-    (tester) async {
-      final api = _FakeGymVisitsApi({
-        '2026-11': GymVisitMonth(
-          visitedDays: 16,
-          eligibleDays: 22,
-          entryCount: 18,
-          visits: [
-            GymVisit(
-              day: DateTime(2026, 11, 21),
-              checkedInAt: DateTime(2026, 11, 21, 18, 10),
-              gymName: 'Meta Gym Flagship — Q1',
-              gymAddress: 'Cổng vào chính',
-            ),
-          ],
-        ),
-      });
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: GymVisitsPage(api: api, todayOverride: fixedToday),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('gym-visits-checkin-alert')), findsOneWidget);
-      expect(find.text('Hôm nay chưa điểm danh'), findsOneWidget);
-      expect(find.text('16'), findsWidgets);
-
-      await tester.tap(find.byKey(const Key('gym-visits-open-qr-btn')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('QR Check-in Phòng Tập'), findsOneWidget);
-
-      await tester.tap(find.text('Đóng'));
-      await tester.pumpAndSettle();
-
-      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
-      await tester.pumpAndSettle();
-
-      expect(find.text('18 lượt quét'), findsOneWidget);
-      expect(find.text('Meta Gym Flagship — Q1'), findsOneWidget);
-    },
-  );
-
-  testWidgets('shows checked-in banner and today pill when visited today', (
+  testWidgets('shows month statistics and visits without QR actions', (
     tester,
   ) async {
+    final api = _FakeGymVisitsApi({
+      '2026-11': GymVisitMonth(
+        visitedDays: 16,
+        eligibleDays: 22,
+        entryCount: 18,
+        visits: [
+          GymVisit(
+            day: DateTime(2026, 11, 21),
+            checkedInAt: DateTime(2026, 11, 21, 18, 10),
+            gymName: 'Meta Gym Flagship — Q1',
+            gymAddress: 'Cổng vào chính',
+          ),
+        ],
+      ),
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GymVisitsPage(api: api, todayOverride: fixedToday),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lịch sử đến gym'), findsOneWidget);
+    expect(find.text('16'), findsWidgets);
+    expect(find.text('Mở QR'), findsNothing);
+    expect(find.text('Quét QR tại phòng gym'), findsNothing);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+
+    expect(find.text('18 lượt đến'), findsOneWidget);
+    expect(find.text('Meta Gym Flagship — Q1'), findsOneWidget);
+  });
+
+  testWidgets('labels a visit made today', (tester) async {
     final api = _FakeGymVisitsApi({
       '2026-11': GymVisitMonth(
         visitedDays: 17,
@@ -79,12 +69,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const Key('gym-visits-checked-in-banner')),
-      findsOneWidget,
-    );
-    expect(find.text('Hôm nay đã điểm danh'), findsOneWidget);
-    expect(find.text('Hôm nay'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(find.text('Hôm nay'), findsNWidgets(2));
   });
 
   testWidgets('navigates to previous month and renders empty state', (
@@ -118,10 +105,7 @@ void main() {
     expect(find.text('10/2026'), findsOneWidget);
     await tester.drag(find.byType(ListView).first, const Offset(0, -320));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Chưa có lượt đến gym trong tháng này.'),
-      findsOneWidget,
-    );
+    expect(find.text('Chưa có lượt đến gym trong tháng này.'), findsOneWidget);
   });
 }
 

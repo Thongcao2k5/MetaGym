@@ -226,7 +226,6 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
             child: Column(
               children: [
                 const MembershipTopBar(
-                  eyebrow: 'XÁC NHẬN QUY ĐỔI',
                   title: 'Chi tiết ưu đãi',
                 ),
                 Expanded(
@@ -476,19 +475,9 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
 
                 // Pinned bottom CTA dock với SafeArea
                 Container(
+                  width: double.infinity,
+                  color: Colors.transparent,
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  decoration: BoxDecoration(
-                    color: isLight
-                        ? palette.surfaceSolid
-                        : MetaGymWarmGlassTokens.navSolidFill,
-                    border: Border(
-                      top: BorderSide(
-                        color: isLight
-                            ? palette.borderSolid
-                            : MetaGymWarmGlassTokens.cardBorder,
-                      ),
-                    ),
-                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -520,6 +509,12 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
                                     : () => Navigator.of(context).maybePop(),
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: palette.textPrimary,
+                                  backgroundColor: isLight
+                                      ? palette.surfaceSolid.withValues(
+                                          alpha: 0.78,
+                                        )
+                                      : MetaGymWarmGlassTokens.cardFill
+                                            .withValues(alpha: 0.78),
                                   side: BorderSide(
                                     color: isLight
                                         ? palette.borderSolid

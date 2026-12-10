@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -114,9 +116,27 @@ void main() {
           label: '5.9 CoachOffersPage',
         );
 
-        // Preview header, health declaration metrics, Gold tier perk, and packages
-        expect(find.text('GÓI COACHING 1:1'), findsOneWidget);
+        // Preview header, Coach showcase profile/expertise, health declaration metrics, Gold tier perk, and packages
         expect(find.text('Gói của Lê Hoàng Nam'), findsOneWidget);
+        expect(find.text('HLV CÁ NHÂN 1:1'), findsOneWidget);
+        expect(find.text('NASM-CPT · Dinh dưỡng thể hình'), findsOneWidget);
+        expect(find.text('7 năm'), findsOneWidget);
+        expect(find.text('Kinh nghiệm'), findsOneWidget);
+        expect(find.text('6/8'), findsOneWidget);
+        expect(find.text('90 phút'), findsOneWidget);
+        expect(find.text('CHUYÊN MÔN'), findsOneWidget);
+        expect(find.byType(CoachSpecialtyGrid), findsWidgets);
+        expect(find.text('Hypertrophy'), findsOneWidget);
+        expect(find.text('Sức mạnh'), findsOneWidget);
+        expect(find.text('Tái cấu trúc cơ thể'), findsOneWidget);
+        expect(
+          find.textContaining('7 năm kinh nghiệm huấn luyện 1:1'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Lịch nhận dạy: Thứ 2 – Thứ 7 · 06:00 – 20:00'),
+          findsOneWidget,
+        );
         expect(find.text('Đã khai báo thể trạng'), findsOneWidget);
         expect(
           find.text('174 cm · 72.4 kg · Sẵn sàng thuê Coach'),
@@ -126,11 +146,24 @@ void main() {
         expect(find.text('Đặc quyền Thẻ Vàng đang áp dụng'), findsOneWidget);
         expect(find.text('-5%'), findsOneWidget);
         expect(find.text('Gói Chuyên Sâu 24 buổi'), findsWidgets);
+        expect(find.text('HẠNG ĐẶC QUYỀN · VIP'), findsOneWidget);
+        expect(find.text('HẠNG KHỞI ĐẦU'), findsOneWidget);
+        final iconAssets = tester
+            .widgetList<MetaGymIcon>(find.byType(MetaGymIcon))
+            .map((e) => e.asset)
+            .toList();
+        expect(iconAssets, contains(MetaGymIcons.premiumCrown));
+        expect(iconAssets, contains(MetaGymIcons.coachPkgStandard));
         expect(find.text('Phổ biến'), findsOneWidget);
         expect(find.text('8.455.000 ₫'), findsWidgets);
         expect(find.text('8.900.000 ₫'), findsWidgets);
+        expect(find.text('≈ 352.292 ₫/buổi'), findsOneWidget);
+        expect(find.text('Tiết kiệm 7%'), findsOneWidget);
+        expect(find.text('Kèm 1:1 · 90p/buổi'), findsNWidgets(2));
+        expect(find.text('Giáo án riêng'), findsNWidgets(2));
         expect(find.text('Gói Tiêu Chuẩn 12 buổi'), findsOneWidget);
         expect(find.text('4.560.000 ₫'), findsOneWidget);
+        expect(find.text('≈ 380.000 ₫/buổi'), findsOneWidget);
         expect(find.text('Chọn gói & Thanh toán'), findsOneWidget);
         expect(find.widgetWithText(FilledButton, 'Thanh toán'), findsOneWidget);
       },
@@ -471,7 +504,12 @@ class _PreviewOffersAdapter implements HttpClientAdapter {
       '/coaches/coach-1' => {
         'id': 'coach-1',
         'fullName': 'Lê Hoàng Nam',
-        'specialties': ['Hypertrophy', 'Sức mạnh'],
+        'specialties': ['Hypertrophy', 'Sức mạnh', 'Tái cấu trúc cơ thể'],
+        'qualifications': 'NASM-CPT · Dinh dưỡng thể hình',
+        'experienceYears': 7,
+        'biography':
+            '7 năm kinh nghiệm huấn luyện 1:1, tối ưu kỹ thuật nâng tạ và dinh dưỡng theo thể trạng.',
+        'availabilityNote': 'Thứ 2 – Thứ 7 · 06:00 – 20:00',
         'memberLimit': 14,
         'usedSlots': 14 - availableSlots,
         'availableSlots': availableSlots,

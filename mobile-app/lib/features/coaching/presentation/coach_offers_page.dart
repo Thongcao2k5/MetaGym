@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -6,6 +8,7 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
@@ -188,17 +191,26 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       return;
     }
 
+    if (_isCoachViewer) {
+      final coachFuture = _optional(
+        () => api.get('/coaches/${widget.coachId}'),
+      );
+      final offers = await api.list('/coach-packages');
+      final coach = await coachFuture;
+      if (!mounted) return;
+      setState(() {
+        _offers = offers;
+        _coach = coach ?? _coach;
+        _selectedOfferIndex = _popularOfferIndex(offers);
+        _loaded = true;
+      });
+      return;
+    }
+
     Future<
       ({Map<String, CoachRecord> quotes, CoachRecord? meta, String? error})
     >
     loadQuotes() async {
-      if (_isCoachViewer) {
-        return (
-          quotes: const <String, CoachRecord>{},
-          meta: null,
-          error: null,
-        );
-      }
       try {
         final resp = await api.get('/coach-payment-holds/quote');
         final rawEligible = resp['eligible'];
@@ -207,8 +219,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
           return (
             quotes: const <String, CoachRecord>{},
             meta: null,
-            error:
-                'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
+            error: 'Dữ liệu báo giá từ máy chủ không hợp lệ. Vui lòng thử lại.',
           );
         }
         final parsed = <String, CoachRecord>{};
@@ -469,7 +480,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   }) {
     final canPop = Navigator.of(context).canPop();
     final isCoachViewer = _isCoachViewer;
-    final title = resolvedCoachName != null && resolvedCoachName.isNotEmpty
+    final title = isCoachViewer
+        ? 'Gói PT & Bảng giá'
+        : resolvedCoachName != null && resolvedCoachName.isNotEmpty
         ? 'Gói của $resolvedCoachName'
         : 'Xem gói Coach';
 
@@ -489,33 +502,17 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'GÓI COACHING 1:1',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
           if (!isCoachViewer) ...[
@@ -531,62 +528,554 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
     );
   }
 
-  Widget _buildCoachStrip(
+  List<String> _parseSpecialties(Object? raw) {
+    if (raw is List) {
+      return raw
+          .map((item) => item.toString().trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw
+          .split(RegExp(r'[,;·•|]'))
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
+  Widget _buildCoachProfileShowcaseCard(
+    BuildContext context,
     MetaGymColors colors, {
     required String coachName,
     required String? coachAvatar,
     required int? availableSlots,
+    required int? usedSlots,
+    required int? memberLimit,
+    required int? experienceYears,
+    required String? qualifications,
+    required List<String> specialties,
+    required String? biography,
+    required String? availabilityNote,
   }) {
-    return MetaGymGlassCard(
-      solid: false,
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final hasSlots = availableSlots == null || availableSlots > 0;
+    final statusColor = hasSlots ? colors.success : colors.warning;
+    final int? effectiveLimit = memberLimit != null && memberLimit > 0
+        ? math.min(memberLimit, 8)
+        : null;
+    final int? effectiveUsed = effectiveLimit != null
+        ? (availableSlots != null
+              ? math.max(0, effectiveLimit - availableSlots)
+              : (usedSlots != null ? math.min(usedSlots, effectiveLimit) : null))
+        : usedSlots;
+
+    final metrics = <({String value, String label})>[
+      if (experienceYears != null && experienceYears > 0)
+        (value: '$experienceYears năm', label: 'Kinh nghiệm')
+      else
+        const (value: '1:1', label: 'Kèm riêng'),
+      if (effectiveUsed != null && effectiveLimit != null)
+        (value: '$effectiveUsed/$effectiveLimit', label: 'Học viên')
+      else if (availableSlots != null)
+        (value: '$availableSlots suất', label: 'Còn trống')
+      else
+        const (value: 'Đang mở', label: 'Trạng thái'),
+      const (value: '90 phút', label: 'Mỗi buổi tập'),
+    ];
+
+    final hasBio = biography != null && biography.isNotEmpty;
+    final hasSchedule = availabilityNote != null && availabilityNote.isNotEmpty;
+
+    return MetaGymHeroGlassCard(
       key: const Key('offers-coach-strip'),
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CoachingAvatar(
-            fullName: coachName,
-            avatarUrl: coachAvatar,
-            size: 40,
-            round: true,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  coachName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          MetaGymTheme.brandOrange.withValues(alpha: 0.72),
+                          isLight
+                              ? const Color(0xFFB47B18).withValues(alpha: 0.55)
+                              : const Color(0xFFDAB066).withValues(alpha: 0.65),
+                        ],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: CoachingAvatar(
+                      fullName: coachName,
+                      avatarUrl: coachAvatar,
+                      size: 58,
+                      round: true,
+                    ),
                   ),
+                  Positioned(
+                    right: 1,
+                    bottom: 1,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: colors.canvas,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'HLV CÁ NHÂN 1:1',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.primaryText,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                        ),
+                        if (availableSlots != null) ...[
+                          const SizedBox(width: 6),
+                          CoachingPill(
+                            label: availableSlots > 0
+                                ? 'Còn $availableSlots suất'
+                                : 'Hết suất',
+                            tone: availableSlots > 0
+                                ? CoachingPillTone.green
+                                : CoachingPillTone.amber,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      coachName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        height: 1.2,
+                      ),
+                    ),
+                    if (qualifications != null && qualifications.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(
+                              Icons.verified_rounded,
+                              size: 14,
+                              color: colors.warning,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              qualifications,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.warning,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                height: 1.35,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else if (specialties.isEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Huấn luyện 1:1 cá nhân hóa · Giáo án & dinh dưỡng riêng',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textWarmMuted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(height: 1),
-                Text(
-                  'Huấn luyện 1:1 · mỗi buổi 90 phút',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textWarmMuted, fontSize: 11.5),
-                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < metrics.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: MetaGymMetricPanel(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 9,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            metrics[i].value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              fontFeatures: MetaGymTheme.tabularFigures,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            metrics[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          if (availableSlots != null) ...[
-            const SizedBox(width: 8),
-            CoachingPill(
-              label: availableSlots > 0
-                  ? 'Còn $availableSlots suất'
-                  : 'Hết suất',
-              tone: availableSlots > 0
-                  ? CoachingPillTone.green
-                  : CoachingPillTone.amber,
+          if (specialties.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'CHUYÊN MÔN',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${specialties.length} lĩnh vực',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: colors.textSecondary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 8),
+            CoachSpecialtyGrid(items: specialties),
+          ],
+          if (hasBio || hasSchedule) ...[
+            Divider(
+              height: 20,
+              color: colors.metricPanelBorder.withValues(alpha: 0.45),
+            ),
+            if (hasBio)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      width: 3,
+                      decoration: BoxDecoration(
+                        color: MetaGymTheme.brandOrange.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        biography,
+                        maxLines: 5,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textWarmMuted,
+                          fontSize: 13,
+                          height: 1.48,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (hasSchedule) ...[
+              if (hasBio) const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: MetaGymIcon(
+                      MetaGymIcons.timeClock,
+                      size: 15,
+                      excludeFromSemantics: true,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Lịch nhận dạy: $availabilityNote',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildLoadingSkeleton(BuildContext context, MetaGymColors colors) {
+    Widget metricSkeleton() {
+      return const MetaGymMetricPanel(
+        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            MetaGymSkeletonBox(width: 48, height: 18),
+            SizedBox(height: 4),
+            MetaGymSkeletonBox(width: 58, height: 11),
+          ],
+        ),
+      );
+    }
+
+    Widget offerSkeleton() {
+      return MetaGymGlassCard(
+        solid: false,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                MetaGymSkeletonBox(
+                  width: 40,
+                  height: 40,
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MetaGymSkeletonBox(width: 148, height: 16),
+                      SizedBox(height: 4),
+                      MetaGymSkeletonBox(width: 106, height: 12),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8),
+                MetaGymSkeletonBox(
+                  width: 68,
+                  height: 22,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: colors.metricPanelBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.metricPanelBorder),
+              ),
+              child: const Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 6,
+                children: [
+                  MetaGymSkeletonBox(width: 128, height: 22),
+                  MetaGymSkeletonBox(width: 96, height: 14),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            const MetaGymSkeletonBox(width: 220, height: 12),
+            const SizedBox(height: 10),
+            const Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                MetaGymSkeletonBox(
+                  width: 96,
+                  height: 24,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                ),
+                MetaGymSkeletonBox(
+                  width: 88,
+                  height: 24,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                ),
+                MetaGymSkeletonBox(
+                  width: 110,
+                  height: 24,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return MetaGymSkeletonScope(
+      key: const Key('offers-loading-skeleton'),
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          4,
+          16,
+          MediaQuery.paddingOf(context).bottom + 28,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MetaGymHeroGlassCard(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      MetaGymSkeletonCircle(size: 64),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            MetaGymSkeletonBox(width: 102, height: 12),
+                            SizedBox(height: 6),
+                            MetaGymSkeletonBox(width: 152, height: 20),
+                            SizedBox(height: 6),
+                            MetaGymSkeletonBox(width: 132, height: 12),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: metricSkeleton()),
+                        const SizedBox(width: 8),
+                        Expanded(child: metricSkeleton()),
+                        const SizedBox(width: 8),
+                        Expanded(child: metricSkeleton()),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      MetaGymSkeletonBox(
+                        width: 84,
+                        height: 26,
+                        borderRadius: BorderRadius.all(Radius.circular(999)),
+                      ),
+                      MetaGymSkeletonBox(
+                        width: 96,
+                        height: 26,
+                        borderRadius: BorderRadius.all(Radius.circular(999)),
+                      ),
+                      MetaGymSkeletonBox(
+                        width: 78,
+                        height: 26,
+                        borderRadius: BorderRadius.all(Radius.circular(999)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10, top: 2),
+              child: Row(
+                children: [
+                  MetaGymSkeletonBox(width: 128, height: 16),
+                  Spacer(),
+                  MetaGymSkeletonBox(
+                    width: 48,
+                    height: 22,
+                    borderRadius: BorderRadius.all(Radius.circular(999)),
+                  ),
+                ],
+              ),
+            ),
+            offerSkeleton(),
+            offerSkeleton(),
+          ],
+        ),
       ),
     );
   }
@@ -644,7 +1133,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textWarmMuted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     height: 1.35,
                     fontFeatures: MetaGymTheme.tabularFigures,
                   ),
@@ -735,7 +1224,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textWarmMuted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     height: 1.35,
                   ),
                 ),
@@ -794,7 +1283,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -806,7 +1295,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
             description,
             style: TextStyle(
               color: colors.textWarmMuted,
-              fontSize: 12.5,
+              fontSize: 12,
               height: 1.48,
             ),
           ),
@@ -880,7 +1369,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
               'Suất được giữ tối đa 15 phút (hết hạn ${formatVietnamTime(hold['expiresAt'] as String?)})',
               style: TextStyle(
                 color: colors.textWarmMuted,
-                fontSize: 12.5,
+                fontSize: 12,
                 height: 1.45,
                 fontFeatures: MetaGymTheme.tabularFigures,
               ),
@@ -950,7 +1439,8 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       discountPercent = (serverQuote['discountPercent'] as num?)?.toInt() ?? 0;
       discountedPrice = (serverQuote['amount'] as num?) ?? listPrice;
       discountAmount =
-          (serverQuote['discountAmount'] as num?) ?? (listPrice - discountedPrice);
+          (serverQuote['discountAmount'] as num?) ??
+          (listPrice - discountedPrice);
     } else {
       listPrice = rawPrice;
       discountPercent = 0;
@@ -982,7 +1472,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 15.5,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1019,7 +1509,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
               description,
               style: TextStyle(
                 color: colors.textWarmMuted,
-                fontSize: 12.5,
+                fontSize: 12,
                 height: 1.45,
               ),
             ),
@@ -1054,7 +1544,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                 : 'Suất được giữ tối đa 15 phút trong quá trình thanh toán.',
             style: TextStyle(
               color: colors.textSecondary,
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.4,
             ),
           ),
@@ -1074,12 +1564,23 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
         : 'Coach phụ trách';
     final coachAvatar = _coach?['avatarUrl'] as String?;
     final availableSlots = (_coach?['availableSlots'] as num?)?.toInt();
+    final usedSlots = (_coach?['usedSlots'] as num?)?.toInt();
+    final memberLimit = (_coach?['memberLimit'] as num?)?.toInt();
+    final experienceYears = (_coach?['experienceYears'] as num?)?.toInt();
+    final qualifications = (_coach?['qualifications'] as String?)?.trim();
+    final specialties = _parseSpecialties(_coach?['specialties']);
+    final biography = (_coach?['biography'] as String?)?.trim();
+    final availabilityNote = (_coach?['availabilityNote'] as String?)?.trim();
     final relCoachId = _relationship?['coachId'] as String?;
     final assignedElsewhere =
         relCoachId != null && relCoachId != widget.coachId;
     final assignedHere = relCoachId != null && relCoachId == widget.coachId;
     final noGym = _hasActiveGym == false;
-    final full = availableSlots != null && availableSlots <= 0 && !assignedHere;
+    final full =
+        !_isCoachViewer &&
+        availableSlots != null &&
+        availableSlots <= 0 &&
+        !assignedHere;
     final selectedOffer = _offers.isNotEmpty
         ? _offers[_selectedOfferIndex]
         : null;
@@ -1105,6 +1606,22 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
       tierPerk = null;
     }
     final popularIdx = _offers.length > 1 ? _popularOfferIndex(_offers) : -1;
+    double? baselinePerSession;
+    if (_offers.length > 1) {
+      for (final offer in _offers) {
+        final sessions = _offerSessions(offer);
+        if (sessions <= 0) continue;
+        final code = (offer['code'] as String?)?.trim() ?? '';
+        final quote = _serverQuotes[code];
+        final effectivePrice =
+            (quote?['amount'] as num?) ?? _offerPrice(offer);
+        if (effectivePrice <= 0) continue;
+        final rate = effectivePrice / sessions;
+        if (baselinePerSession == null || rate > baselinePerSession) {
+          baselinePerSession = rate;
+        }
+      }
+    }
     final canCheckout =
         !_busy &&
         !_isCoachViewer &&
@@ -1129,11 +1646,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                 _buildHeader(context, colors, resolvedCoachName: rawCoachName),
                 Expanded(
                   child: !_loaded && _busy && _offers.isEmpty
-                      ? const Center(
-                          child: CircularProgressIndicator(
-                            color: MetaGymTheme.brandOrange,
-                          ),
-                        )
+                      ? _buildLoadingSkeleton(context, colors)
                       : RefreshIndicator(
                           color: MetaGymTheme.brandOrange,
                           backgroundColor: colors.overlayGlass,
@@ -1172,13 +1685,21 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                   ],
                                 ],
                                 if (_coach != null)
-                                  _buildCoachStrip(
+                                  _buildCoachProfileShowcaseCard(
+                                    context,
                                     colors,
                                     coachName: coachName,
                                     coachAvatar: coachAvatar,
                                     availableSlots: availableSlots,
+                                    usedSlots: usedSlots,
+                                    memberLimit: memberLimit,
+                                    experienceYears: experienceYears,
+                                    qualifications: qualifications,
+                                    specialties: specialties,
+                                    biography: biography,
+                                    availabilityNote: availabilityNote,
                                   ),
-                                if (_loaded && _api != null)
+                                if (_loaded && _api != null && !_isCoachViewer)
                                   _buildHealthStatusCard(colors),
                                 if (noGym)
                                   _buildNoticeCard(
@@ -1207,10 +1728,9 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       context,
                                       colors,
                                       svgAsset: MetaGymIcons.stateWarning,
-                                      title: 'Chưa xác nhận được giá từ máy chủ',
-                                      description:
-                                          _quoteError ??
-                                          'Không tìm thấy báo giá hợp lệ cho gói đã chọn. Giá hiển thị chỉ là giá niêm yết tham khảo.',
+                                      title:
+                                          'Chưa xác nhận được giá từ máy chủ',
+                                      description: _quoteError ?? 'Không tìm thấy báo giá hợp lệ cho gói đã chọn. Giá hiển thị chỉ là giá niêm yết tham khảo.',
                                       isWarning: true,
                                       actionLabel: 'Thử tải lại giá',
                                       onAction: _busy ? null : _load,
@@ -1272,7 +1792,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             color: colors.textPrimary,
-                                            fontSize: 15.5,
+                                            fontSize: 16,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
@@ -1323,37 +1843,98 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       ],
                                     ),
                                   ),
-                                for (var i = 0; i < _offers.length; i++) ...[
-                                  () {
-                                    final offer = _offers[i];
-                                    final code =
-                                        (offer['code'] as String?)?.trim() ??
-                                        '';
-                                    final quoteItem = _serverQuotes[code];
-                                    final itemDiscountPercent =
-                                        quoteItem != null
-                                        ? (quoteItem['discountPercent'] as num?)
-                                                  ?.toInt() ??
-                                              0
-                                        : 0;
-                                    return _OfferPackageCard(
-                                      offer: offer,
-                                      selected: i == _selectedOfferIndex,
-                                      isPopular: i == popularIdx,
-                                      featuredGlass:
-                                          i == _selectedOfferIndex &&
-                                          hold == null,
-                                      discountPercent: itemDiscountPercent,
-                                      quotedOriginalAmount:
-                                          quoteItem?['originalAmount'] as num?,
-                                      quotedAmount: quoteItem?['amount'] as num?,
-                                      enabled: !held && !_busy,
-                                      onTap: () => setState(
-                                        () => _selectedOfferIndex = i,
-                                      ),
-                                    );
-                                  }(),
-                                ],
+                                ...() {
+                                  final sortedIndices =
+                                      List<int>.generate(
+                                        _offers.length,
+                                        (idx) => idx,
+                                      )..sort((a, b) {
+                                        final codeA =
+                                            (_offers[a]['code'] as String?)
+                                                ?.trim() ??
+                                            '';
+                                        final codeB =
+                                            (_offers[b]['code'] as String?)
+                                                ?.trim() ??
+                                            '';
+                                        final priceA =
+                                            (_serverQuotes[codeA]?['amount']
+                                                as num?) ??
+                                            _offerPrice(_offers[a]);
+                                        final priceB =
+                                            (_serverQuotes[codeB]?['amount']
+                                                as num?) ??
+                                            _offerPrice(_offers[b]);
+                                        final cmpPrice = priceA.compareTo(
+                                          priceB,
+                                        );
+                                        if (cmpPrice != 0) return cmpPrice;
+                                        final cmpSessions =
+                                            _offerSessions(_offers[a])
+                                                .compareTo(
+                                                  _offerSessions(_offers[b]),
+                                                );
+                                        if (cmpSessions != 0) {
+                                          return cmpSessions;
+                                        }
+                                        return a.compareTo(b);
+                                      });
+                                  final priceRankByIndex = <int, int>{
+                                    for (
+                                      var rank = 0;
+                                      rank < sortedIndices.length;
+                                      rank++
+                                    )
+                                      sortedIndices[rank]: rank,
+                                  };
+                                  return [
+                                    for (var i = 0; i < _offers.length; i++)
+                                      () {
+                                        final offer = _offers[i];
+                                        final code =
+                                            (offer['code'] as String?)
+                                                ?.trim() ??
+                                            '';
+                                        final quoteItem = _serverQuotes[code];
+                                        final itemDiscountPercent =
+                                            quoteItem != null
+                                            ? (quoteItem['discountPercent']
+                                                          as num?)
+                                                      ?.toInt() ??
+                                                  0
+                                            : 0;
+                                        return _OfferPackageCard(
+                                          offer: offer,
+                                          readOnly: _isCoachViewer,
+                                          selected:
+                                              !_isCoachViewer &&
+                                              i == _selectedOfferIndex,
+                                          isPopular: i == popularIdx,
+                                          featuredGlass:
+                                              !_isCoachViewer &&
+                                              i == _selectedOfferIndex &&
+                                              hold == null,
+                                          priceRank: priceRankByIndex[i] ?? i,
+                                          totalOffers: _offers.length,
+                                          discountPercent: itemDiscountPercent,
+                                          quotedOriginalAmount:
+                                              quoteItem?['originalAmount']
+                                                  as num?,
+                                          quotedAmount:
+                                              quoteItem?['amount'] as num?,
+                                          baselinePerSession:
+                                              baselinePerSession,
+                                          enabled:
+                                              !_isCoachViewer &&
+                                              !held &&
+                                              !_busy,
+                                          onTap: () => setState(
+                                            () => _selectedOfferIndex = i,
+                                          ),
+                                        );
+                                      }(),
+                                  ];
+                                }(),
                                 MetaGymGlassCard(
                                   solid: false,
                                   margin: const EdgeInsets.only(
@@ -1373,10 +1954,12 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                       const SizedBox(width: 10),
                                       Expanded(
                                         child: Text(
-                                          'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
+                                          _isCoachViewer
+                                              ? 'Giá niêm yết và quyền lợi gói dành cho học viên. Việc mua gói được thực hiện bằng tài khoản Hội viên.'
+                                              : 'Thời hạn bắt đầu khi gói được kích hoạt. Khi gói Gym hết hạn, bạn tạm dừng đặt lịch với Coach. Thời hạn gói Coach vẫn tiếp tục tính.',
                                           style: TextStyle(
                                             color: colors.textWarmMuted,
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                             height: 1.48,
                                           ),
                                         ),
@@ -1384,7 +1967,7 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
                                     ],
                                   ),
                                 ),
-                                if (selectedOffer != null)
+                                if (selectedOffer != null && !_isCoachViewer)
                                   _buildCheckoutSummaryCard(
                                     colors,
                                     selectedOffer: selectedOffer,
@@ -1434,38 +2017,69 @@ class _MembershipTierPerk {
       discountPercent > 0 ? '-$discountPercent%' : pointsMultiplier;
 }
 
+enum _OfferLuxuryTier { essential, advanced, signature, elite }
+
 class _OfferPackageCard extends StatelessWidget {
   const _OfferPackageCard({
     required this.offer,
+    required this.readOnly,
     required this.selected,
     required this.isPopular,
     required this.featuredGlass,
+    required this.priceRank,
+    required this.totalOffers,
     required this.discountPercent,
     this.quotedOriginalAmount,
     this.quotedAmount,
+    this.baselinePerSession,
     required this.enabled,
     required this.onTap,
   });
 
   final CoachRecord offer;
+  final bool readOnly;
   final bool selected;
   final bool isPopular;
   final bool featuredGlass;
+  final int priceRank;
+  final int totalOffers;
   final int discountPercent;
   final num? quotedOriginalAmount;
   final num? quotedAmount;
+  final double? baselinePerSession;
   final bool enabled;
   final VoidCallback onTap;
 
-  String _packageIconAsset(int sessionCount) {
-    if (isPopular || sessionCount >= 20) {
-      return MetaGymIcons.coachPkgIntensive;
+  _OfferLuxuryTier _resolveLuxuryTier() {
+    if (totalOffers <= 1) return _OfferLuxuryTier.signature;
+    if (totalOffers == 2) {
+      return priceRank == 0
+          ? _OfferLuxuryTier.essential
+          : _OfferLuxuryTier.elite;
     }
-    if (sessionCount >= 10) {
-      return MetaGymIcons.coachPkgStandard;
+    if (totalOffers == 3) {
+      return switch (priceRank) {
+        0 => _OfferLuxuryTier.essential,
+        1 => _OfferLuxuryTier.signature,
+        _ => _OfferLuxuryTier.elite,
+      };
     }
-    return MetaGymIcons.coachPkgTrial;
+    if (priceRank >= totalOffers - 1) return _OfferLuxuryTier.elite;
+    if (priceRank == totalOffers - 2) return _OfferLuxuryTier.signature;
+    if (priceRank == 0) return _OfferLuxuryTier.essential;
+    return _OfferLuxuryTier.advanced;
   }
+
+  String _packageIconAsset(_OfferLuxuryTier tier, int sessionCount) =>
+      switch (tier) {
+        _OfferLuxuryTier.essential =>
+          sessionCount > 0 && sessionCount < 8
+              ? MetaGymIcons.coachPkgTrial
+              : MetaGymIcons.coachPkgStandard,
+        _OfferLuxuryTier.advanced => MetaGymIcons.coachAchievement,
+        _OfferLuxuryTier.signature => MetaGymIcons.coachPkgIntensive,
+        _OfferLuxuryTier.elite => MetaGymIcons.premiumCrown,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -1482,158 +2096,654 @@ class _OfferPackageCard extends StatelessWidget {
             ?.toInt() ??
         0;
     final durationDays = (offer['durationDays'] as num?)?.toInt() ?? 0;
-    final rawPrice = (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
+    final rawPrice =
+        (offer['price'] as num?) ?? (offer['priceVnd'] as num?) ?? 0;
     final price = quotedOriginalAmount ?? rawPrice;
     final hasDiscount = discountPercent > 0 && price > 0;
-    final discountedPrice = quotedAmount ??
+    final discountedPrice =
+        quotedAmount ??
         (hasDiscount ? (price * (100 - discountPercent) / 100).round() : price);
 
-    final borderColor = selected
-        ? MetaGymTheme.primary.withValues(alpha: isLight ? 0.85 : 0.72)
+    final perSessionPrice = sessionCount > 0
+        ? (discountedPrice / sessionCount).round()
+        : 0;
+    final int savingsPercent =
+        (baselinePerSession != null &&
+            baselinePerSession! > 0 &&
+            perSessionPrice > 0 &&
+            perSessionPrice < baselinePerSession!)
+        ? ((1 - (perSessionPrice / baselinePerSession!)) * 100).round()
+        : 0;
+    final showSavings = savingsPercent >= 3;
+
+    final luxuryTier = _resolveLuxuryTier();
+    final iconAsset = _packageIconAsset(luxuryTier, sessionCount);
+
+    const Color goldBright = Color(0xFFF5B041);
+    const Color champagneGold = Color(0xFFDAB066);
+    const Color warmBronze = Color(0xFFD29162);
+
+    final String tierEyebrow = switch (luxuryTier) {
+      _OfferLuxuryTier.essential => 'HẠNG KHỞI ĐẦU',
+      _OfferLuxuryTier.advanced => 'HẠNG TIÊU CHUẨN',
+      _OfferLuxuryTier.signature => 'HẠNG CHUYÊN SÂU',
+      _OfferLuxuryTier.elite => 'HẠNG ĐẶC QUYỀN · VIP',
+    };
+
+    final Color eyebrowColor = switch (luxuryTier) {
+      _OfferLuxuryTier.essential =>
+        isLight ? colors.textSecondary : colors.reflection,
+      _OfferLuxuryTier.advanced =>
+        isLight ? const Color(0xFF9E6338) : warmBronze,
+      _OfferLuxuryTier.signature =>
+        isLight ? const Color(0xFF9E6D12) : goldBright,
+      _OfferLuxuryTier.elite =>
+        isLight ? const Color(0xFFB84A14) : goldBright,
+    };
+
+    final Color? borderColor = selected
+        ? MetaGymTheme.primary.withValues(alpha: isLight ? 0.85 : 0.82)
+        : switch (luxuryTier) {
+            _OfferLuxuryTier.elite =>
+              (isLight ? const Color(0xFFC88719) : goldBright).withValues(
+                alpha: isLight ? 0.58 : 0.62,
+              ),
+            _OfferLuxuryTier.signature =>
+              (isLight ? const Color(0xFFB47B18) : champagneGold).withValues(
+                alpha: isLight ? 0.42 : 0.46,
+              ),
+            _OfferLuxuryTier.advanced => warmBronze.withValues(
+              alpha: isLight ? 0.34 : 0.36,
+            ),
+            _OfferLuxuryTier.essential => null,
+          };
+
+    final double emblemSize = switch (luxuryTier) {
+      _OfferLuxuryTier.essential => 42,
+      _OfferLuxuryTier.advanced => 44,
+      _OfferLuxuryTier.signature => 46,
+      _OfferLuxuryTier.elite => 50,
+    };
+    final double emblemRadius = switch (luxuryTier) {
+      _OfferLuxuryTier.essential => 12,
+      _OfferLuxuryTier.advanced => 13,
+      _OfferLuxuryTier.signature => 14,
+      _OfferLuxuryTier.elite => 15,
+    };
+    final double emblemIconSize = switch (luxuryTier) {
+      _OfferLuxuryTier.essential ||
+      _OfferLuxuryTier.advanced => MetaGymIconSize.sm,
+      _OfferLuxuryTier.signature ||
+      _OfferLuxuryTier.elite => MetaGymIconSize.md,
+    };
+
+    final BoxDecoration emblemDecoration = switch (luxuryTier) {
+      _OfferLuxuryTier.essential => BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(emblemRadius),
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      _OfferLuxuryTier.advanced => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            warmBronze.withValues(alpha: isLight ? 0.16 : 0.22),
+            warmBronze.withValues(alpha: isLight ? 0.06 : 0.08),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(emblemRadius),
+        border: Border.all(
+          color: warmBronze.withValues(alpha: 0.42),
+          width: 1.1,
+        ),
+      ),
+      _OfferLuxuryTier.signature => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isLight
+              ? [
+                  goldBright.withValues(alpha: 0.18),
+                  const Color(0xFFB47B18).withValues(alpha: 0.06),
+                ]
+              : [
+                  goldBright.withValues(alpha: 0.26),
+                  const Color(0xFFB47B18).withValues(alpha: 0.10),
+                ],
+        ),
+        borderRadius: BorderRadius.circular(emblemRadius),
+        border: Border.all(color: champagneGold, width: 1.25),
+        boxShadow: isLight
+            ? null
+            : [
+                BoxShadow(
+                  color: champagneGold.withValues(alpha: 0.16),
+                  blurRadius: 10,
+                ),
+              ],
+      ),
+      _OfferLuxuryTier.elite => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isLight
+              ? [
+                  goldBright.withValues(alpha: 0.24),
+                  MetaGymTheme.brandOrange.withValues(alpha: 0.14),
+                  const Color(0xFFFFF7EB),
+                ]
+              : [
+                  goldBright.withValues(alpha: 0.34),
+                  MetaGymTheme.brandOrange.withValues(alpha: 0.24),
+                  const Color(0x662B211B),
+                ],
+        ),
+        borderRadius: BorderRadius.circular(emblemRadius),
+        border: Border.all(color: goldBright, width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: goldBright.withValues(alpha: isLight ? 0.16 : 0.24),
+            blurRadius: 14,
+          ),
+        ],
+      ),
+    };
+
+    final Gradient? cardWashGradient = switch (luxuryTier) {
+      _OfferLuxuryTier.elite => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isLight
+            ? [
+                goldBright.withValues(alpha: 0.10),
+                MetaGymTheme.brandOrange.withValues(alpha: 0.06),
+                const Color(0xFFFFFDF9),
+              ]
+            : [
+                goldBright.withValues(alpha: 0.16),
+                MetaGymTheme.brandOrange.withValues(alpha: 0.10),
+                Colors.transparent,
+                goldBright.withValues(alpha: 0.08),
+              ],
+        stops: isLight ? const [0.0, 0.45, 1.0] : const [0.0, 0.35, 0.72, 1.0],
+      ),
+      _OfferLuxuryTier.signature => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isLight
+            ? [
+                goldBright.withValues(alpha: 0.07),
+                Colors.transparent,
+                champagneGold.withValues(alpha: 0.03),
+              ]
+            : [
+                goldBright.withValues(alpha: 0.12),
+                Colors.transparent,
+                champagneGold.withValues(alpha: 0.05),
+              ],
+        stops: const [0.0, 0.55, 1.0],
+      ),
+      _OfferLuxuryTier.advanced => LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          warmBronze.withValues(alpha: isLight ? 0.04 : 0.07),
+          Colors.transparent,
+        ],
+        stops: const [0.0, 0.55],
+      ),
+      _OfferLuxuryTier.essential =>
+        selected
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  MetaGymTheme.brandOrange.withValues(
+                    alpha: isLight ? 0.08 : 0.10,
+                  ),
+                  Colors.transparent,
+                ],
+                stops: const [0.0, 0.55],
+              )
+            : null,
+    };
+
+    final BoxDecoration priceVaultDecoration = switch (luxuryTier) {
+      _OfferLuxuryTier.elite => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isLight
+              ? const [Color(0xFFFFF8EC), Color(0xFFFFFDF9)]
+              : const [Color(0xFF2B2219), Color(0xFF1B1715)],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: goldBright.withValues(alpha: 0.45),
+          width: 1.25,
+        ),
+      ),
+      _OfferLuxuryTier.signature => BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isLight
+              ? [const Color(0xFFFFFBF2), colors.metricPanelBg]
+              : [goldBright.withValues(alpha: 0.08), colors.metricPanelBg],
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: champagneGold.withValues(alpha: 0.36)),
+      ),
+      _OfferLuxuryTier.advanced => BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: warmBronze.withValues(alpha: 0.26)),
+      ),
+      _OfferLuxuryTier.essential => BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+    };
+
+    final Color priceTextColor = switch (luxuryTier) {
+      _OfferLuxuryTier.elite =>
+        isLight ? const Color(0xFFB83B14) : const Color(0xFFFFE5A8),
+      _OfferLuxuryTier.signature =>
+        isLight ? colors.textPrimary : const Color(0xFFFFF5DF),
+      _OfferLuxuryTier.advanced || _OfferLuxuryTier.essential =>
+        (selected || isPopular)
+            ? (isLight ? MetaGymTheme.primary : Colors.white)
+            : colors.textPrimary,
+    };
+    final double priceFontSize = switch (luxuryTier) {
+      _OfferLuxuryTier.elite => 23,
+      _OfferLuxuryTier.signature => 21,
+      _OfferLuxuryTier.advanced || _OfferLuxuryTier.essential => 20,
+    };
+
+    final perks = <String>[
+      'Kèm 1:1 · 90p/buổi',
+      'Giáo án riêng',
+      'Thực đơn dinh dưỡng',
+      if (isPopular ||
+          luxuryTier == _OfferLuxuryTier.signature ||
+          luxuryTier == _OfferLuxuryTier.elite ||
+          sessionCount >= 20)
+        'Ưu tiên lịch đẹp',
+    ];
+
+    final IconData perkLeadingIcon = luxuryTier == _OfferLuxuryTier.elite
+        ? Icons.verified_rounded
+        : Icons.check_circle_rounded;
+    final Color perkAccentColor = switch (luxuryTier) {
+      _OfferLuxuryTier.elite => isLight ? const Color(0xFFB47B18) : goldBright,
+      _OfferLuxuryTier.signature =>
+        isLight ? const Color(0xFFB47B18) : champagneGold,
+      _OfferLuxuryTier.advanced || _OfferLuxuryTier.essential => colors.success,
+    };
+    final Color? perkTileBorderColor = switch (luxuryTier) {
+      _OfferLuxuryTier.elite => goldBright.withValues(
+        alpha: isLight ? 0.30 : 0.26,
+      ),
+      _OfferLuxuryTier.signature => champagneGold.withValues(
+        alpha: isLight ? 0.28 : 0.22,
+      ),
+      _OfferLuxuryTier.advanced || _OfferLuxuryTier.essential => null,
+    };
+    final Color? perkTileBgColor = luxuryTier == _OfferLuxuryTier.elite
+        ? (isLight ? const Color(0xFFFFFBF2) : const Color(0xFF241E19))
         : null;
+
+    Widget? topTrimRibbon;
+    switch (luxuryTier) {
+      case _OfferLuxuryTier.elite:
+        topTrimRibbon = Container(
+          height: 3,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [goldBright, MetaGymTheme.brandOrange, goldBright],
+            ),
+          ),
+        );
+      case _OfferLuxuryTier.signature:
+        topTrimRibbon = Container(
+          height: 2,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.transparent,
+                champagneGold,
+                goldBright,
+                champagneGold,
+                Colors.transparent,
+              ],
+            ),
+          ),
+        );
+      case _OfferLuxuryTier.advanced:
+        topTrimRibbon = Container(
+          height: 2,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                Colors.transparent,
+                warmBronze.withValues(alpha: 0.55),
+                Colors.transparent,
+              ],
+            ),
+          ),
+        );
+      case _OfferLuxuryTier.essential:
+        topTrimRibbon = null;
+    }
 
     return MetaGymGlassCard(
       solid: false,
       key: ValueKey('offer-card-${code.isNotEmpty ? code : displayName}'),
-      margin: const EdgeInsets.only(bottom: 11),
-      padding: EdgeInsets.all(selected ? 15 : 14),
-      featured: featuredGlass,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.zero,
+      featured: featuredGlass || luxuryTier == _OfferLuxuryTier.elite,
       borderColor: borderColor,
       borderRadius: BorderRadius.circular(
         selected ? MetaGymTheme.radiusGlassDock : MetaGymTheme.radiusCard,
       ),
       onTap: enabled ? onTap : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              MetaGymIcon(
-                _packageIconAsset(sessionCount),
-                size: MetaGymIconSize.sm,
-                excludeFromSemantics: true,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  displayName,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: selected ? 15.5 : 15,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (isPopular)
-                const CoachingPill(
-                  label: 'Phổ biến',
-                  tone: CoachingPillTone.coral,
-                )
-              else
-                Text(
-                  '$durationDays ngày',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 2,
-            children: [
-              Text(
-                formatVnd(discountedPrice),
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: selected ? 21 : 18.5,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: MetaGymTheme.tabularFigures,
-                ),
-              ),
-              if (hasDiscount)
-                Text(
-                  formatVnd(price),
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    decoration: TextDecoration.lineThrough,
-                    decorationColor: colors.textSecondary,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-            ],
-          ),
-          if (description != null && description.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              description,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textWarmMuted,
-                fontSize: 12,
-                height: 1.45,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '$sessionCount buổi · $durationDays ngày',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textWarmMuted,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (selected)
-                const CoachingPill(
-                  label: 'Đã chọn',
-                  tone: CoachingPillTone.coral,
-                  icon: Icons.check_rounded,
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.metricPanelBg,
-                    borderRadius: BorderRadius.circular(MetaGymTheme.radiusSm),
-                    border: Border.all(color: colors.metricPanelBorder),
-                  ),
-                  child: Text(
-                    'Chọn gói',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+          if (luxuryTier == _OfferLuxuryTier.elite)
+            Positioned(
+              top: -12,
+              right: -10,
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: Opacity(
+                    opacity: isLight ? 0.05 : 0.08,
+                    child: const MetaGymIcon(
+                      MetaGymIcons.premiumCrown,
+                      size: 84,
+                      excludeFromSemantics: true,
                     ),
                   ),
                 ),
-            ],
+              ),
+            ),
+          DecoratedBox(
+            decoration: cardWashGradient != null
+                ? BoxDecoration(gradient: cardWashGradient)
+                : const BoxDecoration(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ?topTrimRibbon,
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: emblemSize,
+                            height: emblemSize,
+                            decoration: emblemDecoration,
+                            alignment: Alignment.center,
+                            child: MetaGymIcon(
+                              iconAsset,
+                              size: emblemIconSize,
+                              excludeFromSemantics: true,
+                            ),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    if (luxuryTier ==
+                                        _OfferLuxuryTier.elite) ...[
+                                      Icon(
+                                        Icons.auto_awesome_rounded,
+                                        size: 12,
+                                        color: eyebrowColor,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+                                    Expanded(
+                                      child: Text(
+                                        tierEyebrow,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: eyebrowColor,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.9,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  displayName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    height: 1.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '$sessionCount buổi · $durationDays ngày',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.textWarmMuted,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: MetaGymTheme.tabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (isPopular || showSavings) ...[
+                            const SizedBox(width: 8),
+                            if (isPopular)
+                              const CoachingPill(
+                                label: 'Phổ biến',
+                                tone: CoachingPillTone.coral,
+                                icon: Icons.auto_awesome_rounded,
+                              )
+                            else
+                              CoachingPill(
+                                label: 'Tiết kiệm $savingsPercent%',
+                                tone: CoachingPillTone.green,
+                              ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        decoration: priceVaultDecoration,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 6,
+                          children: [
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  formatVnd(discountedPrice),
+                                  style: TextStyle(
+                                    color: priceTextColor,
+                                    fontSize: priceFontSize,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: MetaGymTheme.tabularFigures,
+                                  ),
+                                ),
+                                if (hasDiscount)
+                                  Text(
+                                    formatVnd(price),
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      decoration: TextDecoration.lineThrough,
+                                      decorationColor: colors.textSecondary,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (perSessionPrice > 0)
+                                  Text(
+                                    '≈ ${formatVnd(perSessionPrice)}/buổi',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
+                                  ),
+                                if (isPopular && showSavings)
+                                  Text(
+                                    'Tiết kiệm $savingsPercent%',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.success,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
+                                  )
+                                else if (durationDays > 0)
+                                  Text(
+                                    'Hiệu lực $durationDays ngày',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (description != null && description.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          description,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textWarmMuted,
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      CoachSpecialtyGrid(
+                        items: perks,
+                        leadingIcon: perkLeadingIcon,
+                        accentColor: perkAccentColor,
+                        tileBackgroundColor: perkTileBgColor,
+                        tileBorderColor: perkTileBorderColor,
+                      ),
+                      if (!readOnly) ...[
+                        Divider(
+                          height: 20,
+                          color: colors.metricPanelBorder.withValues(
+                            alpha: 0.45,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                selected
+                                    ? 'Đang chọn gói này'
+                                    : 'Chạm để chọn gói',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: selected
+                                      ? colors.primaryText
+                                      : colors.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            if (selected)
+                              const CoachingPill(
+                                label: 'Đã chọn',
+                                tone: CoachingPillTone.coral,
+                                icon: Icons.check_rounded,
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.metricPanelBg,
+                                  borderRadius: BorderRadius.circular(
+                                    MetaGymTheme.radiusSm,
+                                  ),
+                                  border: Border.all(
+                                    color: colors.metricPanelBorder,
+                                  ),
+                                ),
+                                child: Text(
+                                  'Chọn gói',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.textPrimary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1678,7 +2788,7 @@ class _SummaryLine extends StatelessWidget {
                 color:
                     valueColor ??
                     (highlight ? colors.primaryText : colors.textPrimary),
-                fontSize: highlight ? 17 : 13.5,
+                fontSize: highlight ? 17 : 14,
                 fontWeight: highlight ? FontWeight.w800 : FontWeight.w600,
                 fontFeatures: MetaGymTheme.tabularFigures,
               ),

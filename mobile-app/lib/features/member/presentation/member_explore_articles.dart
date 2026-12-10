@@ -258,29 +258,14 @@ class _MemberExploreListPageState extends State<MemberExploreListPage> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'KIẾN THỨC & CẨM NANG',
-                              style: TextStyle(
-                                color: palette.primaryText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Tin tức & Bài viết',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Tin tức & Bài viết',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                     ],
@@ -308,14 +293,14 @@ class _MemberExploreListPageState extends State<MemberExploreListPage> {
                         color: palette.textSecondary,
                       ),
                       filled: true,
-                      fillColor: palette.surfaceSolid,
+                      fillColor: palette.metricPanelBg,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14,
                         vertical: 12,
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: palette.borderSolid),
+                        borderSide: BorderSide(color: palette.metricPanelBorder),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -379,7 +364,7 @@ class _MemberExploreListPageState extends State<MemberExploreListPage> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
         children: [
           MetaGymGlassCard(
-            solid: true,
+            solid: false,
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
@@ -411,7 +396,7 @@ class _MemberExploreListPageState extends State<MemberExploreListPage> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
         children: [
           MetaGymGlassCard(
-            solid: true,
+            solid: false,
             padding: const EdgeInsets.all(20),
             child: Text(
               'Không tìm thấy bài viết phù hợp.',
@@ -453,7 +438,7 @@ class _MemberExploreListPageState extends State<MemberExploreListPage> {
         final coverUrl = article.coverThumbnailUrl ?? article.coverUrl;
 
         return MetaGymGlassCard(
-          solid: true,
+          solid: false,
           onTap: () {
             Navigator.of(context).push<void>(
               MaterialPageRoute(
@@ -859,33 +844,16 @@ class _MemberExploreArticleDetailPageState
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              article.eyebrow,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.primaryText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Chi tiết bài viết',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Chi tiết bài viết',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -915,7 +883,7 @@ class _MemberExploreArticleDetailPageState
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 48),
                     children: [
                       MetaGymGlassCard(
-                        solid: true,
+                        solid: false,
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(16),
                         child: Column(
@@ -1033,7 +1001,7 @@ class _MemberExploreArticleDetailPageState
                         ),
                       ),
                       MetaGymGlassCard(
-                        solid: true,
+                        solid: false,
                         padding: const EdgeInsets.all(16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,

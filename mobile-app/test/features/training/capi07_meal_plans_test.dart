@@ -9,6 +9,11 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 
+String get _addLabel {
+  final weekday = DateTime.now().weekday;
+  return 'Thêm món (${weekday == 7 ? 'CN' : 'T${weekday + 1}'})';
+}
+
 void main() {
   testWidgets(
     'CAPI-07: MealPlansPage handles initial 503/retry, PUT 503 save retry preserving draft (B07-R1), no V1 guides, and read-only guard',
@@ -46,20 +51,13 @@ void main() {
       expect(find.text('Thử lại'), findsNothing);
       expect(find.text('Thiết kế thực đơn'), findsOneWidget);
 
-      // Edit title before adding foods
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Thực đơn mẫu'),
-        'Thực đơn tuần mới',
-      );
-      await tester.pumpAndSettle();
-
       // 3. Add first food item via 'Thêm món (T2)'
       await tester.scrollUntilVisible(
-        find.text('Thêm món (T2)'),
+        find.text(_addLabel),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text('Thêm món (T2)'));
+      await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>).last);
       await tester.pumpAndSettle();
@@ -72,7 +70,7 @@ void main() {
       expect(find.text('Ức gà CAPI07'), findsOneWidget);
 
       // 4. Add second food item then delete first item
-      await tester.tap(find.text('Thêm món (T2)'));
+      await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>).last);
       await tester.pumpAndSettle();
@@ -112,7 +110,7 @@ void main() {
       expect(adapter.getCount, getCountBeforeSaveRetry + 1);
       expect(find.text('Thử lại'), findsNothing);
       final saved = adapter.savedPayloads.last;
-      expect(saved['title'], 'Thực đơn tuần mới');
+      expect(saved['title'], 'Thực đơn mẫu');
       expect(saved['notes'], 'Uống đủ nước');
       final items = saved['items'] as List;
       expect(items.length, 1);
@@ -141,7 +139,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('meal-plan-header-add')), findsNothing);
-      expect(find.text('Thêm món (T2)'), findsNothing);
+      expect(find.text(_addLabel), findsNothing);
       expect(find.text('Lưu thực đơn'), findsNothing);
     },
   );
@@ -172,18 +170,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Edit title + add item
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Thực đơn mẫu'),
-        'Thực đơn B07-R1',
-      );
-      await tester.pumpAndSettle();
+      // Add item (title is preserved from server plan, no title card on page)
       await tester.scrollUntilVisible(
-        find.text('Thêm món (T2)'),
+        find.text(_addLabel),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text('Thêm món (T2)'));
+      await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).last, '180');
       await tester.pumpAndSettle();
@@ -210,41 +203,24 @@ void main() {
       expect(adapter.savedPayloads.length, 2);
       expect(adapter.getCount, getCountBefore422Retry + 1);
       expect(find.text('Thử lại'), findsNothing);
-      expect(adapter.savedPayloads.last['title'], 'Thực đơn B07-R1');
+      expect(adapter.savedPayloads.last['title'], 'Thực đơn mẫu');
       final retriedItems = adapter.savedPayloads.last['items'] as List;
       expect(retriedItems.length, 1);
       expect((retriedItems.first as Map)['foodId'], 'food-chicken');
       expect((retriedItems.first as Map)['grams'], 180);
 
-      // Local validation error (empty title) hides retry and never calls GET or PUT
-      await tester.scrollUntilVisible(
-        find.widgetWithText(TextField, 'Thực đơn B07-R1'),
-        -250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.enterText(
-        find.widgetWithText(TextField, 'Thực đơn B07-R1'),
-        '   ',
-      );
-      await tester.pumpAndSettle();
-
-      final getCountBeforeValidation = adapter.getCount;
-      final putCountBeforeValidation = adapter.savedPayloads.length;
-      // Dismiss any active success SnackBar covering the bottom save dock
+      // Renaming via header info sheet saves the new title and keeps the draft.
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Lưu thực đơn'));
+      await tester.tap(find.byKey(const Key('meal-edit-notes-btn')));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Nhập tên thực đơn.'),
-        -250,
-        scrollable: find.byType(Scrollable).first,
+      await tester.enterText(
+        find.byKey(const Key('meal-title-input')),
+        'Thực đơn B07-R1',
       );
-
-      expect(find.text('Nhập tên thực đơn.'), findsOneWidget);
-      expect(find.text('Thử lại'), findsNothing);
-      expect(adapter.getCount, getCountBeforeValidation);
-      expect(adapter.savedPayloads.length, putCountBeforeValidation);
+      await tester.tap(find.byKey(const Key('meal-save-notes-btn')));
+      await tester.pumpAndSettle();
+      expect(adapter.savedPayloads.last['title'], 'Thực đơn B07-R1');
       await tester.scrollUntilVisible(
         find.text('Ức gà CAPI07'),
         200,

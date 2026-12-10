@@ -4,6 +4,7 @@ import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/features/auth/data/auth_api.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_home_page.dart';
@@ -18,6 +19,7 @@ import 'package:meta_gym_app/features/sessions/presentation/coach_booking_histor
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
@@ -181,7 +183,8 @@ void main() {
       await flushAsyncAndPump(tester);
 
       expect(find.text('Máy chủ trả về dữ liệu không đúng định dạng.'), findsNothing);
-      expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsOneWidget);
+      expect(find.text('Chọn hội viên tập luyện'), findsOneWidget);
+      expect(find.text('GIÁO ÁN TẬP LUYỆN'), findsNothing);
       expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
       expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
       expect(find.text('Đã có giáo án (2)'), findsOneWidget);
@@ -213,7 +216,8 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsOneWidget);
+      expect(find.text('Dinh dưỡng học viên'), findsOneWidget);
+      expect(find.text('DINH DƯỠNG HUẤN LUYỆN'), findsNothing);
       expect(find.text('Đã có thực đơn (1)'), findsOneWidget);
       expect(find.text('Chưa có thực đơn (1)'), findsOneWidget);
 
@@ -228,7 +232,7 @@ void main() {
       await tester.tap(openMealBtn);
       await flushAsyncAndPump(tester);
       expect(find.byType(MealPlansPage), findsOneWidget);
-      expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
+      expect(find.byKey(const Key('meal-edit-notes-btn')), findsOneWidget);
     });
 
     testWidgets('CoachMemberDetailPage links Giáo trình, Thực đơn and Lịch dạy', (tester) async {
@@ -252,14 +256,15 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('Giáo trình'), findsOneWidget);
-      expect(find.text('Thực đơn'), findsOneWidget);
+      expect(find.text('Giáo án & Dinh dưỡng'), findsOneWidget);
+      expect(find.text('Giáo án tập luyện'), findsOneWidget);
+      expect(find.text('Thực đơn dinh dưỡng'), findsOneWidget);
       expect(find.text('Lịch dạy'), findsOneWidget);
       expect(find.text('Nhắn tin'), findsOneWidget);
 
-      await tester.tap(find.text('Giáo trình'));
+      await tester.tap(find.text('Giáo án tập luyện'));
       await flushAsyncAndPump(tester);
-      expect(find.byType(CoachMemberPlansPage), findsOneWidget);
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
 
       await goBack(tester);
 
@@ -268,7 +273,7 @@ void main() {
       expect(find.byType(CoachSessionsPage), findsOneWidget);
     });
 
-    testWidgets('CoachHomePage dashboard and work hub link to CoachSessionsPage & CoachBookingHistoryPage', (tester) async {
+    testWidgets('CoachHomePage dashboard and work hub link to CoachSessionsPage, CoachWorkWeekPage & CoachBookingHistoryPage', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -282,6 +287,30 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
+      Future<void> switchHomeTab() async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(MetaGymBottomNav),
+            matching: find.text('Trang chủ'),
+          ),
+        );
+        await flushAsyncAndPump(tester);
+      }
+
+      // 1. Lịch tuần Bento opens Tab 1 (CoachSessionsPage) instead of CoachWorkWeekPage
+      await tester.scrollUntilVisible(
+        find.text('Lịch tuần'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch tuần'));
+      await flushAsyncAndPump(tester);
+      expect(find.byType(CoachSessionsPage), findsOneWidget);
+      expect(find.byType(CoachWorkWeekPage), findsNothing);
+
+      await switchHomeTab();
+
+      // 2. Lịch dạy hôm nay -> Xem tất cả > switches to Tab 1 (CoachSessionsPage)
       await tester.scrollUntilVisible(
         find.text('Xem tất cả >'),
         200,
@@ -291,8 +320,21 @@ void main() {
       await flushAsyncAndPump(tester);
       expect(find.byType(CoachSessionsPage), findsOneWidget);
 
+      await switchHomeTab();
+
+      // 3. Lịch làm việc cố định theo tuần opens CoachWorkWeekPage
+      await tester.scrollUntilVisible(
+        find.text('Lịch làm việc cố định theo tuần'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch làm việc cố định theo tuần'));
+      await flushAsyncAndPump(tester);
+      expect(find.byType(CoachWorkWeekPage), findsOneWidget);
+
       await goBack(tester);
 
+      // 4. Lịch sử buổi dạy opens CoachBookingHistoryPage
       await tester.scrollUntilVisible(
         find.text('Lịch sử buổi dạy'),
         200,
@@ -304,14 +346,20 @@ void main() {
 
       await goBack(tester);
 
-      await tester.tap(find.text('Lịch dạy').last);
+      // 5. Quick Action Lịch dạy switches to Tab 1 (CoachSessionsPage)
+      await tester.scrollUntilVisible(
+        find.text('Lịch dạy').first,
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('Lịch dạy').first);
       await flushAsyncAndPump(tester);
 
       expect(find.byType(CoachSessionsPage), findsOneWidget);
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
     });
 
-    testWidgets('CoachProfileDetailPage schedule shortcuts navigate to schedule pages', (tester) async {
+    testWidgets('CoachProfileDetailPage omits quick schedule links and shows fixed schedule card', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -333,25 +381,15 @@ void main() {
       await flushAsyncAndPump(tester);
 
       await tester.scrollUntilVisible(
-        find.byKey(const Key('coach-pro-open-sessions')),
+        find.byKey(const Key('coach-pro-fixed-schedule-card')),
         250,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.byKey(const Key('coach-pro-open-sessions')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachSessionsPage), findsOneWidget);
-
-      await goBack(tester);
-
-      await tester.tap(find.byKey(const Key('coach-pro-open-workweek')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachWorkWeekPage), findsOneWidget);
-
-      await goBack(tester);
-
-      await tester.tap(find.byKey(const Key('coach-pro-open-blocks')));
-      await flushAsyncAndPump(tester);
-      expect(find.byType(CoachBlockedSlotsPage), findsOneWidget);
+      expect(find.byKey(const Key('coach-pro-fixed-schedule-card')), findsOneWidget);
+      expect(find.text('Liên kết nhanh lịch dạy'), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-sessions')), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-workweek')), findsNothing);
+      expect(find.byKey(const Key('coach-pro-open-blocks')), findsNothing);
     });
 
     testWidgets('CoachNotificationsPage opens destination route when tapping read notification', (tester) async {
@@ -368,7 +406,7 @@ void main() {
       );
       await flushAsyncAndPump(tester);
 
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
       expect(find.text('Thông báo'), findsOneWidget);
       final targetCard = find.byKey(const Key('notification-card-cnoti-001'));
       expect(targetCard, findsOneWidget);

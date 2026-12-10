@@ -122,6 +122,107 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'CoachMemberDetailPage places Xin ngừng phụ trách at bottom and renders enriched health metrics & outcome sheet',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _OutcomeAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+
+      await tester.pumpWidget(
+        Provider<ApiClient>.value(
+          value: api,
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: CoachMemberDetailPage(
+              memberId: 'member-1',
+              service: _DetailedHealthMemberFixture(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enriched health card: BMI scale, ideal weight range, lean mass & fat mass
+      expect(find.text('BMI 22.5'), findsOneWidget);
+      expect(find.text('Phân loại: Cân đối'), findsOneWidget);
+      expect(find.textContaining('Mức chuẩn'), findsOneWidget);
+      expect(find.text('Khối lượng cơ nạc'), findsOneWidget);
+      expect(find.text('50.7 kg'), findsOneWidget);
+      expect(find.text('Khối lượng mỡ'), findsOneWidget);
+      expect(find.text('14.3 kg'), findsOneWidget);
+      expect(find.text('Khai báo ngày 15/11/2026'), findsOneWidget);
+
+      // Outcomes section is above Xin ngừng phụ trách at the bottom
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Xin ngừng phụ trách'),
+        220,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('coach-member-termination-footer')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Gửi yêu cầu ngừng phụ trách (học viên có 72 giờ phản hồi)'),
+        findsNothing,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Thành quả học viên'),
+        -220,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Gửi thành quả'));
+      await tester.pumpAndSettle();
+
+      // Pre-filled goal, beforeWeight (65) & beforeFat (22) from member profile
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome-goal'))).controller?.text,
+        'Giảm mỡ & tăng cơ',
+      );
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome-before-weight'))).controller?.text,
+        '65',
+      );
+      expect(
+        tester.widget<TextField>(find.byKey(const Key('outcome-before-fat'))).controller?.text,
+        '22',
+      );
+      await tester.enterText(find.byKey(const Key('outcome-after-weight')), '60');
+      await tester.enterText(find.byKey(const Key('outcome-after-fat')), '17');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('65 → 60 kg (-5 kg)'), findsOneWidget);
+      expect(find.text('THÀNH QUẢ ĐỒNG HÀNH'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _DetailedHealthMemberFixture extends _SingleMemberFixture {
+  @override
+  Future<CoachMemberDetail> getMember(String memberId) async =>
+      const CoachMemberDetail(
+        relationshipId: 'rel-1',
+        memberId: 'member-1',
+        status: 'ACTIVE',
+        memberFullName: 'Trần Gia Huy',
+        email: 'huy@example.com',
+        fitnessGoal: 'Giảm mỡ & tăng cơ',
+        heightCm: 170,
+        weightKg: 65,
+        bodyFatPercent: 22,
+        healthDeclarationCompletedAt: '2026-11-15T08:00:00.000Z',
+      );
 }
 
 class _SingleMemberFixture implements CoachMembersService {

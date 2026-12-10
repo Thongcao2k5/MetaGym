@@ -95,6 +95,36 @@ class MembershipQuote {
   final num discountAmount;
 }
 
+class VietQrTransferInfo {
+  const VietQrTransferInfo({
+    required this.bankBin,
+    required this.bankCode,
+    required this.bankName,
+    required this.accountNumber,
+    required this.accountName,
+    required this.transferContent,
+  });
+
+  factory VietQrTransferInfo.fromJson(Object? value) {
+    final json = Map<String, dynamic>.from(value as Map);
+    return VietQrTransferInfo(
+      bankBin: (json['bankBin'] as String? ?? '').trim(),
+      bankCode: (json['bankCode'] as String? ?? '').trim(),
+      bankName: (json['bankName'] as String? ?? '').trim(),
+      accountNumber: (json['accountNumber'] as String? ?? '').trim(),
+      accountName: (json['accountName'] as String? ?? '').trim(),
+      transferContent: (json['transferContent'] as String? ?? '').trim(),
+    );
+  }
+
+  final String bankBin;
+  final String bankCode;
+  final String bankName;
+  final String accountNumber;
+  final String accountName;
+  final String transferContent;
+}
+
 class Payment {
   const Payment({
     required this.id,
@@ -109,10 +139,12 @@ class Payment {
     this.confirmedAt,
     this.membershipId,
     this.paymentUrl,
+    this.bankTransfer,
   });
 
   factory Payment.fromJson(Object? value) {
     final json = Map<String, dynamic>.from(value as Map);
+    final rawTransfer = json['bankTransfer'];
     return Payment(
       id: json['id'] as String,
       status: json['status'] as String,
@@ -126,6 +158,9 @@ class Payment {
       confirmedAt: json['confirmedAt'] as String?,
       membershipId: json['membershipId'] as String?,
       paymentUrl: json['paymentUrl'] as String?,
+      bankTransfer: rawTransfer is Map
+          ? VietQrTransferInfo.fromJson(rawTransfer)
+          : null,
     );
   }
 
@@ -141,6 +176,7 @@ class Payment {
   final String? confirmedAt;
   final String? membershipId;
   final String? paymentUrl;
+  final VietQrTransferInfo? bankTransfer;
 
   String get statusLabel => switch (status) {
     'PENDING' => 'Đang chờ',

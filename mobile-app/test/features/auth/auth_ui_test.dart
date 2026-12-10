@@ -293,7 +293,7 @@ void main() {
     },
   );
 
-  testWidgets('LoginPage biometric quick login authenticates cleanly', (
+  testWidgets('LoginPage local demo does not offer simulated biometrics', (
     tester,
   ) async {
     final session = SessionController(
@@ -317,15 +317,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.byKey(const Key('login-face-id')));
-    await tester.tap(find.byKey(const Key('login-face-id')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('biometric-confirm-btn')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('biometric-confirm-btn')));
-    await tester.pumpAndSettle();
-
-    expect(session.status, SessionStatus.authenticated);
+    expect(find.byKey(const Key('login-face-id')), findsNothing);
+    expect(find.byKey(const Key('login-fingerprint')), findsNothing);
+    expect(session.status, isNot(SessionStatus.authenticated));
     expect(tester.takeException(), isNull);
   });
 

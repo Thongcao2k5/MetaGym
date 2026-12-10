@@ -9,6 +9,7 @@ import { createLiveKitFromEnv } from './config/livekit.js';
 import { createVnpayFromEnv } from './config/vnpay.js';
 import { createMomoFromEnv } from './config/momo.js';
 import { createZalopayFromEnv } from './config/zalopay.js';
+import { createVietqrFromEnv } from './config/vietqr.js';
 import {
   createAiResponderFromEnv,
   createCallTokenProviderFromEnv,
@@ -66,6 +67,12 @@ try {
 } catch {
   console.error('Kiểm tra cấu hình merchant của ZaloPay Sandbox.');
 }
+let vietqr;
+try {
+  vietqr = createVietqrFromEnv();
+} catch {
+  console.error('Kiểm tra cấu hình VietQR (VIETQR_BANK_BIN, VIETQR_ACCOUNT_NUMBER, VIETQR_ACCOUNT_NAME, SEPAY_WEBHOOK_API_KEY).');
+}
 let fcm;
 try {
   fcm = createFcmFromEnv();
@@ -86,6 +93,7 @@ const app = createApp({
   vnpay,
   momo,
   zalopay,
+  vietqr,
   preferredPaymentGateway: process.env.PAYMENT_GATEWAY,
   realtime,
   fcm,

@@ -25,6 +25,52 @@ void main() {
   });
 
   group('LocalDemoInterceptor', () {
+    test('new demo members start empty and purchases stay separate', () async {
+      String? activeToken;
+      final client = ApiClient(
+        config: ApiConfig.fromValues(environment: 'local'),
+        accessTokenProvider: () => activeToken,
+        enableLocalDemoMode: true,
+      );
+      final auth = AuthApi(client);
+      final membership = MembershipApi(client);
+      Future<String> login(String email) async => (await auth.login(
+        email: email,
+        password: LocalDemoAccounts.demoPassword,
+      )).accessToken;
+
+      final first = await login('new-member-one@metagym.vn');
+      activeToken = first;
+      expect(await membership.getCurrentMemberships(), isEmpty);
+      final visits = GymVisitsApi(client);
+      expect((await visits.getMonth(DateTime.now())).entryCount, 0);
+
+      final plan = (await membership.getPlans()).first;
+      final payment = await membership.createPayment(
+        planId: plan.id,
+        idempotencyKey: 'first-gym-purchase',
+      );
+      final confirmed = await membership.confirmMockPayment(payment.id);
+      expect(confirmed.payment.status, 'SUCCESS');
+      expect(
+        (await membership.getCurrentMemberships()).single.id,
+        confirmed.membership.id,
+      );
+
+      activeToken = await login('new-member-two@metagym.vn');
+      expect(await membership.getCurrentMemberships(), isEmpty);
+      activeToken = await login(LocalDemoAccounts.memberEmail);
+      expect(
+        (await membership.getCurrentMemberships()).single.id,
+        isNot(confirmed.membership.id),
+      );
+      activeToken = first;
+      expect(
+        (await membership.getCurrentMemberships()).single.id,
+        confirmed.membership.id,
+      );
+    });
+
     test(
       'authenticates seeded member account and serves full local dataset',
       () async {

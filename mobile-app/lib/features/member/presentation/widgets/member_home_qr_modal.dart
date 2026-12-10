@@ -178,9 +178,9 @@ class _MemberQrCheckinDialogState extends State<_MemberQrCheckinDialog> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: palette.surfaceRaised,
+              color: palette.metricPanelBg,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: palette.borderSolid),
+              border: Border.all(color: palette.metricPanelBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -181,33 +181,17 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'HỒ SƠ HUẤN LUYỆN VIÊN',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _coach?.fullName ?? 'Chi tiết Coach',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              _coach?.fullName ?? 'Chi tiết Coach',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -349,23 +333,18 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
     );
   }
 
-  Widget _buildCredentialsCard(MetaGymColors colors, CoachProfile coach) {
-    final qualTokens = (coach.qualifications ?? '')
-        .split(RegExp(r'\s*[·,;]\s*'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList();
-    final hasQualifications = qualTokens.isNotEmpty;
-    final hasBio = coach.biography?.isNotEmpty == true;
+  Widget _buildSpecialtiesAndBioCard(MetaGymColors colors, CoachProfile coach) {
+    final bio = coach.biography?.trim() ?? '';
+    final hasBio = bio.isNotEmpty;
     final hasSpecialties = coach.specialties.isNotEmpty;
-    if (!hasQualifications && !hasBio && !hasSpecialties) {
+    if (!hasBio && !hasSpecialties) {
       return const SizedBox.shrink();
     }
 
     return MetaGymGlassCard(
       solid: false,
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(15),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -379,7 +358,7 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
               const SizedBox(width: 7),
               Expanded(
                 child: Text(
-                  'Chứng chỉ & Giới thiệu',
+                  hasSpecialties ? 'Chuyên môn nổi bật' : 'Giới thiệu bản thân',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -389,36 +368,44 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
                   ),
                 ),
               ),
+              if (hasSpecialties) ...[
+                const SizedBox(width: 8),
+                CoachingPill(
+                  label: '${coach.specialties.length} mục',
+                  tone: CoachingPillTone.amber,
+                ),
+              ],
             ],
           ),
-          if (hasQualifications || hasSpecialties) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (hasQualifications)
-                  CoachingPill(
-                    label: qualTokens.first,
-                    tone: CoachingPillTone.coral,
-                  ),
-                for (final extraCert in qualTokens.skip(1))
-                  CoachingPill(
-                    label: extraCert,
-                    tone: CoachingPillTone.neutral,
-                  ),
-                for (final spec in coach.specialties)
-                  CoachingPill(label: spec, tone: CoachingPillTone.neutral),
-              ],
-            ),
+          if (hasSpecialties) ...[
+            const SizedBox(height: 10),
+            CoachSpecialtyGrid(items: coach.specialties),
           ],
           if (hasBio) ...[
-            const SizedBox(height: 9),
+            if (hasSpecialties) ...[
+              const SizedBox(height: 12),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: colors.metricPanelBorder.withValues(alpha: 0.5),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Giới thiệu bản thân',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 5),
+            ] else
+              const SizedBox(height: 10),
             Text(
-              coach.biography!,
+              bio,
               style: TextStyle(
                 color: colors.textWarmMuted,
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.5,
               ),
             ),
@@ -428,171 +415,397 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
     );
   }
 
-  Widget _buildScheduleCard(
-    BuildContext context,
-    MetaGymColors colors,
-    CoachProfile coach,
-  ) {
-    final summary = coach.availabilityNote?.isNotEmpty == true
-        ? '${coach.availabilityNote!} · Khung 90 phút/buổi'
-        : 'Khung 90 phút/buổi · chạm để xem khung giờ cố định';
+  Widget _buildCertificatesCard(MetaGymColors colors, CoachProfile coach) {
+    final qualTokens = (coach.qualifications ?? '')
+        .split(RegExp(r'\s*[·,;]\s*'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (qualTokens.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
     return MetaGymGlassCard(
       solid: false,
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 10),
-          iconColor: colors.textPrimary,
-          collapsedIconColor: colors.textSecondary,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.all(15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
+              const MetaGymIcon(
+                MetaGymIcons.outcomeConsentBadge,
+                size: MetaGymIconSize.sm,
+                excludeFromSemantics: true,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Chứng chỉ & Bằng cấp',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              CoachingPill(
+                label: '${qualTokens.length}',
+                tone: CoachingPillTone.green,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < qualTokens.length; i++) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: colors.metricPanelBg,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: colors.metricPanelBorder),
+              ),
+              child: Row(
                 children: [
                   const MetaGymIcon(
-                    MetaGymIcons.actionCoachWorkweek,
-                    size: MetaGymIconSize.sm,
+                    MetaGymIcons.outcomeConsentBadge,
+                    size: MetaGymIconSize.xs,
                     excludeFromSemantics: true,
                   ),
-                  const SizedBox(width: 7),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Lịch dạy cố định',
-                      maxLines: 1,
+                      qualTokens[i],
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 5),
-              Text(
-                summary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textWarmMuted,
-                  fontSize: 12,
-                  fontFeatures: MetaGymTheme.tabularFigures,
+            ),
+            if (i < qualTokens.length - 1) const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String _add90MinClock(String startClock) {
+    final parts = startClock.split(':');
+    if (parts.length != 2) return startClock;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return startClock;
+    final totalEnd = h * 60 + m + 90;
+    final eh = (totalEnd ~/ 60) % 24;
+    final em = totalEnd % 60;
+    return '${eh.toString().padLeft(2, '0')}:${em.toString().padLeft(2, '0')}';
+  }
+
+  static String _formatWeekdaysLabel(List<int> weekdays) {
+    const fullNames = <int, String>{
+      1: 'Thứ 2',
+      2: 'Thứ 3',
+      3: 'Thứ 4',
+      4: 'Thứ 5',
+      5: 'Thứ 6',
+      6: 'Thứ 7',
+      7: 'Chủ nhật',
+    };
+    if (weekdays.isEmpty) return '';
+    if (weekdays.length == 1) {
+      return fullNames[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+    }
+    var contiguous = true;
+    for (var i = 1; i < weekdays.length; i++) {
+      if (weekdays[i] != weekdays[i - 1] + 1) {
+        contiguous = false;
+        break;
+      }
+    }
+    if (contiguous) {
+      final first = fullNames[weekdays.first] ?? 'Thứ ${weekdays.first + 1}';
+      final last = fullNames[weekdays.last] ?? 'Thứ ${weekdays.last + 1}';
+      return '$first – $last';
+    }
+    return weekdays
+        .map((wd) => wd == 7 ? 'CN' : 'T${wd + 1}')
+        .join(', ');
+  }
+
+  static ({
+    List<({String daysLabel, String timeRange})> groups,
+    int activeDays,
+    int totalSlots,
+  })
+  _summarizeWorkDays(List<CoachRecord> workDays) {
+    final dayStarts = <int, List<String>>{};
+    for (final row in workDays) {
+      final wd = (row['weekday'] as num?)?.toInt();
+      if (wd == null || wd < 1 || wd > 7) continue;
+      final starts = (row['starts'] as List? ?? const [])
+          .map((e) => e.toString().trim())
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList()
+        ..sort();
+      if (starts.isNotEmpty) {
+        dayStarts[wd] = starts;
+      }
+    }
+    final sortedWeekdays = dayStarts.keys.toList()..sort();
+    var totalSlots = 0;
+    final rangeToWeekdays = <String, List<int>>{};
+    for (final wd in sortedWeekdays) {
+      final starts = dayStarts[wd]!;
+      totalSlots += starts.length;
+      final timeRange = '${starts.first} – ${_add90MinClock(starts.last)}';
+      rangeToWeekdays.putIfAbsent(timeRange, () => <int>[]).add(wd);
+    }
+    final groups = <({String daysLabel, String timeRange})>[
+      for (final entry in rangeToWeekdays.entries)
+        (
+          daysLabel: _formatWeekdaysLabel(entry.value),
+          timeRange: entry.key,
+        ),
+    ];
+    return (
+      groups: groups,
+      activeDays: sortedWeekdays.length,
+      totalSlots: totalSlots,
+    );
+  }
+
+  Widget _buildScheduleCard(
+    BuildContext context,
+    MetaGymColors colors,
+    CoachProfile coach,
+  ) {
+    final scheduleSummary = _summarizeWorkDays(_workDays);
+    final availNote = coach.availabilityNote?.trim() ?? '';
+
+    return MetaGymGlassCard(
+      solid: false,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(15, 15, 15, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const MetaGymIcon(
+                MetaGymIcons.workoutPlanCalendar,
+                size: MetaGymIconSize.sm,
+                excludeFromSemantics: true,
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  'Khung giờ dạy cố định',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Xem lịch làm việc',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
+              const SizedBox(width: 8),
+              CoachingPill(
+                label: 'Theo lịch tuần',
+                tone: scheduleSummary.groups.isNotEmpty
+                    ? CoachingPillTone.green
+                    : CoachingPillTone.neutral,
               ),
             ],
           ),
-          children: [
-            if (_workDays.isEmpty && coach.availabilityNote?.isNotEmpty != true)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Coach chưa cấu hình lịch cố định.',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-                ),
-              ),
-            if (_workDays.isNotEmpty)
-              SizedBox(
-                height: 66,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _workDays.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (_, index) {
-                    final day = _workDays[index];
-                    final starts = (day['starts'] as List? ?? const [])
-                        .cast<String>();
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.metricPanelBg,
-                        borderRadius: BorderRadius.circular(
-                          MetaGymTheme.radiusInput,
-                        ),
-                        border: Border.all(color: colors.metricPanelBorder),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.metricPanelBg,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: colors.metricPanelBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (scheduleSummary.groups.isNotEmpty) ...[
+                  for (var i = 0; i < scheduleSummary.groups.length; i++) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 2,
                         children: [
                           Text(
-                            _weekdayName(day['weekday'] as int),
+                            scheduleSummary.groups[i].daysLabel,
                             style: TextStyle(
                               color: colors.textPrimary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(height: 3),
                           Text(
-                            starts.take(2).join(' · '),
+                            scheduleSummary.groups[i].timeRange,
                             style: TextStyle(
                               color: colors.textWarmMuted,
-                              fontSize: 11,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
                               fontFeatures: MetaGymTheme.tabularFigures,
                             ),
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-              ),
-            if (coach.availabilityNote?.isNotEmpty == true) ...[
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  coach.availabilityNote!,
-                  style: TextStyle(color: colors.textWarmMuted, fontSize: 12.5),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Khung giờ để tham khảo; hệ thống kiểm tra suất khi thanh toán.',
+                    ),
+                    if (i < scheduleSummary.groups.length - 1)
+                      const SizedBox(height: 6),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    '${scheduleSummary.activeDays} ngày/tuần · ${scheduleSummary.totalSlots} ca 90 phút',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                ] else if (availNote.isNotEmpty)
+                  Text(
+                    availNote,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  )
+                else
+                  Text(
+                    'Khung 90 phút/buổi · chạm để xem khung giờ cố định',
+                    style: TextStyle(
+                      color: colors.textWarmMuted,
+                      fontSize: 12.5,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 10),
+              iconColor: colors.textPrimary,
+              collapsedIconColor: colors.textSecondary,
+              title: Text(
+                'Xem lịch làm việc',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: colors.textSecondary,
-                  fontSize: 11.5,
-                  height: 1.4,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+              children: [
+                if (_workDays.isEmpty && availNote.isEmpty)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Coach chưa cấu hình lịch cố định.',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                if (_workDays.isNotEmpty)
+                  SizedBox(
+                    height: 66,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _workDays.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, index) {
+                        final day = _workDays[index];
+                        final starts = (day['starts'] as List? ?? const [])
+                            .cast<String>();
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.metricPanelBg,
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                            border: Border.all(
+                              color: colors.metricPanelBorder,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                _weekdayName(day['weekday'] as int),
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                starts.take(2).join(' · '),
+                                style: TextStyle(
+                                  color: colors.textWarmMuted,
+                                  fontSize: 11,
+                                  fontFeatures: MetaGymTheme.tabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Khung giờ để tham khảo; hệ thống kiểm tra suất khi thanh toán.',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildBottomCtaDock(BuildContext context, MetaGymColors colors) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Container(
-      decoration: BoxDecoration(
-        color: isLight ? colors.overlayGlass : const Color(0xF0181513),
-        border: Border(
-          top: BorderSide(
-            color: colors.liquidGlassBorder.withValues(alpha: 0.65),
-          ),
-        ),
-      ),
+      width: double.infinity,
+      color: Colors.transparent,
       child: SafeArea(
         top: false,
         child: Padding(
@@ -685,7 +898,8 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
                                 CoachingErrorBanner(message: _chatError!),
                               if (coach != null) ...[
                                 _buildHeroCard(colors, coach),
-                                _buildCredentialsCard(colors, coach),
+                                _buildSpecialtiesAndBioCard(colors, coach),
+                                _buildCertificatesCard(colors, coach),
                                 _buildScheduleCard(context, colors, coach),
                                 if (hasApiClient) ...[
                                   Padding(
@@ -712,6 +926,13 @@ class _CoachDetailPageState extends State<CoachDetailPage> {
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        CoachingPill(
+                                          label: '${_outcomes.length} ca',
+                                          tone: _outcomes.isNotEmpty
+                                              ? CoachingPillTone.green
+                                              : CoachingPillTone.neutral,
                                         ),
                                       ],
                                     ),

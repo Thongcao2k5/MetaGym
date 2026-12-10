@@ -1,8 +1,7 @@
 import { api, getToken } from '../services/api.js';
 import { esc } from '../components/format.js';
 import { icon } from '../components/icons.js';
-import { openConfirmModal } from '../components/modal.js';
-import { renderBanner, renderErrorState, renderSkeletonPage } from '../components/states.js';
+import { renderErrorState } from '../components/states.js';
 import { toast } from '../components/toast.js';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
@@ -19,6 +18,20 @@ function getApiBase() {
 function publicMediaUrl(mediaId) {
   if (!mediaId) return '';
   return `${getApiBase()}/media/public/${encodeURIComponent(mediaId)}`;
+}
+
+function formatOpeningHours(openingHours) {
+  if (!openingHours) return '';
+  if (typeof openingHours === 'string') return openingHours.trim();
+  if (typeof openingHours === 'object') {
+    if (typeof openingHours.summary === 'string' && openingHours.summary.trim()) {
+      return openingHours.summary.trim();
+    }
+    const entries = Object.entries(openingHours).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '');
+    if (entries.length === 0) return '';
+    return entries.map(([key, value]) => `${key}: ${value}`).join(' · ');
+  }
+  return '';
 }
 
 async function uploadGymCoverImage(file) {
@@ -58,10 +71,10 @@ async function uploadGymCoverImage(file) {
   };
 }
 
-export async function renderGymPage({ root, params, shell, QRCodeLib }) {
+export async function renderGymPage({ root, params, shell }) {
   shell({
     section: 'gym',
-    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải hồ sơ phòng gym">
+    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải thông tin phòng gym">
       <div class="meta-card stack-16">
         <div>
           <h2 class="card-title-text">Thông tin phòng gym công khai</h2>
@@ -70,16 +83,9 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
         ${Array.from({ length: 5 }).map(() => '<div class="skel" style="height:44px;width:100%"></div>').join('')}
       </div>
       <div class="stack-20">
-        <section class="meta-card stack-16">
-          <div>
-            <h2 class="card-title-text">Mã QR điểm danh tại quầy</h2>
-            <p class="card-sub">In mã này và đặt tại quầy lễ tân.</p>
-          </div>
-          <div class="skel" style="height:220px;width:100%;border-radius:var(--meta-radius-md)"></div>
-        </section>
         <section class="meta-card stack-12">
           <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
-          <div class="skel" style="height:120px;width:100%;border-radius:var(--meta-radius-md)"></div>
+          <div class="skel" style="height:180px;width:100%;border-radius:var(--meta-radius-md)"></div>
         </section>
       </div>
     </div>`,
@@ -87,9 +93,7 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
 
   try {
     const { data } = await api('/gym-profile');
-    const hoursText = typeof data.openingHours === 'string'
-      ? data.openingHours
-      : (data.openingHours?.summary || (data.openingHours ? JSON.stringify(data.openingHours) : ''));
+    const hoursText = formatOpeningHours(data.openingHours);
 
     let currentCoverMediaId = data.coverMediaId || null;
 
@@ -104,7 +108,7 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
       : '<span class="field-hint">Chưa có ảnh bìa phòng gym. Hỗ trợ JPEG/PNG tối đa 5 MB.</span>');
 
     const renderAppPreviewCoverHtml = (mediaId) => (mediaId
-      ? `<img src="${esc(publicMediaUrl(mediaId))}" alt="Ảnh bìa Meta Gym" loading="lazy" decoding="async" style="width:100%;max-height:160px;object-fit:cover;border-radius:12px;border:1px solid var(--meta-border);margin-bottom:8px" />`
+      ? `<img src="${esc(publicMediaUrl(mediaId))}" alt="Ảnh bìa Meta Gym" loading="lazy" decoding="async" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;border:1px solid var(--meta-border);margin-bottom:10px" />`
       : '');
 
     const contentHtml = `<div class="grid-split">
@@ -133,27 +137,29 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
       </form>
 
       <div class="stack-20">
-        <section class="meta-card print-only-card stack-16" id="checkin-print" aria-label="Mã QR điểm danh tại quầy">
-          <div class="no-print">
-            <h2 class="card-title-text">Mã QR điểm danh tại quầy</h2>
-            <p class="card-sub">In mã này và đặt tại quầy lễ tân. Hội viên có gói Gym hiệu lực quét để điểm danh hằng ngày.</p>
-          </div>
-          <div id="checkin-qr" class="qr-plate" aria-live="polite">Đang tải mã QR…</div>
-          <div class="no-print" style="display:flex;gap:10px;flex-wrap:wrap">
-            <button type="button" id="print-checkin" class="btn btn-primary" style="flex:1" disabled>${icon('printer', 16)} In mã QR</button>
-            <button type="button" id="rotate-checkin" class="btn btn-danger" style="flex:1">${icon('refresh', 16)} Đổi mã QR</button>
-          </div>
-          <p class="card-sub no-print" style="margin:0">Đổi mã sẽ làm toàn bộ các bản in QR cũ mất hiệu lực ngay lập tức.</p>
-        </section>
-
         <section class="meta-card no-print stack-12" aria-label="Xem trước công khai">
-          <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
-          <div class="impact-box">
+          <div>
+            <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
+            <p class="card-sub mb-0">Thông tin hiển thị với Hội viên và Huấn luyện viên trên ứng dụng di động.</p>
+          </div>
+          <div class="impact-box stack-8">
             <div id="gym-app-preview-cover">${renderAppPreviewCoverHtml(currentCoverMediaId)}</div>
-            <div style="font-size:16px;font-weight:700;color:var(--meta-text-strong)">${esc(data.name || '')}</div>
-            <div style="font-size:13px;color:var(--meta-text-secondary)">${esc(data.address || '')}</div>
+            <div style="font-size:16px;font-weight:700;color:var(--meta-text-strong)">${esc(data.name || 'Meta Gym')}</div>
+            <div style="font-size:13px;color:var(--meta-text-secondary)">${esc(data.address || 'Chưa cập nhật địa chỉ')}</div>
             ${hoursText ? `<div class="field-hint">Giờ mở cửa: ${esc(hoursText)}</div>` : ''}
             ${data.phone ? `<div class="field-hint tabular">Hotline: ${esc(data.phone)}</div>` : ''}
+            ${data.email ? `<div class="field-hint">Email: ${esc(data.email)}</div>` : ''}
+            ${data.description ? `<p class="field-hint mb-0" style="white-space:pre-line">${esc(data.description)}</p>` : ''}
+          </div>
+        </section>
+
+        <section class="meta-card no-print stack-12" aria-label="Lối tắt điểm danh Face ID">
+          <div>
+            <h2 class="card-title-text">Điểm danh tại quầy</h2>
+            <p class="card-sub mb-0">Màn hình quét Face ID liên tục đã được tách thành trang chuyên dụng dành cho máy tính/tablet tại quầy lễ tân.</p>
+          </div>
+          <div>
+            <a href="#/admin/face-checkin" class="btn btn-graphite" id="gym-open-face-checkin">${icon('camera', 16)} Mở trang Điểm danh Face ID</a>
           </div>
         </section>
       </div>
@@ -207,59 +213,6 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
       };
     }
 
-    async function showCode(payload) {
-      const qrBox = root.querySelector('#checkin-qr');
-      const printBtn = root.querySelector('#print-checkin');
-      if (!qrBox) return;
-      if (QRCodeLib?.toDataURL) {
-        const dataUrl = await QRCodeLib.toDataURL(payload, {
-          width: 300,
-          margin: 2,
-          errorCorrectionLevel: 'M',
-          color: { dark: '#0F1115', light: '#FFFFFF' },
-        });
-        qrBox.innerHTML = `<img src="${dataUrl}" alt="Mã QR điểm danh Meta Gym" width="280" height="280" /><h3>${esc(data.name)}</h3><p>${esc(data.address)}</p>`;
-      } else {
-        qrBox.innerHTML = `<code>${esc(payload)}</code><h3>${esc(data.name)}</h3><p>${esc(data.address)}</p>`;
-      }
-      if (printBtn) printBtn.disabled = false;
-    }
-
-    try {
-      const res = await api('/admin/gym-checkin-code');
-      await showCode(res.data.payload);
-    } catch (error) {
-      const qrBox = root.querySelector('#checkin-qr');
-      if (qrBox) qrBox.textContent = error.message;
-    }
-
-    const printBtn = root.querySelector('#print-checkin');
-    if (printBtn) printBtn.onclick = () => globalThis.window?.print?.();
-
-    const rotateBtn = root.querySelector('#rotate-checkin');
-    if (rotateBtn) {
-      rotateBtn.onclick = () => {
-        openConfirmModal({
-          title: 'Xác nhận đổi mã QR điểm danh tại quầy',
-          subtitle: 'Mọi bản QR đã in trước đây sẽ mất hiệu lực ngay lập tức',
-          bannerHtml: renderBanner({
-            kind: 'danger',
-            iconName: 'alert',
-            title: 'Vô hiệu hóa bản in cũ',
-            text: 'Sau khi đổi mã, hãy bấm In mã QR để thay thế bảng QR tại quầy lễ tân.',
-          }),
-          confirmLabel: 'Đổi mã QR ngay',
-          confirmVariant: 'danger-solid',
-          confirmIcon: 'refresh',
-          onConfirm: async () => {
-            const res = await api('/admin/gym-checkin-code/rotate', 'POST');
-            await showCode(res.data.payload);
-            toast('Đã đổi mã QR. Hãy in bản mới đặt tại quầy.', 'warn');
-          },
-        });
-      };
-    }
-
     const form = root.querySelector('#gym-form');
     if (form) {
       form.onsubmit = async (event) => {
@@ -281,8 +234,8 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
             coverMediaId: currentCoverMediaId || null,
           };
           await api('/admin/gym-profile', 'PATCH', payload);
-          toast('Đã cập nhật hồ sơ phòng gym.');
-          await renderGymPage({ root, params, shell, QRCodeLib });
+          toast('Đã cập nhật thông tin phòng gym.');
+          await renderGymPage({ root, params, shell });
         } catch (error) {
           toast(error.message, 'danger');
           if (saveBtn) saveBtn.disabled = false;
@@ -292,6 +245,6 @@ export async function renderGymPage({ root, params, shell, QRCodeLib }) {
   } catch (error) {
     shell({ section: 'gym', contentHtml: renderErrorState({ title: 'Không tải được thông tin phòng gym', message: error.message }) });
     const retry = root.querySelector('#retry-load-btn');
-    if (retry) retry.onclick = () => renderGymPage({ root, params, shell, QRCodeLib });
+    if (retry) retry.onclick = () => renderGymPage({ root, params, shell });
   }
 }

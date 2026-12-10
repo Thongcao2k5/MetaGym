@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,10 +16,17 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/features/coach/data/coach_home_preload_store.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_home_page.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_requests_service.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   for (final width in [375.0, 768.0]) {
@@ -101,47 +109,70 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(CoachHomePage), findsOneWidget);
-      expect(find.text('Xin chào, Lê Hoàng Nam'), findsOneWidget);
-      expect(find.text('Không gian dành cho huấn luyện viên'), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-avatar-btn')), findsOneWidget);
+      expect(find.text('Chào, Lê Hoàng Nam'), findsOneWidget);
+      expect(find.text('Không gian dành cho huấn luyện viên'), findsNothing);
+      expect(find.text('MG'), findsNothing);
 
-      // Coach avatar uses #F5B041 token
-      final avatarText = find.text('LN');
-      expect(avatarText, findsWidgets);
+      // Coach avatar uses #F5B041 token (single left header avatar, no duplicate right circle)
+      expect(find.text('LN'), findsOneWidget);
 
-      // Live Hero Work Summary metrics (hard cap 8)
+      // Live Hero Work Summary metrics (hard cap 8, no duplicate notification tile)
       expect(find.text('Tổng quan công việc'), findsOneWidget);
       expect(find.text('6/8'), findsOneWidget);
       expect(find.text('Còn 2 suất'), findsOneWidget);
-      expect(find.text('Thông báo Coach'), findsWidgets);
-      expect(find.text('1 thông báo chưa đọc'), findsWidgets);
+      expect(find.text('Ca dạy tuần này'), findsOneWidget);
+      expect(find.text('1 ca'), findsOneWidget);
+      expect(find.text('Hôm nay: 1 ca · 1 sắp tới'), findsOneWidget);
+      expect(find.text('Thông báo Coach'), findsNothing);
+      expect(find.text('1 thông báo chưa đọc'), findsNothing);
 
-      // Quick actions present (no Coach request approval flow)
-      expect(find.text('Học viên'), findsOneWidget);
-      expect(find.text('Giáo trình'), findsOneWidget);
-      expect(find.text('Dinh dưỡng'), findsOneWidget);
+      // Quick actions present (Học viên · Lịch dạy · Giờ làm · Gói PT; no Coach request approval flow)
+      expect(find.text('Học viên'), findsNWidgets(2));
+      expect(find.text('Giáo trình'), findsNothing);
+      expect(find.text('Dinh dưỡng'), findsNothing);
+      expect(find.text('Giờ làm'), findsOneWidget);
+      expect(find.text('Gói PT'), findsWidgets);
       expect(find.text('Lịch dạy'), findsNWidgets(2));
       expect(find.text('Yêu cầu chọn Coach'), findsNothing);
       expect(find.textContaining('yêu cầu chờ duyệt'), findsNothing);
 
-      // Scroll to Next session + Bento cards
+      // Scroll to Next session + Bento cards (no "Chi tiết"/"Điểm danh" button, no duplicate time)
       await tester.scrollUntilVisible(find.text('Ca dạy tiếp theo'), 200);
       expect(find.text('Ca dạy tiếp theo'), findsOneWidget);
-      expect(find.text('Nguyễn Minh Tuấn'), findsWidgets);
+      expect(find.text('Nguyễn Minh Tuấn'), findsOneWidget);
+      expect(find.text('Điểm danh'), findsNothing);
+      expect(find.text('Chi tiết'), findsNothing);
+      expect(find.text('Buổi tập 1:1 với Coach (90 phút)'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('6/7 ngày'), 200);
-      expect(find.text('6/7 ngày'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('1 ngày dạy'), 200);
+      expect(find.text('1 ngày dạy'), findsOneWidget);
+      expect(find.text('Tuần này: 1 ca'), findsOneWidget);
+      expect(find.text('0/1 xong'), findsOneWidget);
+      expect(find.text('6/7 ngày'), findsNothing);
       expect(find.text('Gói PT Cơ bản'), findsOneWidget);
-      expect(find.text('1 gói'), findsOneWidget);
+      expect(find.text('3.200.000 ₫ · 30 ngày'), findsOneWidget);
+      expect(find.text('1 gói đang mở'), findsOneWidget);
+      expect(find.text('Mở'), findsOneWidget);
+      expect(find.text('Suất: 6/8'), findsNothing);
 
-      // Scroll to bottom section and verify removed directory & sign-out widgets are absent
-      await tester.scrollUntilVisible(find.text('Lịch dạy hôm nay'), 250);
-      expect(find.text('Lịch dạy hôm nay'), findsOneWidget);
+      // Pruned 3-row work hub section and non-duplicated single today booking
+      await tester.scrollUntilVisible(
+        find.text('Thiết lập lịch & Lịch sử'),
+        250,
+      );
+      expect(find.text('Thiết lập lịch & Lịch sử'), findsOneWidget);
+      expect(find.text('Lịch làm việc cố định theo tuần'), findsOneWidget);
+      expect(find.text('Chặn khung giờ bận'), findsOneWidget);
+      expect(find.text('Lịch sử buổi dạy'), findsOneWidget);
+      expect(find.text('Quản lý & Thiết lập lịch'), findsNothing);
+      expect(find.text('Lịch dạy hôm nay'), findsNothing);
       expect(find.text('Danh mục tính năng Coach'), findsNothing);
       expect(find.text('Đăng xuất'), findsNothing);
 
       // Scroll back to top and open CoachNotificationsPage from header bell
       await tester.scrollUntilVisible(
-        find.text('Xin chào, Lê Hoàng Nam'),
+        find.text('Chào, Lê Hoàng Nam'),
         -300,
       );
       await tester.tap(find.byTooltip('Thông báo Coach'));
@@ -175,7 +206,7 @@ void main() {
       expect(find.byType(CoachSessionsPage), findsOneWidget);
       expect(find.text('Lịch dạy & Học viên'), findsNothing);
       expect(find.text('Lịch dạy (90p)'), findsNothing);
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
       expect(find.text('Hôm nay'), findsOneWidget);
       expect(find.text('Sắp tới'), findsOneWidget);
       expect(find.text('Đã xong'), findsOneWidget);
@@ -195,20 +226,28 @@ void main() {
   );
 
   testWidgets(
-    'all 5 Coach bottom tabs share MetaGymBrandHeader cleanly at 375x812',
+    'Coach Tab 0 shows left photo avatar reactively & evicts stale cache while Tabs 1-4 share MetaGymBrandHeader cleanly',
     (tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final adapter = _CoachHomeAdapter();
+      final adapter = _CoachHomeAdapter(serveAvatarBytes: true);
       final api = ApiClient.withAdapter(
         config: ApiConfig.fromValues(environment: 'local'),
         adapter: adapter,
       );
+      const userWithAvatar = AuthUser(
+        id: 'coach-1',
+        email: 'coach@metagym.test',
+        fullName: 'Lê Hoàng Nam',
+        role: UserRole.coach,
+        status: 'ACTIVE',
+        avatarUrl: '/api/v1/users/coach-1/avatar',
+      );
       final controller = SessionController(
         _MemoryTokenStorage('coach-token'),
-        (_) async => coachUser,
+        (_) async => userWithAvatar,
       );
 
       await tester.pumpWidget(
@@ -216,19 +255,39 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tab 0: Trang chủ
-      expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
+      // Tab 0: Trang chủ uses left photo avatar header (no MG / GH duplicates)
+      expect(find.byType(MetaGymBrandHeader), findsNothing);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      expect(find.text('Chào, Lê Hoàng Nam'), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-avatar-btn')), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(MetaGymBrandHeader),
-          matching: find.text('MG'),
+          of: find.byKey(const Key('coach-home-avatar-btn')),
+          matching: find.byType(Image),
         ),
         findsOneWidget,
       );
-      expect(find.text('Xin chào, Lê Hoàng Nam'), findsOneWidget);
-      expect(find.text('Không gian dành cho huấn luyện viên'), findsOneWidget);
-      final tab0Top = tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy;
+      expect(find.text('MG'), findsNothing);
+      expect(adapter.avatarFetches, 1);
+
+      // Evicting the avatar URL forces reload even when URL stays identical
+      CoachingProtectedImage.evict('/api/v1/users/coach-1/avatar');
+      await tester.pumpAndSettle();
+      expect(adapter.avatarFetches, 2);
+
+      // Updating SessionController user name & clearing avatar rebuilds Tab 0 reactively
+      controller.updateUser(
+        const AuthUser(
+          id: 'coach-1',
+          email: 'coach@metagym.test',
+          fullName: 'Giang Hoàng',
+          role: UserRole.coach,
+          status: 'ACTIVE',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Chào, Giang Hoàng'), findsOneWidget);
+      expect(find.text('GH'), findsOneWidget);
 
       // Tab 1: Lịch dạy (CoachSessionsPage)
       await tester.tap(
@@ -239,8 +298,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab0Top);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      final tab1Top = tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy;
       expect(
         find.descendant(
           of: find.byType(MetaGymBrandHeader),
@@ -248,7 +307,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsOneWidget);
+      expect(find.text('Quản lý ca 1:1 & điểm danh'), findsNothing);
 
       // Tab 2: AI
       await tester.tap(
@@ -259,12 +318,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab0Top);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
       expect(find.text('Trợ lý AI'), findsOneWidget);
       expect(
         find.text('Hỏi đáp giáo trình, dinh dưỡng & lịch tập'),
-        findsOneWidget,
+        findsNothing,
       );
 
       // Tab 3: Tin nhắn
@@ -276,9 +335,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab0Top);
-      expect(find.text('Trao đổi cùng học viên & hỗ trợ'), findsOneWidget);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
+      expect(find.text('Trao đổi cùng học viên & hỗ trợ'), findsNothing);
 
       // Tab 4: Hồ sơ
       await tester.tap(
@@ -289,12 +348,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsOneWidget);
-      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab0Top);
+      expect(find.text('META GYM · COACH'), findsNothing);
+      expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
       expect(find.text('Hồ sơ cá nhân'), findsOneWidget);
       expect(
         find.text('Tài khoản & thiết lập huấn luyện viên'),
-        findsOneWidget,
+        findsNothing,
       );
 
       expect(tester.takeException(), isNull);
@@ -315,11 +374,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Xin chào, Lê Hoàng Nam'), findsOneWidget);
+      expect(find.text('Chào, Lê Hoàng Nam'), findsOneWidget);
       expect(find.text('6/8'), findsOneWidget);
       expect(find.text('8/12'), findsNothing);
+      expect(find.text('Điểm danh'), findsNothing);
+      expect(find.text('Chi tiết'), findsNothing);
 
-      await tester.scrollUntilVisible(find.text('Nguyễn Minh Tuấn').first, 200);
+      await tester.scrollUntilVisible(find.text('Lịch dạy hôm nay'), 200);
+      expect(find.text('Lịch dạy hôm nay'), findsOneWidget);
       expect(find.text('Nguyễn Minh Tuấn'), findsWidgets);
 
       final avatarFinder = find.ancestor(
@@ -369,8 +431,286 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('8/8'), findsOneWidget);
-      expect(find.text('Đã đủ suất'), findsOneWidget);
+      expect(find.text('Đã đủ suất'), findsNWidgets(2));
+      expect(find.text('Đủ suất'), findsOneWidget);
       expect(find.text('8/12'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'shows full-page loading skeletons without default fallback text while APIs are pending',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final gate = Completer<void>();
+      final adapter = _CoachHomeAdapter(gate: gate);
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+
+      await tester.pumpWidget(
+        MetaGymApp(sessionController: controller, apiClient: api),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-bento-skeleton')), findsOneWidget);
+      expect(find.byKey(const Key('coach-home-today-skeleton')), findsOneWidget);
+      expect(
+        find.byKey(const Key('coach-home-management-skeleton')),
+        findsOneWidget,
+      );
+
+      expect(find.text('0 ngày dạy'), findsNothing);
+      expect(find.text('Gói tập PT 1:1'), findsNothing);
+      expect(find.text('Hôm nay chưa có ca dạy nào được đặt.'), findsNothing);
+      expect(find.text('Đang mở 0/7 ngày · Khung 90 phút'), findsNothing);
+      expect(find.text('Chưa chặn khung giờ nào'), findsNothing);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.byKey(const Key('coach-home-bento-skeleton')), findsNothing);
+      expect(find.byKey(const Key('coach-home-today-skeleton')), findsNothing);
+      expect(
+        find.byKey(const Key('coach-home-management-skeleton')),
+        findsNothing,
+      );
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('1 ngày dạy'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'consumes ready CoachHomePreloadStore snapshot immediately with 0 skeletons and 0 HTTP calls',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _CoachHomeAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+      await tester.runAsync(() => controller.restore());
+
+      final preloadStore = CoachHomePreloadStore()
+        ..save(
+          CoachHomePreloadSnapshot(
+            userId: 'coach-1',
+            profile: const CoachProfile(
+              id: 'coach-1',
+              fullName: 'Lê Hoàng Nam',
+              memberLimit: 8,
+              usedSlots: 6,
+              availableSlots: 2,
+              specialties: ['Tăng cơ'],
+            ),
+            members: const [],
+            trainingSessions: const [],
+            hasSessionsUpdate: true,
+            v2Bookings: const [],
+            hasBookingsUpdate: true,
+            notifications: const [],
+            offers: const [
+              {
+                'code': 'BASIC',
+                'name': 'Gói PT Cơ bản',
+                'sessionCount': 8,
+                'durationDays': 30,
+                'price': 3200000,
+                'status': 'ACTIVE',
+              },
+            ],
+            workDays: const [],
+            blocks: const [],
+            hasBlocksUpdate: true,
+            hasLiveApi: true,
+            loadedAt: DateTime.now(),
+          ),
+        );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+            Provider<CoachHomePreloadStore>.value(value: preloadStore),
+            Provider<CoachRequestsService>.value(value: CoachRequestsApi(api)),
+            Provider<CoachMembersService>.value(value: CoachMembersApi(api)),
+            Provider<CoachSessionsService>.value(value: CoachSessionsApi(api)),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'joins in-flight CoachHomePreloadStore load without duplicate HTTP requests',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _CoachHomeAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => coachUser,
+      );
+      await tester.runAsync(() => controller.restore());
+
+      final completer = Completer<CoachHomePreloadSnapshot>();
+      final preloadStore = CoachHomePreloadStore();
+      unawaited(preloadStore.runOrJoin('coach-1', () => completer.future));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+            Provider<CoachHomePreloadStore>.value(value: preloadStore),
+            Provider<CoachRequestsService>.value(value: CoachRequestsApi(api)),
+            Provider<CoachMembersService>.value(value: CoachMembersApi(api)),
+            Provider<CoachSessionsService>.value(value: CoachSessionsApi(api)),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+
+      completer.complete(
+        CoachHomePreloadSnapshot(
+          userId: 'coach-1',
+          profile: const CoachProfile(
+            id: 'coach-1',
+            fullName: 'Lê Hoàng Nam',
+            memberLimit: 8,
+            usedSlots: 6,
+            availableSlots: 2,
+            specialties: ['Tăng cơ'],
+          ),
+          members: const [],
+          trainingSessions: const [],
+          hasSessionsUpdate: true,
+          v2Bookings: const [],
+          hasBookingsUpdate: true,
+          notifications: const [],
+          offers: const [
+            {
+              'code': 'BASIC',
+              'name': 'Gói PT Cơ bản',
+              'sessionCount': 8,
+              'durationDays': 30,
+              'price': 3200000,
+              'status': 'ACTIVE',
+            },
+          ],
+          workDays: const [],
+          blocks: const [],
+          hasBlocksUpdate: true,
+          hasLiveApi: true,
+          loadedAt: DateTime.now(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('coach-home-hero-skeleton')), findsNothing);
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('Gói PT Cơ bản'), findsOneWidget);
+      expect(adapter.nonAvatarCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'CoachingProtectedImage.prewarm populates RAM cache so Coach header renders avatar immediately',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      CoachingProtectedImage.evict();
+      final adapter = _CoachHomeAdapter(serveAvatarBytes: true);
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      const userWithAvatar = AuthUser(
+        id: 'coach-1',
+        email: 'coach@metagym.test',
+        fullName: 'Lê Hoàng Nam',
+        role: UserRole.coach,
+        status: 'ACTIVE',
+        avatarUrl: '/api/v1/users/coach-1/avatar',
+      );
+      final controller = SessionController(
+        _MemoryTokenStorage('coach-token'),
+        (_) async => userWithAvatar,
+      );
+      await tester.runAsync(() async {
+        await controller.restore();
+        await CoachingProtectedImage.prewarm(api, userWithAvatar.avatarUrl);
+      });
+      expect(adapter.avatarFetches, 1);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<SessionController>.value(value: controller),
+            Provider<ApiClient>.value(value: api),
+          ],
+          child: const MaterialApp(
+            home: CoachHomePage(previewMode: true, useSolidGlassFallback: true),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('coach-home-avatar-btn')),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+      expect(adapter.avatarFetches, 1);
       expect(tester.takeException(), isNull);
     },
   );
@@ -396,17 +736,42 @@ class _CoachHomeAdapter implements HttpClientAdapter {
     this.memberLimit = 8,
     this.usedSlots = 6,
     this.availableSlots = 2,
+    this.serveAvatarBytes = false,
+    this.gate,
   });
+
+  static final Uint8List _transparentPng = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2Z0AAAAASUVORK5CYII=',
+  );
 
   final int memberLimit;
   final int usedSlots;
   final int availableSlots;
+  final bool serveAvatarBytes;
+  final Completer<void>? gate;
+  int avatarFetches = 0;
+  int nonAvatarCalls = 0;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (serveAvatarBytes && options.uri.path == '/api/v1/users/coach-1/avatar') {
+      avatarFetches++;
+      return ResponseBody.fromBytes(
+        _transparentPng,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['image/png'],
+        },
+      );
+    }
+    nonAvatarCalls++;
+    if (gate != null && !gate!.isCompleted) {
+      await gate!.future;
+    }
     final nowUtc = DateTime.now().toUtc();
     final gymNow = nowUtc.add(const Duration(hours: 7));
     final gymTodayMax = DateTime.utc(

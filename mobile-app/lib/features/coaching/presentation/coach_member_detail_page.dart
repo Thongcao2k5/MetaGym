@@ -11,6 +11,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -21,8 +22,40 @@ import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
+
+class _MemberTrainingSummary {
+  const _MemberTrainingSummary({
+    required this.planCount,
+    this.activeTitle,
+    this.status,
+    this.dayCount = 0,
+    this.exerciseCount = 0,
+  });
+
+  final int planCount;
+  final String? activeTitle;
+  final String? status;
+  final int dayCount;
+  final int exerciseCount;
+}
+
+class _MemberNutritionSummary {
+  const _MemberNutritionSummary({
+    required this.hasPlan,
+    this.title,
+    this.avgKcalPerDay = 0,
+    this.dayCount = 0,
+    this.itemCount = 0,
+  });
+
+  final bool hasPlan;
+  final String? title;
+  final int avgKcalPerDay;
+  final int dayCount;
+  final int itemCount;
+}
 
 class CoachMemberDetailPage extends StatefulWidget {
   const CoachMemberDetailPage({
@@ -42,6 +75,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   CoachMemberDetail? _member;
   List<CoachTerminationRequest> _requests = const [];
   List<CoachOutcomeCase> _outcomes = const [];
+  _MemberTrainingSummary? _trainingSummary;
+  _MemberNutritionSummary? _nutritionSummary;
+  bool _plansLoaded = false;
   String? _error;
   String? _outcomesError;
   String? _actionError;
@@ -56,6 +92,10 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
   }
 
   Future<void> _load() async {
+    final apiClient = optionalProvider<ApiClient>(context);
+    final trainingService =
+        optionalProvider<CoachTrainingService>(context) ??
+        (apiClient != null ? CoachTrainingApi(apiClient) : null);
     setState(() {
       _loading = true;
       _error = null;
@@ -76,21 +116,104 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         terminationLoadFailed = true;
         actionError = 'Không tải được trạng thái yêu cầu kết thúc sớm.';
       }
-      List<CoachOutcomeCase> outcomes = const [];
+      var outcomes = const <CoachOutcomeCase>[];
       String? outcomesError;
-      if (mounted) {
-        final apiClient = optionalProvider<ApiClient>(context);
-        if (apiClient != null) {
-          try {
-            outcomes = await CoachOutcomeApi(apiClient)
-                .getCoachMemberOutcomes(widget.memberId);
-          } on ApiException catch (error) {
-            outcomesError = error.message;
-          } catch (_) {
-            outcomesError = 'Không tải được thành quả học viên.';
-          }
-        }
-      }
+      _MemberTrainingSummary? trainingSummary;
+      _MemberNutritionSummary? nutritionSummary;
+      final canFetchPlanSummaries =
+          apiClient != null || trainingService != null;
+
+      await Future.wait([
+        if (apiClient != null)
+          () async {
+            try {
+              outcomes = await CoachOutcomeApi(
+                apiClient,
+              ).getCoachMemberOutcomes(widget.memberId);
+            } on ApiException catch (error) {
+              outcomesError = error.message;
+            } catch (_) {
+              outcomesError = 'Không tải được thành quả học viên.';
+            }
+          }(),
+        if (trainingService != null)
+          () async {
+            try {
+              final plans = await trainingService.getPlans(widget.memberId);
+              if (plans.isEmpty) {
+                trainingSummary = const _MemberTrainingSummary(planCount: 0);
+              } else {
+                var selected =
+                    plans
+                        .where((p) => p.status.toUpperCase() == 'ACTIVE')
+                        .firstOrNull ??
+                    plans.first;
+                if (selected.days.isEmpty) {
+                  try {
+                    selected = await trainingService.getPlan(selected.id);
+                  } catch (_) {}
+                }
+                final exerciseCount = selected.days.fold<int>(
+                  0,
+                  (sum, d) => sum + d.exercises.length,
+                );
+                trainingSummary = _MemberTrainingSummary(
+                  planCount: plans.length,
+                  activeTitle: selected.title.trim().isNotEmpty
+                      ? selected.title.trim()
+                      : 'Giáo án tập luyện',
+                  status: selected.status.toUpperCase(),
+                  dayCount: selected.days.length,
+                  exerciseCount: exerciseCount,
+                );
+              }
+            } catch (_) {}
+          }(),
+        if (apiClient != null)
+          () async {
+            try {
+              final meal = await CoachV2Api(
+                apiClient,
+              ).get('/coach/meal-plans/${widget.memberId}');
+              final rawItems = (meal['items'] as List? ?? const [])
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList();
+              final title = (meal['title'] as String?)?.trim() ?? '';
+              final id = (meal['id'] as String?)?.trim() ?? '';
+              final hasPlan =
+                  rawItems.isNotEmpty || (title.isNotEmpty && id.isNotEmpty);
+              if (!hasPlan) {
+                nutritionSummary = const _MemberNutritionSummary(
+                  hasPlan: false,
+                );
+              } else {
+                final daySet = <int>{};
+                var totalKcal = 0.0;
+                for (final item in rawItems) {
+                  final day = (item['dayOfWeek'] as num?)?.toInt();
+                  if (day != null && day >= 1 && day <= 7) {
+                    daySet.add(day);
+                  }
+                  final grams = (item['grams'] as num?)?.toDouble() ?? 0;
+                  final kcalPer100 =
+                      (item['kcalPer100g'] as num?)?.toDouble() ?? 0;
+                  totalKcal += grams * kcalPer100 / 100;
+                }
+                final avgKcal = daySet.isNotEmpty
+                    ? (totalKcal / daySet.length).round()
+                    : totalKcal.round();
+                nutritionSummary = _MemberNutritionSummary(
+                  hasPlan: true,
+                  title: title.isNotEmpty ? title : 'Thực đơn 7 ngày',
+                  avgKcalPerDay: avgKcal,
+                  dayCount: daySet.length,
+                  itemCount: rawItems.length,
+                );
+              }
+            } catch (_) {}
+          }(),
+      ]);
       if (!mounted) return;
       setState(() {
         _member = member;
@@ -99,6 +222,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         _actionError = actionError;
         _outcomes = outcomes;
         _outcomesError = outcomesError;
+        _trainingSummary = trainingSummary;
+        _nutritionSummary = nutritionSummary;
+        _plansLoaded = canFetchPlanSummaries;
       });
     } on ApiException catch (error) {
       if (mounted) {
@@ -107,6 +233,9 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
             _member = null;
             _requests = const [];
             _outcomes = const [];
+            _trainingSummary = null;
+            _nutritionSummary = null;
+            _plansLoaded = false;
             _terminationLoadFailed = false;
           }
           _error = error.message;
@@ -212,12 +341,15 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
     final apiClient = optionalProvider<ApiClient>(context);
     if (_busy || apiClient == null) return;
     final api = CoachOutcomeApi(apiClient);
-    final created = await MetaGymNavigation.showDialogOnce<CoachOutcomeCase>(
+    final created = await MetaGymNavigation.showSheetOnce<CoachOutcomeCase>(
       context: context,
-      builder: (_) => _CreateOutcomeDialog(
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _CreateOutcomeSheet(
         memberId: widget.memberId,
         api: api,
         picker: DeviceProgressPhotoPicker(),
+        member: _member,
       ),
     );
     if (created != null && mounted) {
@@ -250,37 +382,37 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
     }
   }
 
-  void _openMemberTraining(CoachMemberDetail member) {
+  Future<void> _openMemberTraining(CoachMemberDetail member) async {
     final trainingService = optionalProvider<CoachTrainingService>(context);
     final apiClient = optionalProvider<ApiClient>(context);
     final resolvedService =
         trainingService ??
         (apiClient != null ? CoachTrainingApi(apiClient) : null);
     if (resolvedService != null) {
-      MetaGymNavigation.pushOnce<void>(
+      await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute(
-          builder: (_) =>
-              CoachMemberPlansPage(member: member, service: resolvedService),
+          builder: (_) => CoachPlanDetailPage(
+            service: resolvedService,
+            memberId: member.memberId,
+            memberName: member.memberFullName,
+            readOnly: member.status != 'ACTIVE',
+          ),
         ),
       );
-      return;
-    }
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/training');
+      if (mounted) await _load();
       return;
     }
     showCoachingSnackBar(
       context,
-      'Mục Giáo trình khả dụng khi kết nối tài khoản Coach.',
+      'Mục Giáo án tập luyện khả dụng khi kết nối tài khoản Coach.',
     );
   }
 
-  void _openMemberMealPlan(CoachMemberDetail member) {
+  Future<void> _openMemberMealPlan(CoachMemberDetail member) async {
     final apiClient = optionalProvider<ApiClient>(context);
     if (apiClient != null) {
-      MetaGymNavigation.pushOnce<void>(
+      await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute(
           builder: (_) => MealPlansPage(
@@ -291,14 +423,13 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
           ),
         ),
       );
+      if (mounted) await _load();
       return;
     }
-    final router = GoRouter.maybeOf(context);
-    if (router != null) {
-      router.push<void>('/coach/features/nutrition');
-      return;
-    }
-    showCoachingSnackBar(context, 'Mục Thực đơn khả dụng khi kết nối máy chủ.');
+    showCoachingSnackBar(
+      context,
+      'Mục Thực đơn dinh dưỡng khả dụng khi kết nối máy chủ.',
+    );
   }
 
   void _openMemberSessions(CoachMemberDetail member) {
@@ -394,61 +525,19 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'HỒ SƠ HỘI VIÊN',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Hồ sơ hội viên',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-                if (member != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    member.memberFullName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.25,
-                    ),
-                  ),
-                ],
-              ],
+            child: Text(
+              'Hồ sơ hội viên',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
-          if (member != null) ...[
-            const SizedBox(width: 6),
-            _MemberDetailCircleButton(
-              svgAsset: MetaGymIcons.commChat,
-              testIcon: Icons.chat_bubble_outline_rounded,
-              tooltip: 'Nhắn tin hội viên',
-              onTap: _busy ? null : () => _openMemberMessages(member),
-            ),
-          ],
         ],
       ),
     );
@@ -543,13 +632,19 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                               if (member != null) ...[
                                 _MemberHeroCard(
                                   member: member,
+                                  onOpenSessions: () =>
+                                      _openMemberSessions(member),
+                                  onOpenChat: () => _openMemberMessages(member),
+                                ),
+                                _MemberPlansHubSection(
+                                  isActive: member.status == 'ACTIVE',
+                                  plansLoaded: _plansLoaded,
+                                  trainingSummary: _trainingSummary,
+                                  nutritionSummary: _nutritionSummary,
                                   onOpenTraining: () =>
                                       _openMemberTraining(member),
                                   onOpenNutrition: () =>
                                       _openMemberMealPlan(member),
-                                  onOpenSessions: () =>
-                                      _openMemberSessions(member),
-                                  onOpenChat: () => _openMemberMessages(member),
                                 ),
                                 if (showHealth)
                                   _HealthDeclarationCard(member: member),
@@ -564,29 +659,6 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                                           decision,
                                           reason,
                                         ),
-                                  )
-                                else if (canRequestTermination)
-                                  MetaGymGlassCard(
-                                    solid: false,
-                                    margin: const EdgeInsets.only(bottom: 12),
-                                    padding: const EdgeInsets.all(14),
-                                    borderColor: colors.error.withValues(
-                                      alpha: 0.42,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        CoachingSecondaryButton(
-                                          label: 'Xin ngừng phụ trách',
-                                          expand: true,
-                                          isDanger: true,
-                                          onPressed: _busy
-                                              ? null
-                                              : _requestTermination,
-                                        ),
-                                      ],
-                                    ),
                                   ),
                                 if (_actionError != null) ...[
                                   CoachingErrorBanner(message: _actionError!),
@@ -614,13 +686,24 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                                               excludeFromSemantics: true,
                                             ),
                                             const SizedBox(width: 7),
-                                            Text(
-                                              'Thành quả học viên',
-                                              style: TextStyle(
-                                                color: colors.textPrimary,
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.w700,
+                                            Flexible(
+                                              child: Text(
+                                                'Thành quả học viên',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: colors.textPrimary,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                               ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            CoachingPill(
+                                              label: '${_outcomes.length}',
+                                              tone: _outcomes.isNotEmpty
+                                                  ? CoachingPillTone.green
+                                                  : CoachingPillTone.neutral,
                                             ),
                                           ],
                                         ),
@@ -734,6 +817,45 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                                         ),
                                       ),
                                 ],
+                                if (openTermination == null &&
+                                    canRequestTermination)
+                                  Padding(
+                                    key: const Key(
+                                      'coach-member-termination-footer',
+                                    ),
+                                    padding: const EdgeInsets.only(
+                                      top: 6,
+                                      bottom: 12,
+                                    ),
+                                    child: OutlinedButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : _requestTermination,
+                                      style: OutlinedButton.styleFrom(
+                                        backgroundColor: Colors.transparent,
+                                        foregroundColor: colors.error,
+                                        side: BorderSide(
+                                          color: colors.error.withValues(
+                                            alpha: 0.48,
+                                          ),
+                                        ),
+                                        minimumSize: const Size(
+                                          double.infinity,
+                                          48,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            MetaGymTheme.radiusGlassDock,
+                                          ),
+                                        ),
+                                        textStyle: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      child: const Text('Xin ngừng phụ trách'),
+                                    ),
+                                  ),
                               ],
                             ],
                           ),
@@ -751,15 +873,11 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
 class _MemberHeroCard extends StatelessWidget {
   const _MemberHeroCard({
     required this.member,
-    required this.onOpenTraining,
-    required this.onOpenNutrition,
     required this.onOpenSessions,
     required this.onOpenChat,
   });
 
   final CoachMemberDetail member;
-  final VoidCallback onOpenTraining;
-  final VoidCallback onOpenNutrition;
   final VoidCallback onOpenSessions;
   final VoidCallback onOpenChat;
 
@@ -768,7 +886,7 @@ class _MemberHeroCard extends StatelessWidget {
     final colors = MetaGymColors.of(context);
     final isActive = member.status == 'ACTIVE';
     return MetaGymHeroGlassCard(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -815,7 +933,7 @@ class _MemberHeroCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textWarmMuted,
-                        fontSize: 12.5,
+                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -832,7 +950,7 @@ class _MemberHeroCard extends StatelessWidget {
               'Mục tiêu: ${member.fitnessGoal}',
               style: TextStyle(
                 color: colors.textPrimary,
-                fontSize: 13.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 height: 1.45,
               ),
@@ -840,24 +958,6 @@ class _MemberHeroCard extends StatelessWidget {
           ],
           if (isActive) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _HeroActionButton(
-                    label: 'Giáo trình',
-                    onTap: onOpenTraining,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _HeroActionButton(
-                    label: 'Thực đơn',
-                    onTap: onOpenNutrition,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -877,6 +977,245 @@ class _MemberHeroCard extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberPlansHubSection extends StatelessWidget {
+  const _MemberPlansHubSection({
+    required this.isActive,
+    required this.plansLoaded,
+    required this.trainingSummary,
+    required this.nutritionSummary,
+    required this.onOpenTraining,
+    required this.onOpenNutrition,
+  });
+
+  final bool isActive;
+  final bool plansLoaded;
+  final _MemberTrainingSummary? trainingSummary;
+  final _MemberNutritionSummary? nutritionSummary;
+  final VoidCallback onOpenTraining;
+  final VoidCallback onOpenNutrition;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+
+    final trainingHasPlan =
+        trainingSummary != null && trainingSummary!.planCount > 0;
+    final trainingStatusLabel = trainingHasPlan
+        ? switch (trainingSummary!.status) {
+            'ACTIVE' => 'Đang áp dụng',
+            'ARCHIVED' => 'Lưu trữ',
+            _ => 'Bản nháp',
+          }
+        : (!isActive ? 'Chỉ xem' : 'Chưa có');
+    final CoachingPillTone trainingStatusTone = trainingHasPlan
+        ? (trainingSummary!.status == 'ACTIVE'
+              ? CoachingPillTone.green
+              : CoachingPillTone.amber)
+        : (!isActive ? CoachingPillTone.amber : CoachingPillTone.neutral);
+
+    final String trainingSubtitle;
+    if (trainingHasPlan) {
+      final parts = <String>[
+        trainingSummary!.activeTitle ?? 'Giáo án tập luyện',
+        if (trainingSummary!.dayCount > 0) '${trainingSummary!.dayCount} ngày',
+        if (trainingSummary!.exerciseCount > 0)
+          '${trainingSummary!.exerciseCount} bài tập',
+      ];
+      trainingSubtitle = parts.join(' · ');
+    } else if (plansLoaded) {
+      trainingSubtitle = isActive
+          ? 'Chưa có giáo án · Chạm để tạo'
+          : 'Chưa có giáo án tập luyện';
+    } else {
+      trainingSubtitle = 'Xem & quản lý giáo án tập luyện';
+    }
+
+    final nutritionHasPlan = nutritionSummary?.hasPlan == true;
+    final nutritionStatusLabel = nutritionHasPlan
+        ? 'Đã thiết lập'
+        : (!isActive ? 'Chỉ xem' : 'Chưa có');
+    final CoachingPillTone nutritionStatusTone = nutritionHasPlan
+        ? CoachingPillTone.green
+        : (!isActive ? CoachingPillTone.amber : CoachingPillTone.neutral);
+
+    final String nutritionSubtitle;
+    if (nutritionHasPlan) {
+      if (nutritionSummary!.itemCount > 0) {
+        nutritionSubtitle =
+            '~${nutritionSummary!.avgKcalPerDay} kcal/ngày · ${nutritionSummary!.dayCount}/7 ngày · ${nutritionSummary!.itemCount} món';
+      } else {
+        nutritionSubtitle = nutritionSummary!.title ?? 'Thực đơn 7 ngày';
+      }
+    } else if (plansLoaded) {
+      nutritionSubtitle = isActive
+          ? 'Chưa có thực đơn · Chạm để tạo'
+          : 'Chưa có thực đơn dinh dưỡng';
+    } else {
+      nutritionSubtitle = 'Xem & quản lý thực đơn 7 ngày';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                const MetaGymIcon(
+                  MetaGymIcons.actionCoachPlans,
+                  size: MetaGymIconSize.xs,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    'Giáo án & Dinh dưỡng',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (!isActive) ...[
+                  const SizedBox(width: 8),
+                  const CoachingPill(
+                    label: 'Chỉ xem',
+                    tone: CoachingPillTone.amber,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          _MemberPlanActionCard(
+            key: const Key('member-detail-training-card'),
+            svgAsset: MetaGymIcons.actionCoachPlans,
+            title: 'Giáo án tập luyện',
+            subtitle: trainingSubtitle,
+            statusLabel: trainingStatusLabel,
+            statusTone: trainingStatusTone,
+            accentColor: MetaGymTheme.brandOrange,
+            onTap: onOpenTraining,
+          ),
+          _MemberPlanActionCard(
+            key: const Key('member-detail-nutrition-card'),
+            svgAsset: MetaGymIcons.actionNutrition,
+            title: 'Thực đơn dinh dưỡng',
+            subtitle: nutritionSubtitle,
+            statusLabel: nutritionStatusLabel,
+            statusTone: nutritionStatusTone,
+            accentColor: colors.success,
+            onTap: onOpenNutrition,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MemberPlanActionCard extends StatelessWidget {
+  const _MemberPlanActionCard({
+    required this.svgAsset,
+    required this.title,
+    required this.subtitle,
+    required this.statusLabel,
+    required this.statusTone,
+    required this.accentColor,
+    required this.onTap,
+    super.key,
+  });
+
+  final String svgAsset;
+  final String title;
+  final String subtitle;
+  final String statusLabel;
+  final CoachingPillTone statusTone;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return MetaGymGlassCard(
+      solid: false,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: isLight ? 0.10 : 0.14),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: accentColor.withValues(alpha: isLight ? 0.30 : 0.36),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: MetaGymIcon(
+              svgAsset,
+              size: MetaGymIconSize.sm,
+              excludeFromSemantics: true,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CoachingPill(label: statusLabel, tone: statusTone),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textWarmMuted,
+                    fontSize: 12,
+                    height: 1.38,
+                    fontFeatures: MetaGymTheme.tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: colors.textSecondary,
+          ),
         ],
       ),
     );
@@ -945,14 +1284,52 @@ class _HealthDeclarationCard extends StatelessWidget {
     return w / (meters * meters);
   }
 
+  ({String label, CoachingPillTone tone}) _bmiMeta(double bmi) {
+    if (bmi < 18.5) {
+      return (label: 'Thiếu cân', tone: CoachingPillTone.info);
+    }
+    if (bmi < 23.0) {
+      return (label: 'Cân đối', tone: CoachingPillTone.green);
+    }
+    if (bmi < 25.0) {
+      return (label: 'Thừa cân', tone: CoachingPillTone.amber);
+    }
+    return (label: 'Béo phì', tone: CoachingPillTone.coral);
+  }
+
+  ({double minKg, double maxKg})? get _idealWeightRange {
+    final h = member.heightCm;
+    if (h == null || h <= 0) return null;
+    final meters = h / 100;
+    final m2 = meters * meters;
+    return (minKg: 18.5 * m2, maxKg: 22.9 * m2);
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
     final bmi = _computedBmi;
+    final bmiInfo = bmi != null ? _bmiMeta(bmi) : null;
+    final idealRange = _idealWeightRange;
     final hasBodyMetrics =
         member.heightCm != null ||
         member.weightKg != null ||
         member.bodyFatPercent != null;
+    final hasBodyComp =
+        member.weightKg != null &&
+        member.weightKg! > 0 &&
+        member.bodyFatPercent != null &&
+        member.bodyFatPercent! >= 0 &&
+        member.bodyFatPercent! <= 100;
+    final fatMassKg = hasBodyComp
+        ? member.weightKg! * (member.bodyFatPercent! / 100)
+        : null;
+    final leanMassKg = hasBodyComp && fatMassKg != null
+        ? member.weightKg! - fatMassKg
+        : null;
+    final hasHealthNote = member.healthNotes?.trim().isNotEmpty == true;
+    final hasInjuryNote = member.injuryNotes?.trim().isNotEmpty == true;
+    final completedAt = member.healthDeclarationCompletedAt?.trim();
 
     return MetaGymGlassCard(
       solid: false,
@@ -981,11 +1358,11 @@ class _HealthDeclarationCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (bmi != null) ...[
+              if (bmi != null && bmiInfo != null) ...[
                 const SizedBox(width: 8),
                 CoachingPill(
                   label: 'BMI ${bmi.toStringAsFixed(1)}',
-                  tone: CoachingPillTone.green,
+                  tone: bmiInfo.tone,
                 ),
               ],
             ],
@@ -1044,39 +1421,154 @@ class _HealthDeclarationCard extends StatelessWidget {
               ),
             ),
           ],
+          if (bmi != null && bmiInfo != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: colors.metricPanelBg,
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: colors.metricPanelBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        'Phân loại: ${bmiInfo.label}',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (idealRange != null)
+                        Text(
+                          'Mức chuẩn ${idealRange.minKg.toStringAsFixed(1)}–${idealRange.maxKg.toStringAsFixed(1)} kg',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 11.5,
+                            fontFeatures: MetaGymTheme.tabularFigures,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _BmiScaleBar(bmi: bmi),
+                ],
+              ),
+            ),
+          ],
+          if (leanMassKg != null && fatMassKg != null) ...[
+            const SizedBox(height: 8),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: MetaGymMetricPanel(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 9,
+                      ),
+                      child: _BodyMetricCell(
+                        label: 'Khối lượng cơ nạc',
+                        value: '${leanMassKg.toStringAsFixed(1)} kg',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: MetaGymMetricPanel(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 9,
+                      ),
+                      child: _BodyMetricCell(
+                        label: 'Khối lượng mỡ',
+                        value: '${fatMassKg.toStringAsFixed(1)} kg',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Divider(
             color: colors.metricPanelBorder.withValues(alpha: 0.45),
             height: 20,
           ),
-          _HealthInfoLine(
-            text:
-                'Bệnh nền: ${member.healthNotes?.isNotEmpty == true ? member.healthNotes : 'Không'}',
-          ),
-          if (member.injuryNotes?.isNotEmpty == true)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 4),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: colors.metricPanelBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: colors.warning.withValues(alpha: 0.55),
-                ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: colors.metricPanelBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: hasHealthNote
+                    ? colors.warning.withValues(alpha: 0.55)
+                    : colors.metricPanelBorder,
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Bệnh nền: ${hasHealthNote ? member.healthNotes!.trim() : 'Không'}',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CoachingPill(
+                  label: hasHealthNote ? 'Cần lưu ý' : 'An toàn',
+                  tone: hasHealthNote
+                      ? CoachingPillTone.amber
+                      : CoachingPillTone.green,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: colors.metricPanelBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: hasInjuryNote
+                    ? colors.warning.withValues(alpha: 0.55)
+                    : colors.metricPanelBorder,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasInjuryNote) ...[
                   const MetaGymIcon(
                     MetaGymIcons.healthInjury,
                     size: MetaGymIconSize.xs,
                     excludeFromSemantics: true,
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (hasInjuryNote) ...[
                         Text(
                           'Lưu ý chấn thương',
                           style: TextStyle(
@@ -1086,24 +1578,119 @@ class _HealthDeclarationCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          'Chấn thương: ${member.injuryNotes}',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 12.5,
-                            height: 1.4,
-                          ),
-                        ),
                       ],
-                    ),
+                      Text(
+                        'Chấn thương: ${hasInjuryNote ? member.injuryNotes!.trim() : 'Không'}',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                CoachingPill(
+                  label: hasInjuryNote ? 'Cần lưu ý' : 'An toàn',
+                  tone: hasInjuryNote
+                      ? CoachingPillTone.amber
+                      : CoachingPillTone.green,
+                ),
+              ],
+            ),
+          ),
+          if (completedAt != null && completedAt.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Khai báo ngày ${formatVietnamDate(completedAt)}',
+              style: TextStyle(
+                color: colors.textSecondary,
+                fontSize: 11.5,
+                fontFeatures: MetaGymTheme.tabularFigures,
               ),
-            )
-          else
-            const _HealthInfoLine(text: 'Chấn thương: Không'),
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _BmiScaleBar extends StatelessWidget {
+  const _BmiScaleBar({required this.bmi});
+
+  final double bmi;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final progress = ((bmi - 15.0) / 20.0).clamp(0.03, 0.97).toDouble();
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final markerLeft = (width * progress - 5).clamp(0.0, width - 10);
+        return SizedBox(
+          height: 14,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 35,
+                      child: Container(
+                        height: 6,
+                        color: colors.info.withValues(alpha: 0.72),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 45,
+                      child: Container(
+                        height: 6,
+                        color: colors.success.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 20,
+                      child: Container(
+                        height: 6,
+                        color: colors.warning.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 50,
+                      child: Container(
+                        height: 6,
+                        color: colors.error.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: markerLeft,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: colors.textPrimary,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: MetaGymTheme.brandOrange,
+                      width: 2,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1139,29 +1726,6 @@ class _BodyMetricCell extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _HealthInfoLine extends StatelessWidget {
-  const _HealthInfoLine({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = MetaGymColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: colors.textWarmMuted,
-          fontSize: 13.5,
-          height: 1.45,
-          fontFeatures: MetaGymTheme.tabularFigures,
-        ),
-      ),
     );
   }
 }
@@ -1295,32 +1859,47 @@ InputDecoration _adaptiveInputDecoration(
   );
 }
 
-class _CreateOutcomeDialog extends StatefulWidget {
-  const _CreateOutcomeDialog({
+class _CreateOutcomeSheet extends StatefulWidget {
+  const _CreateOutcomeSheet({
     required this.memberId,
     required this.api,
     required this.picker,
+    this.member,
   });
 
   final String memberId;
   final CoachOutcomeApi api;
   final ProgressPhotoPicker picker;
+  final CoachMemberDetail? member;
 
   @override
-  State<_CreateOutcomeDialog> createState() => _CreateOutcomeDialogState();
+  State<_CreateOutcomeSheet> createState() => _CreateOutcomeSheetState();
 }
 
-class _CreateOutcomeDialogState extends State<_CreateOutcomeDialog> {
-  final _goal = TextEditingController();
-  final _weeks = TextEditingController(text: '12');
-  final _beforeWeight = TextEditingController();
-  final _afterWeight = TextEditingController();
-  final _beforeFat = TextEditingController();
-  final _afterFat = TextEditingController();
+class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
+  late final TextEditingController _goal = TextEditingController(
+    text: widget.member?.fitnessGoal?.trim() ?? '',
+  );
+  late final TextEditingController _weeks = TextEditingController(text: '12');
+  late final TextEditingController _beforeWeight = TextEditingController(
+    text: _formatInitNum(widget.member?.weightKg),
+  );
+  late final TextEditingController _afterWeight = TextEditingController();
+  late final TextEditingController _beforeFat = TextEditingController(
+    text: _formatInitNum(widget.member?.bodyFatPercent),
+  );
+  late final TextEditingController _afterFat = TextEditingController();
   SelectedProgressImage? _beforePhoto;
   SelectedProgressImage? _afterPhoto;
   bool _saving = false;
   String? _error;
+
+  static String _formatInitNum(double? val) {
+    if (val == null || val <= 0) return '';
+    return val == val.roundToDouble()
+        ? val.round().toString()
+        : val.toStringAsFixed(1);
+  }
 
   @override
   void dispose() {
@@ -1424,224 +2003,547 @@ class _CreateOutcomeDialogState extends State<_CreateOutcomeDialog> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = MetaGymColors.of(context);
-    return AlertDialog(
-      backgroundColor: colors.overlayGlass,
-      surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
-        side: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
+  String _formatSigned(double diff, String unit) {
+    final abs = diff.abs();
+    final clean = abs == abs.roundToDouble()
+        ? abs.round().toString()
+        : abs.toStringAsFixed(1);
+    final sign = diff > 0 ? '+' : (diff < 0 ? '-' : '');
+    return '$sign$clean$unit';
+  }
+
+  Widget _buildTransformationStrip(MetaGymColors colors) {
+    final bw = _parseNumber(_beforeWeight.text);
+    final aw = _parseNumber(_afterWeight.text);
+    final bf = _parseNumber(_beforeFat.text);
+    final af = _parseNumber(_afterFat.text);
+    final weeks = int.tryParse(_weeks.text.trim());
+
+    final hasWeightPair = bw != null && bw > 0 && aw != null && aw > 0;
+    final hasFatPair = bf != null && af != null;
+    if (!hasWeightPair && !hasFatPair) {
+      return const SizedBox.shrink();
+    }
+
+    final parts = <String>[];
+    if (hasWeightPair) {
+      final delta = aw - bw;
+      parts.add(
+        '${CoachOutcomeCase.formatNumber(bw)} → ${CoachOutcomeCase.formatNumber(aw)} kg (${_formatSigned(delta, ' kg')})',
+      );
+    }
+    if (hasFatPair) {
+      final delta = af - bf;
+      parts.add(
+        '${CoachOutcomeCase.formatNumber(bf)}% → ${CoachOutcomeCase.formatNumber(af)}% (${_formatSigned(delta, '% mỡ')})',
+      );
+    }
+    if (weeks != null && weeks > 0) {
+      parts.add('$weeks tuần');
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: MetaGymTheme.brandOrange.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(
+          color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
+        ),
       ),
-      title: Text(
-        'Gửi thành quả học viên',
+      child: Row(
+        children: [
+          const MetaGymIcon(
+            MetaGymIcons.coachAchievement,
+            size: MetaGymIconSize.sm,
+            excludeFromSemantics: true,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              parts.join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                fontFeatures: MetaGymTheme.tabularFigures,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionLabel(MetaGymColors colors, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        title,
         style: TextStyle(
-          color: colors.textPrimary,
-          fontSize: 18,
+          color: colors.textSecondary,
+          fontSize: 12.5,
           fontWeight: FontWeight.w700,
         ),
       ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const Key('outcome-goal'),
-              controller: _goal,
-              cursorColor: MetaGymTheme.brandOrange,
-              style: TextStyle(color: colors.textPrimary),
-              decoration: _adaptiveInputDecoration(
-                colors,
-                label: 'Mục tiêu tập luyện',
-              ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.90;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Container(
+          decoration: BoxDecoration(
+            color: colors.overlayGlass,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(MetaGymTheme.radiusGlassDock),
             ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('outcome-weeks'),
-              controller: _weeks,
-              cursorColor: MetaGymTheme.brandOrange,
-              keyboardType: TextInputType.number,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontFeatures: MetaGymTheme.tabularFigures,
-              ),
-              decoration: _adaptiveInputDecoration(
-                colors,
-                label: 'Số tuần đồng hành',
-              ),
+            border: Border(
+              top: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
+              left: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
+              right: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('outcome-before-weight'),
-                    controller: _beforeWeight,
-                    cursorColor: MetaGymTheme.brandOrange,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                    decoration: _adaptiveInputDecoration(
-                      colors,
-                      label: 'Trước (kg)',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const Key('outcome-after-weight'),
-                    controller: _afterWeight,
-                    cursorColor: MetaGymTheme.brandOrange,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                    decoration: _adaptiveInputDecoration(
-                      colors,
-                      label: 'Sau (kg)',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('outcome-before-fat'),
-                    controller: _beforeFat,
-                    cursorColor: MetaGymTheme.brandOrange,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                    decoration: _adaptiveInputDecoration(
-                      colors,
-                      label: '% mỡ trước · tùy chọn',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const Key('outcome-after-fat'),
-                    controller: _afterFat,
-                    cursorColor: MetaGymTheme.brandOrange,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
-                    decoration: _adaptiveInputDecoration(
-                      colors,
-                      label: '% mỡ sau · tùy chọn',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _saving ? null : () => _pickPhoto(true),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      backgroundColor: colors.metricPanelBg,
-                      minimumSize: const Size(48, 48),
-                      side: BorderSide(
-                        color: _beforePhoto != null
-                            ? colors.success
-                            : colors.metricPanelBorder,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 8, 8),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: colors.metricPanelBorder,
+                        borderRadius: BorderRadius.circular(999),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          MetaGymTheme.radiusInput,
+                    ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: MetaGymTheme.brandOrange.withValues(
+                              alpha: 0.16,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: MetaGymTheme.brandOrange.withValues(
+                                alpha: 0.42,
+                              ),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: const MetaGymIcon(
+                            MetaGymIcons.outcomeConsentBadge,
+                            size: MetaGymIconSize.sm,
+                            excludeFromSemantics: true,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Text(
+                            'Gửi thành quả học viên',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton(
+                            tooltip: 'Đóng',
+                            onPressed: _saving
+                                ? null
+                                : () => Navigator.pop(context),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: colors.metricPanelBorder.withValues(alpha: 0.45),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildTransformationStrip(colors),
+                      _buildSectionLabel(colors, 'Hành trình & Mục tiêu'),
+                      TextField(
+                        key: const Key('outcome-goal'),
+                        controller: _goal,
+                        cursorColor: MetaGymTheme.brandOrange,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: _adaptiveInputDecoration(
+                          colors,
+                          label: 'Mục tiêu tập luyện',
                         ),
                       ),
-                    ),
-                    child: Text(
-                      _beforePhoto == null ? 'Ảnh trước' : 'Đã chọn trước',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: _saving ? null : () => _pickPhoto(false),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      backgroundColor: colors.metricPanelBg,
-                      minimumSize: const Size(48, 48),
-                      side: BorderSide(
-                        color: _afterPhoto != null
-                            ? colors.success
-                            : colors.metricPanelBorder,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(
-                          MetaGymTheme.radiusInput,
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('outcome-weeks'),
+                        controller: _weeks,
+                        cursorColor: MetaGymTheme.brandOrange,
+                        keyboardType: TextInputType.number,
+                        onChanged: (_) => setState(() {}),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: MetaGymTheme.tabularFigures,
+                        ),
+                        decoration: _adaptiveInputDecoration(
+                          colors,
+                          label: 'Số tuần đồng hành',
                         ),
                       ),
-                    ),
-                    child: Text(
-                      _afterPhoto == null ? 'Ảnh sau' : 'Đã chọn sau',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(colors, 'Cân nặng (kg)'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('outcome-before-weight'),
+                              controller: _beforeWeight,
+                              cursorColor: MetaGymTheme.brandOrange,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) => setState(() {}),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                              decoration: _adaptiveInputDecoration(
+                                colors,
+                                label: 'Trước (kg)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('outcome-after-weight'),
+                              controller: _afterWeight,
+                              cursorColor: MetaGymTheme.brandOrange,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) => setState(() {}),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                              decoration: _adaptiveInputDecoration(
+                                colors,
+                                label: 'Sau (kg)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(colors, 'Tỷ lệ mỡ (%) · tùy chọn'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('outcome-before-fat'),
+                              controller: _beforeFat,
+                              cursorColor: MetaGymTheme.brandOrange,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) => setState(() {}),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                              decoration: _adaptiveInputDecoration(
+                                colors,
+                                label: 'Trước (%)',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              key: const Key('outcome-after-fat'),
+                              controller: _afterFat,
+                              cursorColor: MetaGymTheme.brandOrange,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              onChanged: (_) => setState(() {}),
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                              decoration: _adaptiveInputDecoration(
+                                colors,
+                                label: 'Sau (%)',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _buildSectionLabel(
+                        colors,
+                        'Ảnh đối chiếu Trước / Sau · tùy chọn',
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _OutcomePhotoSlot(
+                              label: 'Ảnh trước',
+                              photo: _beforePhoto,
+                              disabled: _saving,
+                              onPick: () => _pickPhoto(true),
+                              onClear: () =>
+                                  setState(() => _beforePhoto = null),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _OutcomePhotoSlot(
+                              label: 'Ảnh sau',
+                              photo: _afterPhoto,
+                              disabled: _saving,
+                              onPick: () => _pickPhoto(false),
+                              onClear: () =>
+                                  setState(() => _afterPhoto = null),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 10),
+                        CoachingErrorBanner(message: _error!),
+                      ],
+                    ],
                   ),
                 ),
-              ],
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              CoachingErrorBanner(message: _error!),
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: colors.metricPanelBorder.withValues(alpha: 0.45),
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                  child: Row(
+                    children: [
+                      TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.pop(context),
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.textWarmMuted,
+                          minimumSize: const Size(64, 48),
+                        ),
+                        child: const Text('Hủy'),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: FilledButton(
+                            onPressed: _saving ? null : _submit,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: MetaGymTheme.brandOrange,
+                              foregroundColor: MetaGymTheme.onPrimary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  MetaGymTheme.radiusInput,
+                                ),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            child: Text(
+                              _saving ? 'Đang gửi...' : 'Gửi học viên duyệt',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
-          ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.pop(context),
-          style: TextButton.styleFrom(
-            foregroundColor: colors.textWarmMuted,
-            minimumSize: const Size(48, 48),
-          ),
-          child: const Text('Hủy'),
+    );
+  }
+}
+
+class _OutcomePhotoSlot extends StatelessWidget {
+  const _OutcomePhotoSlot({
+    required this.label,
+    required this.photo,
+    required this.disabled,
+    required this.onPick,
+    required this.onClear,
+  });
+
+  final String label;
+  final SelectedProgressImage? photo;
+  final bool disabled;
+  final VoidCallback onPick;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final selected = photo;
+    return Container(
+      height: 104,
+      decoration: BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: selected != null ? colors.success : colors.metricPanelBorder,
         ),
-        FilledButton(
-          onPressed: _saving ? null : _submit,
-          style: FilledButton.styleFrom(
-            backgroundColor: MetaGymTheme.primary,
-            foregroundColor: MetaGymTheme.onPrimary,
-            minimumSize: const Size(48, 48),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: selected == null
+          ? MetaGymTap(
+              onTap: disabled ? null : onPick,
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.add_a_photo_outlined,
+                      size: 22,
+                      color: colors.primaryText,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Chạm để chọn',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Stack(
+              fit: StackFit.expand,
+              children: [
+                MetaGymTap(
+                  onTap: disabled ? null : onPick,
+                  child: Image.memory(selected.bytes, fit: BoxFit.cover),
+                ),
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: MetaGymTheme.scrim,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 2,
+                  top: 2,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      tooltip: 'Xóa ảnh',
+                      onPressed: disabled ? null : onClear,
+                      style: IconButton.styleFrom(
+                        backgroundColor: MetaGymTheme.scrim,
+                      ),
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          child: Text(_saving ? 'Đang gửi...' : 'Gửi học viên duyệt'),
-        ),
-      ],
     );
   }
 }

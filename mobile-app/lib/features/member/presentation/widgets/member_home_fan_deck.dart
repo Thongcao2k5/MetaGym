@@ -28,10 +28,7 @@ class MemberHomeFanDeck extends StatefulWidget {
       durationDays: 30,
       status: 'ACTIVE',
       cardTier: 'BRONZE',
-      cardHighlights: [
-        'Quẹt thẻ NFC vào phòng tập',
-        'Tủ khóa cá nhân',
-      ],
+      cardHighlights: ['Quẹt thẻ NFC vào phòng tập', 'Tủ khóa cá nhân'],
     ),
     MembershipPlan(
       id: 'preview-silver',
@@ -40,11 +37,7 @@ class MemberHomeFanDeck extends StatefulWidget {
       durationDays: 90,
       status: 'ACTIVE',
       cardTier: 'SILVER',
-      cardHighlights: [
-        'Quẹt thẻ NFC',
-        'Tặng 1 lần InBody',
-        'Giảm 3% PT',
-      ],
+      cardHighlights: ['Quẹt thẻ NFC', 'Tặng 1 lần InBody', 'Giảm 3% PT'],
     ),
     MembershipPlan(
       id: 'preview-gold',
@@ -498,8 +491,11 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                 ),
               ),
               const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 14,
+                runSpacing: 8,
                 children: [
                   if (len > 1) ...[
                     Row(
@@ -532,7 +528,6 @@ class _MemberHomeFanDeckState extends State<MemberHomeFanDeck> {
                         );
                       }),
                     ),
-                    const SizedBox(width: 14),
                   ],
                   Material(
                     color: Colors.transparent,

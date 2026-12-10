@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/calls/presentation/calls_page.dart';
@@ -818,17 +819,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
                     ),
                     const SizedBox(height: 10),
                     if (_loading && widget.isActive)
-                      MetaGymGlassCard(
-                        solid: !_resolveCoachHeader(context),
-                        child: const SizedBox(
-                          height: 140,
-                          child: Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
-                              strokeWidth: 2.4,
-                            ),
-                          ),
-                        ),
+                      MetaGymListSkeleton(
+                        itemCount: 4,
+                        solid: false,
                       )
                     else if (_error != null && !_usingMockShowcase)
                       _buildErrorCard(colors)
@@ -925,10 +918,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     String initials,
   ) {
     return MetaGymBrandHeader(
-      eyebrow: 'META GYM',
       title: 'Tin nhắn',
-      subtitle: 'Trao đổi cùng Coach & hỗ trợ',
-      inlineSubtitle: true,
       actions: [
         MetaGymCircleIconButton(
           svgAsset: _showSearch
@@ -997,9 +987,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     );
 
     return MetaGymBrandHeader(
-      eyebrow: 'META GYM · COACH',
       title: 'Tin nhắn',
-      subtitle: 'Trao đổi cùng học viên & hỗ trợ',
       leading: canPop
           ? MetaGymCircleIconButton(
               svgAsset: MetaGymIcons.commonBack,
@@ -1059,7 +1047,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     required bool useCoachHeader,
   }) {
     return MetaGymGlassCard(
-      solid: !_resolveCoachHeader(context),
+      solid: false,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       child: Row(
         children: [
@@ -1347,7 +1335,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
   }) {
     final unread = thread.conversation.unreadCount;
     return MetaGymGlassCard(
-      solid: !_resolveCoachHeader(context),
+      solid: false,
       margin: const EdgeInsets.only(bottom: 8),
       onTap: () => _openMockThread(thread, isCoach: useCoachHeader),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1491,7 +1479,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final timeLabel = item.formatLastMessageTime();
 
     return MetaGymGlassCard(
-      solid: !isFeatured && !_resolveCoachHeader(context),
+      solid: false,
       featured: isFeatured,
       margin: const EdgeInsets.only(bottom: 8),
       onTap: () => _openRealConversation(item, isCoach: useCoachHeader),
@@ -1640,7 +1628,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
 
   Widget _buildErrorCard(MetaGymColors colors) {
     return MetaGymGlassCard(
-      solid: !_resolveCoachHeader(context),
+      solid: false,
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -1693,7 +1681,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     required String subtitle,
   }) {
     return MetaGymGlassCard(
-      solid: !_resolveCoachHeader(context),
+      solid: false,
       padding: const EdgeInsets.all(28),
       child: Center(
         child: Column(

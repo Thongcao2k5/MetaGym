@@ -35,7 +35,7 @@ void main() {
 
   group('5.11 SecurityAccountDetailPage preview sync & interactions', () {
     testWidgets(
-      'matches preview 5.11 cards, SVG icons, biometric modal, password validation, and sign-out',
+      'shows only available security features and preserves password validation and sign-out',
       (tester) async {
         tester.view.physicalSize = const Size(393, 852);
         tester.view.devicePixelRatio = 1.0;
@@ -65,7 +65,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Header + Hero account card + Biometric card + Password card
-        expect(find.text('TÀI KHOẢN & THIẾT BỊ'), findsOneWidget);
+        expect(find.text('TÀI KHOẢN & THIẾT BỊ'), findsNothing);
         expect(find.text('Bảo mật & Tài khoản'), findsOneWidget);
         expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
         expect(find.text('minhquan@metagym.vn'), findsOneWidget);
@@ -74,10 +74,12 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Sinh trắc học'), findsOneWidget);
-        expect(find.text('● Chưa bật'), findsOneWidget);
-        expect(find.text('Đăng nhập Face ID / Vân tay'), findsOneWidget);
-        expect(find.text('Xác thực khi thanh toán'), findsOneWidget);
-        expect(find.text('Thiết lập Face ID / Vân tay'), findsOneWidget);
+        expect(
+          find.text('Sinh trắc học chưa khả dụng cho tài khoản này.'),
+          findsOneWidget,
+        );
+        expect(find.byType(Switch), findsNothing);
+        expect(find.text('Thiết lập Face ID / Vân tay'), findsNothing);
         expect(find.text('Đổi mật khẩu đăng nhập'), findsOneWidget);
         expect(find.text('Cập nhật mật khẩu'), findsOneWidget);
 
@@ -93,42 +95,9 @@ void main() {
         expect(iconAssets, contains(MetaGymIcons.commonBack));
         expect(iconAssets, contains(MetaGymIcons.settingSecurityShield));
         expect(iconAssets, contains(MetaGymIcons.authFaceId));
-        expect(iconAssets, contains(MetaGymIcons.authFingerprint));
         expect(iconAssets, contains(MetaGymIcons.settingPasswordKey));
         expect(iconAssets, contains(MetaGymIcons.authShowPassword));
         expect(iconAssets, contains(MetaGymIcons.settingLogout));
-
-        // Biometric setup flow via switch -> choose Vân tay -> verify
-        await tester.tap(find.byKey(const Key('security-bio-login-toggle')));
-        await tester.pumpAndSettle();
-        expect(find.text('Kích hoạt Face ID'), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('bio-modal-method-fingerprint')));
-        await tester.pumpAndSettle();
-        expect(find.text('Kích hoạt Vân tay'), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('bio-modal-verify-btn')));
-        await tester.pumpAndSettle();
-        expect(find.text('● Đang bật (Vân tay)'), findsOneWidget);
-        expect(toasts.last, 'Đã bật đăng nhập bằng Vân tay');
-
-        // Turning off biometric switch updates status pill back to Chưa bật
-        await tester.tap(find.byKey(const Key('security-bio-login-toggle')));
-        await tester.pumpAndSettle();
-        expect(find.text('● Chưa bật'), findsOneWidget);
-        expect(toasts.last, 'Đã tắt đăng nhập Sinh trắc học');
-
-        // Payment biometric toggle starts ON and can be toggled
-        final paySwitchBefore = tester.widget<Switch>(
-          find.byKey(const Key('security-bio-payment-toggle')),
-        );
-        expect(paySwitchBefore.value, isTrue);
-        await tester.tap(find.byKey(const Key('security-bio-payment-toggle')));
-        await tester.pumpAndSettle();
-        final paySwitchAfter = tester.widget<Switch>(
-          find.byKey(const Key('security-bio-payment-toggle')),
-        );
-        expect(paySwitchAfter.value, isFalse);
 
         // Password validation: empty -> weak -> same as old -> mismatch -> valid
         await tester.tap(find.byKey(const Key('security-update-password-btn')));
@@ -222,7 +191,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('BẢO VỆ DỮ LIỆU'), findsOneWidget);
+        expect(find.text('BẢO VỆ DỮ LIỆU'), findsNothing);
         expect(find.text('Quyền riêng tư & Chia sẻ'), findsOneWidget);
         expect(find.text('Chia sẻ chỉ số & Ảnh tiến độ'), findsOneWidget);
         expect(find.text('Chia sẻ nhật ký dinh dưỡng'), findsOneWidget);
@@ -300,7 +269,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('TÙY CHỈNH TRẢI NGHIỆM'), findsOneWidget);
+        expect(find.text('TÙY CHỈNH TRẢI NGHIỆM'), findsNothing);
         expect(find.text('Cài đặt ứng dụng'), findsOneWidget);
         expect(find.text('Giao diện hiển thị'), findsOneWidget);
         expect(find.text('Tối · Futuristic Performance Glass'), findsOneWidget);
@@ -426,10 +395,7 @@ void main() {
           greaterThanOrEqualTo(4.5),
         );
         expect(
-          _contrastRatio(
-            MetaGymTheme.onPrimary,
-            MetaGymTheme.lightPrimaryText,
-          ),
+          _contrastRatio(MetaGymTheme.onPrimary, MetaGymTheme.lightPrimaryText),
           greaterThanOrEqualTo(4.5),
         );
 
@@ -487,8 +453,43 @@ void main() {
               ),
             )
             .first;
-        final decoration = selectedSegmentContainer.decoration as BoxDecoration?;
+        final decoration =
+            selectedSegmentContainer.decoration as BoxDecoration?;
         expect(decoration?.color, MetaGymTheme.brandOrangeAccessible);
+      },
+    );
+
+    testWidgets(
+      'keeps pinned bottom CTA dock transparent over background in Light and Dark themes',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          await tester.pumpWidget(
+            wrapScreen(
+              brightness: brightness,
+              child: AppSettingsDetailPage(
+                unitSystem: 'cm / kg',
+                workoutReminderEnabled: true,
+                reminderTime: '18:00',
+                onSave: (_, _, _) {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final dockFinder = find.byKey(
+            const Key('profile-subpage-bottom-dock'),
+          );
+          expect(dockFinder, findsOneWidget);
+          final dockContainer = tester.widget<Container>(dockFinder);
+          expect(dockContainer.decoration, isNull);
+          expect(dockContainer.color, Colors.transparent);
+          expect(find.byKey(const Key('app-settings-save-btn')), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });
@@ -508,7 +509,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('META GYM CENTER'), findsOneWidget);
+        expect(find.text('META GYM CENTER'), findsNothing);
         expect(find.text('Phòng tập & Hỗ trợ'), findsOneWidget);
         expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
         expect(find.text('MG'), findsOneWidget);
@@ -537,14 +538,19 @@ void main() {
         await tester.tap(find.byKey(const Key('support-contact-btn')));
         await tester.pumpAndSettle();
         expect(find.text('Liên hệ Hỗ trợ Meta Gym'), findsOneWidget);
-        expect(find.text('● Trực tuyến'), findsOneWidget);
-        expect(find.text('Chat trực tuyến với CSKH'), findsOneWidget);
+        expect(find.text('● Trực tuyến'), findsNothing);
+        expect(find.text('Chat CSKH · Chưa khả dụng'), findsOneWidget);
+        expect(find.text('Phản hồi nhanh trong ~2 phút'), findsNothing);
         expect(find.text('Gọi Hotline 1900 6868'), findsOneWidget);
         expect(find.text('Gửi Email CSKH'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('support-channel-chat')));
         await tester.pumpAndSettle();
-        expect(toasts.last, 'Đã mở phòng chat Hỗ trợ Meta Gym');
+        expect(
+          toasts.last,
+          'Chat CSKH chưa khả dụng. Vui lòng gọi hotline hoặc gửi email.',
+        );
+        expect(toasts, isNot(contains('Đã mở phòng chat Hỗ trợ Meta Gym')));
 
         // Re-open and test Hotline channel
         await tester.tap(find.byKey(const Key('support-contact-btn')));
@@ -620,7 +626,7 @@ void main() {
     }
     for (final brightness in [Brightness.dark, Brightness.light]) {
       testWidgets(
-        '5.11 biometric setup modal & 5.14 support modal render without overflow at 375px brightness=$brightness scale=1.3',
+        '5.11 security & 5.14 support modal render without overflow at 375px brightness=$brightness scale=1.3',
         (tester) async {
           tester.view.physicalSize = const Size(375, 812);
           tester.view.devicePixelRatio = 1.0;
@@ -643,15 +649,11 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          await tester.ensureVisible(
-            find.byKey(const Key('security-bio-setup-btn')),
+          expect(
+            find.text('Sinh trắc học chưa khả dụng cho tài khoản này.'),
+            findsOneWidget,
           );
-          await tester.tap(find.byKey(const Key('security-bio-setup-btn')));
-          await tester.pumpAndSettle();
-          expect(find.text('Kích hoạt Face ID'), findsOneWidget);
           expect(tester.takeException(), isNull);
-          await tester.tap(find.byKey(const Key('bio-modal-cancel-btn')));
-          await tester.pumpAndSettle();
 
           await tester.pumpWidget(
             wrapScreen(

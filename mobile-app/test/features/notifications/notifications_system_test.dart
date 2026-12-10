@@ -37,7 +37,17 @@ void main() {
     );
     expect(
       resolveNotificationRoute(training, UserRole.coach),
-      '/coach/features/training',
+      '/coach/features/members',
+    );
+    const trainingWithMember = AppNotification(
+      id: '1b',
+      kind: 'TRAINING_PLAN_UPDATED',
+      category: NotificationCategory.training,
+      metadata: {'memberId': 'm-42'},
+    );
+    expect(
+      resolveNotificationRoute(trainingWithMember, UserRole.coach),
+      '/coach/features/members?memberId=m-42',
     );
 
     const booked = AppNotification(
@@ -493,7 +503,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tất cả cập nhật & nhắc lịch'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-training')), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-message')), findsOneWidget);
       expect(find.byKey(const Key('notif-filter-system')), findsOneWidget);

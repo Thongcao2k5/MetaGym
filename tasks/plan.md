@@ -216,3 +216,25 @@ nếu có sửa lỗi. Chỉ tích ô T23-C/D/E khi có thao tác UI thật và 
 API/DB, không suy diễn từ integration test đã đạt. Không đụng database demo,
 không push hoặc merge trong lượt kiểm thử.
 
+
+
+## Bổ sung 30/11/2026 — hoàn thiện API Coach sau merge
+
+Phần này chi tiết hóa công việc Coach còn lại của cùng kế hoạch MVP; giữ nguyên
+các phần và bằng chứng lịch sử phía trên. Nền hiện tại là `b7a63fe` tại
+`F:/MetaGym`, nhánh `feature/mobile/coach-experience`.
+
+Kế hoạch triển khai và ma trận API: [Bàn giao Anti — Coach API](coach-api-integration-2026-11-30.md).
+Checklist theo dõi: mục cùng ngày ở [todo.md](todo.md).
+
+Anti làm CAPI-00–03 (contract, stack test, quote/loyalty, fixtures và login UI),
+bàn giao Codex Checkpoint A; sau đó làm 04–07 (học viên/lịch/giáo án/thực đơn),
+Checkpoint B; 08–12 (termination/outcomes, chat, calls, AI/push, profile/catalog),
+Checkpoint C; cuối cùng 13–14 (hồi quy và chuẩn bị phát hành). Mỗi luồng cần
+UI + API + DB, provider thật được ghi riêng; GET danh sách rỗng không đủ nghiệm thu.
+
+Thiếu hụt runtime đã xác nhận trên Render: GET `/coach-payment-holds/quote`
+trả 422; GET `/loyalty/me`, `/loyalty/rewards`, `/loyalty/redemptions/me` trả 404.
+Các endpoint đã có ở local; chưa có bằng chứng phải tạo lại API quản lý Coach
+chính. Chi tiết kiểm chứng, API chưa thử và giới hạn V1/V2 nằm trong tài liệu bàn giao.
+Không push/deploy hoặc thay đổi dữ liệu production trong bước lập kế hoạch.

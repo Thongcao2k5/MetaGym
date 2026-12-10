@@ -292,7 +292,7 @@ test('T17 Exercises tab renders equipmentName (never raw UUID), server-side filt
   assert.equal(postReq.body.safetyNotes, 'Luôn khóa kẹp tạ 2 đầu.');
 });
 
-test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId while keeping Counter QR print & rotate intact', async () => {
+test('T17 Gym Profile page focuses on gym details + cover upload and links to dedicated Face ID Check-in page', async () => {
   const env = createDomEnvironment({ hash: '#/admin/gym', token: 'tok-gym' });
   setToken('tok-gym');
   setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin' });
@@ -324,12 +324,6 @@ test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId whil
     if (parsed.pathname === '/api/v1/gym-profile') {
       return jsonResponse({ data: gymData });
     }
-    if (parsed.pathname === '/api/v1/admin/gym-checkin-code') {
-      return jsonResponse({ data: { payload: 'METAGYM:CHECKIN:V1' } });
-    }
-    if (parsed.pathname === '/api/v1/admin/gym-checkin-code/rotate' && options.method === 'POST') {
-      return jsonResponse({ data: { payload: 'METAGYM:CHECKIN:V2' } });
-    }
     if (isMedia && options.method === 'POST') {
       return jsonResponse({
         data: { id: coverId, purpose: 'GYM', accessScope: 'PUBLIC', publicUrl: `/api/v1/media/public/${coverId}` },
@@ -346,22 +340,13 @@ test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId whil
     root: env.root,
     params: new URLSearchParams(),
     shell: makeShell(env.root),
-    QRCodeLib: { toDataURL: async (payload) => `data:image/png;base64,${Buffer.from(payload).toString('base64')}` },
   });
 
-  // Counter QR rendered & Print enabled
-  const printBtn = env.root.querySelector('#print-checkin');
-  assert.equal(printBtn.disabled, false);
-  printBtn.click();
-  assert.equal(env.window.printCalled, 1, 'Print button must trigger window.print()');
-
-  // Rotate QR via custom confirm modal
-  env.root.querySelector('#rotate-checkin').click();
-  await flush();
-  assert.equal(env.modalOverlay.hidden, false);
-  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
-  await flush();
-  assert.ok(requests.some((r) => r.path === '/api/v1/admin/gym-checkin-code/rotate' && r.method === 'POST'));
+  assert.equal(env.root.querySelector('#face-camera-toggle'), null);
+  assert.ok(env.root.querySelector('a#gym-open-face-checkin[href="#/admin/face-checkin"]'));
+  assert.equal(env.root.querySelector('#print-checkin'), null);
+  assert.equal(env.root.querySelector('#rotate-checkin'), null);
+  assert.ok(requests.every(({ path }) => !path.includes('gym-checkin-code')));
 
   // Upload public GYM cover image
   const coverInput = env.root.querySelector('#gym-cover-file');

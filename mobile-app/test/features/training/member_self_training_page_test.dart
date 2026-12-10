@@ -69,10 +69,13 @@ void main() {
       await tester.pump();
       expect(find.text('Ngực · Vai · Mặt trước'), findsOneWidget);
 
-      // Add Lưng · Xô while Ngực is active (remains Mặt trước), then isolate Lưng · Xô -> Mặt sau.
+      // Adding Lưng · Xô alongside Ngực · Vai enters dual Mặt trước & Mặt sau view, then isolating Lưng · Xô shows Mặt sau.
       await tester.tap(find.text('Lưng · Xô'));
       await tester.pump();
-      expect(find.text('Ngực · Vai · Lưng · Xô · Mặt trước'), findsOneWidget);
+      expect(
+        find.text('Ngực · Vai · Lưng · Xô · Mặt trước & Mặt sau'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Ngực'));
       await tester.pump();

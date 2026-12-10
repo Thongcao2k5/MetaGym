@@ -4,7 +4,7 @@ info:
   version: 1.1.0
   description: >
     Tài liệu OpenAPI 3.0 (Swagger) cho toàn bộ hệ thống **Meta Gym**, đối chiếu trực tiếp với PostgreSQL schema
-    (`database/migrations/0001`–`0047`) và 316 route Express trên `/api/v1`.
+    (`database/migrations/0001`–`0048`) và các route Express trên `/api/v1`.
 
 
     ### Quy ước chung cho Dev
@@ -509,9 +509,9 @@ paths:
           description: Vượt quá giới hạn đăng nhập (`auth_login_rate_limits`)
   /password-reset-requests:
     post:
-      tags:
-        - 02. Auth & Password Reset
-      summary: Yêu cầu gửi mã đặt lại mật khẩu qua email
+      tags: [02. Auth & Password Reset]
+      summary: Yêu cầu mã xác minh 6 số qua email
+      description: Tiếp nhận đồng nhất cho email đang hoạt động hoặc chưa có tài khoản. Mã dùng một lần, hạn 15 phút. Gửi lại sau 60 giây; tối đa 3 yêu cầu/15 phút theo email và IP. HTTP 202 không xác nhận thư đã đến hộp thư.
       security: []
       requestBody:
         required: true
@@ -519,22 +519,39 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
+              additionalProperties: false
+              required: [email]
               properties:
-                email:
-                  type: string
-                  format: email
+                email: {type: string, format: email}
       responses:
         "202":
           description: Đã tiếp nhận yêu cầu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accepted: {type: boolean}
+                      requestId: {type: string, format: uuid}
+                      expiresInSeconds: {type: integer, example: 900}
+                      resendAfterSeconds: {type: integer, example: 60}
+        "422": {description: Email không hợp lệ}
+        "429":
+          description: Chờ gửi lại hoặc vượt giới hạn. error.details.retryAfterSeconds cho biết thời gian chờ.
+          headers:
+            Retry-After:
+              schema: {type: integer}
+              description: Số giây cần chờ
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /password-reset-verifications:
     post:
-      tags:
-        - 02. Auth & Password Reset
+      tags: [02. Auth & Password Reset]
       summary: Xác minh mã đặt lại mật khẩu
+      description: Xác minh không đổi mật khẩu. Mã vẫn phải được kiểm tra lại ở bước đặt mật khẩu mới. Tối đa 5 lần nhập sai cho một requestId.
       security: []
       requestBody:
         required: true
@@ -542,22 +559,22 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
-                - code
+              additionalProperties: false
+              required: [requestId, code]
               properties:
-                email:
-                  type: string
-                code:
-                  type: string
+                requestId: {type: string, format: uuid}
+                code: {type: string, pattern: '^[0-9]{6}$', example: '012345'}
       responses:
         "200":
-          description: Mã hợp lệ
+          description: data.valid=true
+        "401":
+          description: INVALID_RESET_CODE — mã sai, hết hạn, bị vô hiệu hoặc đã dùng
+        "422": {description: Dữ liệu không hợp lệ}
   /password-resets:
     post:
-      tags:
-        - 02. Auth & Password Reset
-      summary: Đặt mật khẩu mới sau khi xác minh mã
+      tags: [02. Auth & Password Reset]
+      summary: Đặt mật khẩu mới bằng mã đã nhận
+      description: Tăng phiên để thu hồi JWT cũ. Giữ mẫu Face ID đang hợp lệ cho điểm danh, tắt đăng nhập và thanh toán Face ID, thu hồi liên kết thiết bị/challenge cũ. Không tự đăng nhập người dùng.
       security: []
       requestBody:
         required: true
@@ -565,20 +582,22 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - email
-                - code
-                - newPassword
+              additionalProperties: false
+              required: [requestId, code, newPassword]
               properties:
-                email:
-                  type: string
-                code:
-                  type: string
+                requestId: {type: string, format: uuid}
+                code: {type: string, pattern: '^[0-9]{6}$'}
                 newPassword:
                   type: string
+                  minLength: 8
+                  writeOnly: true
+                  description: Có chữ hoa, chữ thường, số; tối đa 72 byte UTF-8.
       responses:
         "200":
-          description: Đổi mật khẩu thành công
+          description: data.changed=true; mã bị tiêu thụ và không thể dùng lại
+        "401":
+          description: INVALID_RESET_CODE — mã sai, hết hạn, đã dùng hoặc tài khoản không hoạt động
+        "422": {description: Dữ liệu hoặc mật khẩu không hợp lệ}
   /users/me:
     get:
       tags:
@@ -691,6 +710,10 @@ paths:
       tags:
         - 18. Admin Operations, Dashboard & Audit
       summary: Danh sách Member/Coach (Admin)
+      description: >
+        Trả accountCode chỉ đọc (HV-/HLV- và số tự cấp tối thiểu 6 chữ số),
+        gender tùy chọn, createdAt, lastLoginAt (null khi chưa ghi nhận), disabledAt và disabledReason.
+        Không trả hồ sơ sức khỏe Member. Tìm kiếm gồm mã tài khoản, tên, email và SĐT.
       parameters:
         - $ref: "#/components/parameters/PageParam"
         - $ref: "#/components/parameters/PageSizeParam"
@@ -717,6 +740,9 @@ paths:
       tags:
         - 18. Admin Operations, Dashboard & Audit
       summary: Chi tiết tài khoản (Admin)
+      description: >
+        Có accountCode, gender, createdAt, lastLoginAt, disabledAt, disabledReason và recentLockHistory.
+        Mã và mốc thời gian chỉ đọc; lý do khóa hiện tại được xóa khi mở khóa nhưng giữ trong lịch sử.
       parameters:
         - name: userId
           in: path
@@ -732,7 +758,7 @@ paths:
         - 18. Admin Operations, Dashboard & Audit
       summary: Cập nhật tài khoản vận hành và hồ sơ chuyên môn Coach (Admin)
       description: >
-        Admin chỉ sửa thông tin liên hệ/tài khoản của Member; các trường hồ sơ cá nhân,
+        Admin sửa thông tin liên hệ/tài khoản và giới tính tùy chọn của Member/Coach; các trường hồ sơ cá nhân khác,
         thể trạng, mục tiêu và dinh dưỡng bị từ chối, kể cả giá trị null.
         biography, specialties, qualifications, experienceYears và availabilityNote chỉ dành cho Coach.
       parameters:
@@ -760,6 +786,10 @@ paths:
                 phone:
                   type: string
                   nullable: true
+                gender:
+                  type: string
+                  nullable: true
+                  enum: [MALE, FEMALE, OTHER, PREFER_NOT_TO_SAY]
                 avatarMediaId:
                   type: string
                   format: uuid
@@ -815,6 +845,44 @@ paths:
       responses:
         "200":
           description: Đã cập nhật trạng thái
+  /admin/members:
+    post:
+      tags:
+        - 18. Admin Operations, Dashboard & Audit
+      summary: Tạo tài khoản Hội viên mới tại quầy (Admin)
+      description: >-
+        Chỉ ADMIN. Tạo tài khoản Member (walk-in) kèm mã hội viên tự cấp (HV-xxxxxx).
+        Nếu bỏ trống password, hệ thống sinh mật khẩu tạm mạnh và trả 1 lần với Cache-Control no-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+              properties:
+                fullName:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  nullable: true
+                gender:
+                  type: string
+                  enum: [MALE, FEMALE, OTHER, UNDISCLOSED]
+                  nullable: true
+                password:
+                  type: string
+                  nullable: true
+      responses:
+        "201":
+          description: Tạo Hội viên thành công
+        "409":
+          description: Email đã tồn tại
   /admin/coaches:
     post:
       tags:
@@ -854,8 +922,63 @@ paths:
             type: string
             format: uuid
       responses:
-        "200":
+        "201":
           description: Đã đặt lại mật khẩu tạm thời
+  /admin/users/{userId}/password-resets:
+    post:
+      tags:
+        - 18. Admin Operations, Dashboard & Audit
+      summary: Admin đặt lại mật khẩu tài khoản Member hoặc Coach
+      description: >-
+        Chỉ ADMIN. Body rỗng sinh mật khẩu tạm; password tùy chọn cho phép Admin nhập mật khẩu mới.
+        Mật khẩu có ít nhất 8 ký tự, chữ hoa, chữ thường và chữ số, tối đa 72 byte UTF-8.
+        Thu hồi toàn bộ phiên cũ bằng session_version. Mật khẩu chỉ trả trong response này,
+        Cache-Control no-store; audit chỉ lưu sessionRevoked, không lưu mật khẩu/hash.
+        Không đổi trạng thái tài khoản hoặc cấp quyền truy cập hồ sơ thể trạng riêng tư.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                password:
+                  type: string
+                  minLength: 8
+                  format: password
+                  writeOnly: true
+      responses:
+        "201":
+          description: Đã đổi mật khẩu và thu hồi phiên cũ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      temporaryPassword:
+                        type: string
+                        description: Mật khẩu cấp lại, chỉ được trả tại thao tác này
+                      reminder:
+                        type: string
+        "401":
+          description: Phiên đăng nhập không hợp lệ
+        "403":
+          description: Người dùng không phải Admin
+        "404":
+          description: Không tìm thấy Member hoặc Coach
+        "422":
+          description: Dữ liệu hoặc mật khẩu không hợp lệ
   /admin/dashboard:
     get:
       tags:
@@ -1864,6 +1987,62 @@ paths:
       responses:
         "201":
           description: Check-in thành công
+
+  /gym-visits/admin/today:
+    get:
+      tags:
+        - 04. Gym Catalog & Check-in QR
+      summary: Admin xem lượt đến hôm nay theo giờ Việt Nam
+      responses:
+        '200':
+          description: Ngày, tổng số lượt, số hội viên khác nhau và tối đa 200 lượt gần nhất.
+        '401':
+          description: Phiên đăng nhập không hợp lệ
+        '403':
+          description: Chỉ Admin được xem lượt đến
+        '500':
+          description: Không tải được lịch sử hôm nay
+
+  /gym-visits/face-check-in:
+    post:
+      tags:
+        - 04. Gym Catalog & Check-in QR
+      summary: Admin điểm danh hội viên bằng mẫu khuôn mặt đã đăng ký trên app
+      description: Backend đối chiếu ảnh camera với mẫu đăng ký trên app và kiểm tra gói tập còn hiệu lực trước khi ghi lượt. Ảnh camera được xử lý trong bộ nhớ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [image]
+              properties:
+                image:
+                  type: string
+                  description: JPEG hoặc PNG dạng base64 hoặc data URL, tối đa 1,5 MB sau giải mã.
+      responses:
+        '200':
+          description: Hội viên đã có lượt hôm nay. data chứa memberName, duplicated và visit.
+        '201':
+          description: Đã ghi lượt. data chứa thông tin lượt, memberName, duplicated và số điểm nếu được cộng.
+        '400':
+          description: JSON không hợp lệ
+        '401':
+          description: Phiên Admin không hợp lệ
+        '403':
+          description: Thiếu quyền Admin hoặc gói Gym hết hiệu lực
+        '404':
+          description: Không tìm thấy hội viên đang hoạt động
+        '413':
+          description: Yêu cầu vượt quá 2 MB
+        '422':
+          description: Ảnh không hợp lệ, không khớp mẫu, hoặc khớp nhiều mẫu
+        '429':
+          description: Quá nhiều lần quét trong thời gian ngắn
+        '503':
+          description: Điểm danh khuôn mặt chưa bật, bộ nhận diện chưa sẵn sàng hoặc chưa cấu hình phòng gym
+
   /training-plans/me/active:
     get:
       tags:
@@ -3112,6 +3291,39 @@ paths:
           description: Trạng thái giao dịch mới nhất
         "404":
           $ref: "#/components/responses/NotFound"
+  /payments/{paymentId}/vietqr-status:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Kiểm tra trạng thái giao dịch chuyển khoản VietQR trong app
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          description: UUID thanh toán
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Trạng thái giao dịch VietQR mới nhất
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /payments/sepay/webhook:
+    post:
+      tags:
+        - 05. Membership, Payments & Gateways
+      summary: Webhook SePay Bank API nhận biến động số dư và tự kích hoạt gói tập cho giao dịch VietQR
+      security: []
+      responses:
+        "200":
+          description: Đã xử lý webhook (xác nhận, trùng lặp hoặc bỏ qua)
+        "401":
+          description: Thiếu hoặc sai khóa Authorization Apikey
+        "422":
+          description: Payload webhook không hợp lệ
+        "503":
+          description: Chưa cấu hình SEPAY_WEBHOOK_API_KEY hoặc lỗi tạm thời
   /vouchers:
     get:
       tags:

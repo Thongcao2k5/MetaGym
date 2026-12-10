@@ -162,7 +162,7 @@ class _MembershipPageState extends State<MembershipPage> {
           behavior: SnackBarBehavior.floating,
           backgroundColor: isLight
               ? palette.surfaceSolid
-              : const Color(0xFF1F232C),
+              : const Color(0xFF231C18),
           content: Text(
             'Đã đổi "${reward.title}" (-${reward.costPoints} điểm) · Mã: ${reward.voucherPrefix}26',
             style: TextStyle(
@@ -257,9 +257,6 @@ class _MembershipPageState extends State<MembershipPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: isEmptySelectionMode
-                      ? 'THẺ HỘI VIÊN NFC · ${controller.plans.length} HẠNG'
-                      : 'HỘI VIÊN & ƯU ĐÃI',
                   title: isEmptySelectionMode ? 'Chọn gói tập' : 'Gói tập',
                   actions: isEmptySelectionMode
                       ? [

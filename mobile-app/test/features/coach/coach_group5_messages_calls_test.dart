@@ -181,7 +181,7 @@ void main() {
         ),
         client: coachCtx.client,
         verify: (_) {
-          expect(find.text('META GYM · COACH'), findsOneWidget);
+          expect(find.text('META GYM · COACH'), findsNothing);
           expect(find.text('Tin nhắn'), findsOneWidget);
           expect(find.byTooltip('Cuộc gọi 1:1'), findsOneWidget);
           expect(find.byTooltip('Tìm kiếm cuộc trò chuyện'), findsOneWidget);
@@ -298,7 +298,7 @@ void main() {
         ),
         client: coachCtx.client,
         verify: (_) {
-          expect(find.text('META GYM · CALLS'), findsOneWidget);
+          expect(find.text('META GYM · CALLS'), findsNothing);
           expect(find.text('Cuộc gọi 1:1'), findsOneWidget);
           expect(find.text('TỔNG QUAN LIÊN LẠC'), findsOneWidget);
           expect(find.text('Cuộc gọi tuần này'), findsOneWidget);

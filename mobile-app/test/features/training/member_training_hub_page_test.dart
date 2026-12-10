@@ -12,10 +12,10 @@ import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
-import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
 import 'package:meta_gym_app/features/training/data/member_self_training_api.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/data/self_training_icon_store.dart';
@@ -153,12 +153,17 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('META GYM · TẬP LUYỆN'), findsOneWidget);
+    expect(find.text('META GYM · TẬP LUYỆN'), findsNothing);
     expect(find.text('Tập luyện'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('Kế hoạch & Dinh dưỡng'), findsOneWidget);
     expect(find.text('Công cụ & Thư viện'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // Resolve pending gate before teardown so MembershipController's 12s timeout timer cancels cleanly.
+    gate.complete();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets(
@@ -402,7 +407,7 @@ void main() {
   });
 
   testWidgets(
-    'hides Coach curriculum hero card even when active Coach plan exists and Lịch Coach opens CoachBookingPage',
+    'hides Coach curriculum hero card even when active Coach plan exists and tapping Coach opens CoachSelectionPage',
     (tester) async {
       setPhoneViewport(tester);
       final vnNow = DateTime.now().toUtc().add(const Duration(hours: 7));
@@ -484,9 +489,10 @@ void main() {
       expect(find.text('Bắt đầu tập →'), findsNothing);
       expect(find.text('Xem giáo trình'), findsNothing);
 
-      await tester.tap(find.text('Lịch Coach'));
+      await tester.tap(find.text('Xem gói Coach'));
       await tester.pumpAndSettle();
-      expect(find.byType(CoachBookingPage), findsOneWidget);
+      expect(find.byType(CoachSelectionPage), findsOneWidget);
+      expect(find.text('Coach của tôi'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -598,11 +604,11 @@ void main() {
       expect(find.text('HẠNG VÀNG'), findsOneWidget);
       expect(find.text('Lê Hoàng Nam'), findsOneWidget);
 
-      await tester.tap(find.text('Lịch Coach'));
+      await tester.tap(find.text('Xem gói Coach'));
       await tester.pumpAndSettle();
-      expect(find.byType(CoachBookingPage), findsOneWidget);
+      expect(find.byType(CoachSelectionPage), findsOneWidget);
 
-      Navigator.of(tester.element(find.byType(CoachBookingPage))).pop();
+      Navigator.of(tester.element(find.byType(CoachSelectionPage))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 

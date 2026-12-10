@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_motion.dart';
 import 'package:meta_gym_app/core/theme/theme_controller.dart';
 import 'package:flutter/services.dart';
 
@@ -578,6 +579,16 @@ abstract final class MetaGymTheme {
       textTheme: textTheme,
       visualDensity: VisualDensity.standard,
       splashFactory: InkRipple.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: MetaGymPageTransitionsBuilder(),
+          TargetPlatform.iOS: MetaGymPageTransitionsBuilder(),
+          TargetPlatform.linux: MetaGymPageTransitionsBuilder(),
+          TargetPlatform.macOS: MetaGymPageTransitionsBuilder(),
+          TargetPlatform.windows: MetaGymPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: MetaGymPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         centerTitle: false,
         elevation: 0,

@@ -275,9 +275,7 @@ class _CoachCallsViewState extends State<CoachCallsView> {
                   ),
                   children: [
                     MetaGymBrandHeader(
-                      eyebrow: 'META GYM · CALLS',
                       title: 'Cuộc gọi 1:1',
-                      subtitle: 'Thoại & video trực tiếp cùng học viên',
                       leading: canPop
                           ? MetaGymCircleIconButton(
                               svgAsset: MetaGymIcons.commonBack,

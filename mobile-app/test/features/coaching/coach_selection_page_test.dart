@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
+import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
+import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/messaging/domain/chat_message.dart';
 import 'package:meta_gym_app/features/messaging/domain/conversation.dart';
@@ -93,6 +97,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chưa có Coach để lựa chọn.'), findsOneWidget);
   });
+
+  testWidgets(
+    'shows Coach của tôi on top and Các gói Coach khác below, opening MemberCoachingPage on tap',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final coachService = _CoachFixture();
+      final coachingService = _SelectionCoachingFixture();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CoachSelectionPage(
+            service: coachService,
+            coachingService: coachingService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Gói Coach'), findsOneWidget);
+      expect(find.text('Coach của tôi'), findsOneWidget);
+      expect(find.text('Các gói Coach khác'), findsOneWidget);
+      expect(find.text('1 Coach'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('my-coach-section-card')),
+          matching: find.text('Lê Hoàng Nam'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Coach Minh'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Coach của tôi')).dy,
+        lessThan(tester.getTopLeft(find.text('Các gói Coach khác')).dy),
+      );
+
+      await tester.tap(find.byKey(const Key('my-coach-section-card')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberCoachingPage), findsOneWidget);
+      expect(find.text('Coach & Lịch hẹn'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _SelectionCoachingFixture implements MemberCoachingService {
+  @override
+  Future<MemberCoachRelationship?> getCurrentRelationship() async =>
+      const MemberCoachRelationship(
+        id: 'rel-1',
+        coachId: 'coach-1',
+        coachName: 'Lê Hoàng Nam',
+        status: 'ACTIVE',
+      );
+
+  @override
+  Future<List<MemberCoachRelationship>> getRelationshipHistory() async => const [
+    MemberCoachRelationship(
+      id: 'rel-1',
+      coachId: 'coach-1',
+      coachName: 'Lê Hoàng Nam',
+      status: 'ACTIVE',
+    ),
+  ];
+
+  @override
+  Future<Map<String, String>> getCoachNames() async => const {
+    'coach-1': 'Lê Hoàng Nam',
+  };
+
+  @override
+  Future<List<CoachTerminationRequest>> getEarlyTerminationRequests() async =>
+      const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _DirectChatFixture implements MessagingService {

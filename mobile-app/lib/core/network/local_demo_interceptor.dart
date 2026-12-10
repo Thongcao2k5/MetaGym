@@ -76,6 +76,24 @@ class LocalDemoInterceptor extends Interceptor {
   final FlutterSecureStorage _storage;
   final bool offlineOnly;
   _LocalDemoStore? _instanceStore;
+  final _memberStores = <String, Future<_LocalDemoStore>>{};
+
+  Future<_LocalDemoStore> _memberStore(String key) =>
+      _memberStores.putIfAbsent(key, () async {
+        if (!MetaGymTheme.isFlutterTestEnvironment) {
+          try {
+            final raw = await _storage.read(key: key);
+            if (raw != null) {
+              return _LocalDemoStore.fromJson(
+                jsonDecode(raw) as Map<String, dynamic>,
+              );
+            }
+          } catch (_) {
+            // Recreate the empty demo state when local data cannot be read.
+          }
+        }
+        return _LocalDemoStore.emptyMember();
+      });
 
   Future<_LocalDemoStore> _ensureStore() async {
     if (MetaGymTheme.isFlutterTestEnvironment) {
@@ -102,13 +120,13 @@ class LocalDemoInterceptor extends Interceptor {
     return OfflineDemoControl._sharedStore!;
   }
 
-  Future<void> _persist(_LocalDemoStore store) async {
+  Future<void> _persist(
+    _LocalDemoStore store, {
+    String key = OfflineDemoControl._storageKey,
+  }) async {
     if (MetaGymTheme.isFlutterTestEnvironment) return;
     try {
-      await _storage.write(
-        key: OfflineDemoControl._storageKey,
-        value: jsonEncode(store.toJson()),
-      );
+      await _storage.write(key: key, value: jsonEncode(store.toJson()));
     } catch (_) {
       // Non-fatal on environments without keystore.
     }
@@ -288,10 +306,21 @@ class LocalDemoInterceptor extends Interceptor {
       );
     }
 
-    final store = await _ensureStore();
+    final sharedStore = await _ensureStore();
     final effectiveToken = token ?? LocalDemoAccounts.memberToken;
     final isCoach = effectiveToken == LocalDemoAccounts.coachToken;
-    final currentUser = store.userForToken(effectiveToken);
+    final currentUser = sharedStore.userForToken(effectiveToken);
+    final memberId = currentUser['id'] as String;
+    final independentMember =
+        !isCoach &&
+        memberId.startsWith('local-user-') &&
+        !path.startsWith('/users/');
+    final storageKey = independentMember
+        ? '${OfflineDemoControl._storageKey}:$memberId'
+        : OfflineDemoControl._storageKey;
+    final store = independentMember
+        ? await _memberStore(storageKey)
+        : sharedStore;
 
     // 3c. Mô phỏng trạng thái Trống (Empty State) trên các API danh sách / active
     if (demoMode == DemoUiStateMode.empty &&
@@ -334,7 +363,7 @@ class LocalDemoInterceptor extends Interceptor {
           );
         }
         if (method != 'GET') {
-          await _persist(store);
+          await _persist(store, key: storageKey);
         }
         return _ok(handler, options, result.$1, statusCode: result.$2);
       }
@@ -363,7 +392,7 @@ class LocalDemoInterceptor extends Interceptor {
         );
       }
       if (method != 'GET') {
-        await _persist(store);
+        await _persist(store, key: storageKey);
       }
       return _ok(handler, options, handled.$1, statusCode: handled.$2);
     }
@@ -610,7 +639,12 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Membership & Payments ---
     if (path == '/memberships/me' && method == 'GET') {
-      return (<Object?>[store.activeMembership], 200);
+      return (
+        <Object?>[
+          if (store.activeMembership.isNotEmpty) store.activeMembership,
+        ],
+        200,
+      );
     }
     if (path == '/memberships/me/history' && method == 'GET') {
       return (store.membershipHistory, 200);
@@ -632,9 +666,8 @@ class LocalDemoInterceptor extends Interceptor {
       final activeEnd = DateTime.tryParse(
         '${store.activeMembership['endDate'] ?? ''}T00:00:00Z',
       );
-      final startDate = (activeEnd ?? DateTime.now()).add(
-        const Duration(days: 1),
-      );
+      final startDate =
+          activeEnd?.add(const Duration(days: 1)) ?? _LocalDemoStore._vnNow();
       final endDate = startDate.add(Duration(days: durationDays));
       return (
         {
@@ -642,7 +675,7 @@ class LocalDemoInterceptor extends Interceptor {
           'durationDays': durationDays,
           'startDate': _LocalDemoStore._isoDate(startDate),
           'endDate': _LocalDemoStore._isoDate(endDate),
-          'isRenewal': true,
+          'isRenewal': activeEnd != null,
         },
         200,
       );
@@ -728,14 +761,17 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Coaching, Requests, Bookings, Work Slots & Notifications ---
     if (path == '/relationships/me' && method == 'GET') {
-      return (store.relationship, 200);
+      return (store.relationship.isEmpty ? null : store.relationship, 200);
     }
     if (path == '/relationships/me/history' && method == 'GET') {
-      return (<Object?>[store.relationship], 200);
+      return (
+        <Object?>[if (store.relationship.isNotEmpty) store.relationship],
+        200,
+      );
     }
     if (path == '/relationships/me/coach-lock-choice' &&
         (method == 'POST' || method == 'PATCH')) {
-      return (store.relationship, 200);
+      return (store.relationship.isEmpty ? null : store.relationship, 200);
     }
     if (path == '/coach-requests/me' && method == 'GET') {
       return (store.coachRequests, 200);
@@ -1040,7 +1076,10 @@ class LocalDemoInterceptor extends Interceptor {
         return (store.trainingPlansFor(memberId), 200);
       }
       if (path.endsWith('/nutrition-guides')) {
-        return (<Object?>[store.activeNutritionGuide], 200);
+        return (
+        <Object?>[if (store.activeNutritionGuide.isNotEmpty) store.activeNutritionGuide],
+        200,
+      );
       }
       if (path.endsWith('/outcomes')) {
         return (const <Object?>[], 200);
@@ -1116,10 +1155,13 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Training Plans & Self-Training ---
     if (path == '/training-plans/me/active' && method == 'GET') {
-      return (store.activeTrainingPlan, 200);
+      return (store.activeTrainingPlan.isEmpty ? null : store.activeTrainingPlan, 200);
     }
     if (path == '/training-plans/me/history' && method == 'GET') {
-      return (<Object?>[store.activeTrainingPlan], 200);
+      return (
+        <Object?>[if (store.activeTrainingPlan.isNotEmpty) store.activeTrainingPlan],
+        200,
+      );
     }
     if (path.startsWith('/training-plans/') && method == 'GET') {
       final id = Uri.decodeComponent(path.split('/').last);
@@ -1180,7 +1222,7 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Nutrition (CRUD đầy đủ) ---
     if (path == '/nutrition-guides/me/active' && method == 'GET') {
-      return (store.activeNutritionGuide, 200);
+      return (store.activeNutritionGuide.isEmpty ? null : store.activeNutritionGuide, 200);
     }
     if (path == '/nutrition-guides/me/history' && method == 'GET') {
       return (<Object?>[store.activeNutritionGuide], 200);
@@ -1775,6 +1817,38 @@ class _LocalDemoStore {
       '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
 
   static String _vnTodayStr() => _isoDate(_vnNow());
+
+  factory _LocalDemoStore.emptyMember() {
+    final store = _LocalDemoStore.seeded();
+    store.activeMembership.clear();
+    store.membershipHistory.clear();
+    store.payments.clear();
+    store.relationship.clear();
+    store.sessions.clear();
+    store.activeTrainingPlan.clear();
+    store.selfTrainingDays.clear();
+    store.gymVisits.clear();
+    store.activeNutritionGuide.clear();
+    store.nutritionEntries.clear();
+    store.measurements.clear();
+    store.journalEntries.clear();
+    store.workoutLogs.clear();
+    store.aiConversations.clear();
+    store.aiMessages.clear();
+    store.conversations.clear();
+    store.directMessages.clear();
+    store.coachRequests.clear();
+    store.earlyTerminationRequests.clear();
+    store.coachEntitlements.clear();
+    store.coachBookings.clear();
+    store.coachNotifications.clear();
+    store.calls.clear();
+    store.loyaltyAccount['availablePoints'] = 0;
+    store.loyaltyAccount['tierPoints'] = 0;
+    store.loyaltyRedemptions.clear();
+    store.loyaltyTransactions.clear();
+    return store;
+  }
 
   factory _LocalDemoStore.seeded() {
     final now = _vnNow();

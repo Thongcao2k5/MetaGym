@@ -41,33 +41,16 @@ class PrivacyPolicyPage extends StatelessWidget {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'BẢO VỆ DỮ LIỆU CÁ NHÂN',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.primaryText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.4,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Chính sách bảo mật',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Chính sách bảo mật',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
                         ),
                       ),
                     ],
@@ -147,7 +130,7 @@ class PrivacyPolicyPage extends StatelessWidget {
                       const SizedBox(height: 10),
                       const _PrivacySectionCard(
                         title: '3. Bảo mật Sinh trắc học (Face ID / Vân tay)',
-                        body: 'Dữ liệu khuôn mặt và vân tay chỉ được xử lý cục bộ trong vùng bảo mật phần cứng (Secure Enclave / Keystore) trên điện thoại của bạn. Meta Gym không bao giờ thu thập hay lưu trữ lên máy chủ.',
+                        body: 'Nếu bạn chọn FaceID camera của MetaGym, ảnh quét được gửi đến máy chủ để đối chiếu; mẫu đặc trưng khuôn mặt được mã hóa và lưu theo tài khoản. Ảnh quét không được lưu vào cơ sở dữ liệu. Để cập nhật mẫu khuôn mặt, hãy liên hệ quản trị viên tại phòng gym. Bản thử nghiệm chưa có chống ảnh/video giả đáng tin cậy. Sinh trắc học do hệ điều hành quản lý là cơ chế riêng và không cung cấp mẫu khuôn mặt/vân tay cho MetaGym.',
                       ),
                       const SizedBox(height: 10),
                       const _PrivacySectionCard(

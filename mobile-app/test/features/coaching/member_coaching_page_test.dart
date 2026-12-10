@@ -7,9 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_selection_service.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
+import 'package:meta_gym_app/features/coaching/domain/coach_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/member_coaching_models.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:provider/provider.dart';
 
@@ -128,6 +131,112 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'tapping Coach header on MemberCoachingPage opens CoachDetailPage with full info & fixed schedule',
+    (tester) async {
+      tester.view.physicalSize = const Size(375, 812);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: _CoachDetailWorkSlotsAdapter(),
+      );
+      final service = _MemberCoachingFixture();
+      final selectionService = _DetailCoachSelectionFixture();
+      await tester.pumpWidget(
+        Provider<ApiClient>.value(
+          value: api,
+          child: MaterialApp(
+            home: MemberCoachingPage(
+              service: service,
+              coachSelectionService: selectionService,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('coaching-open-coach-detail')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CoachDetailPage), findsOneWidget);
+      expect(find.text('Coach Linh'), findsNWidgets(2));
+      expect(find.text('Chuyên môn nổi bật'), findsOneWidget);
+      expect(find.text('2 mục'), findsOneWidget);
+      expect(find.text('Hypertrophy'), findsOneWidget);
+      expect(find.text('Giới thiệu bản thân'), findsOneWidget);
+      expect(
+        find.text('Chuyên gia Hypertrophy 6 năm kinh nghiệm.'),
+        findsOneWidget,
+      );
+      expect(find.text('Chứng chỉ & Bằng cấp'), findsOneWidget);
+      expect(find.text('NASM-CPT'), findsOneWidget);
+      expect(find.text('Precision Nutrition'), findsOneWidget);
+      expect(find.text('Khung giờ dạy cố định'), findsOneWidget);
+      expect(find.text('Thứ 2 – Thứ 7'), findsOneWidget);
+      expect(find.text('06:00 – 12:00'), findsOneWidget);
+      expect(find.text('6 ngày/tuần · 24 ca 90 phút'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _DetailCoachSelectionFixture implements CoachSelectionService {
+  @override
+  Future<CoachProfile> getCoach(String id) async => const CoachProfile(
+    id: 'coach-1',
+    fullName: 'Coach Linh',
+    biography: 'Chuyên gia Hypertrophy 6 năm kinh nghiệm.',
+    specialties: ['Hypertrophy', 'Mobility'],
+    qualifications: 'NASM-CPT · Precision Nutrition',
+    experienceYears: 6,
+    availabilityNote: 'Thứ 2 – Thứ 7 · 06:00 – 12:00',
+    memberLimit: 8,
+    usedSlots: 3,
+    availableSlots: 5,
+  );
+
+  @override
+  Future<List<CoachProfile>> getCoaches() async => const [];
+
+  @override
+  Future<CoachRequest> sendRequest(String coachId, String? message) async =>
+      const CoachRequest(id: 'req-1', status: 'PENDING');
+}
+
+class _CoachDetailWorkSlotsAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final Object data = options.path == '/coaches/coach-1/work-slots'
+        ? {
+            'days': [
+              for (var wd = 1; wd <= 6; wd++)
+                {
+                  'weekday': wd,
+                  'starts': const ['06:00', '07:30', '09:00', '10:30'],
+                },
+            ],
+          }
+        : options.path == '/coaches/coach-1/outcomes'
+        ? const <Object>[]
+        : const <Object>[];
+    return ResponseBody.fromString(
+      jsonEncode({'data': data}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _MemberCoachingFixture implements MemberCoachingService {

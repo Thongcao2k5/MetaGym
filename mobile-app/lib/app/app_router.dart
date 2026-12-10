@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/feature_navigation.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/auth_controller.dart';
@@ -13,8 +14,11 @@ import 'package:meta_gym_app/features/auth/presentation/session_controller.dart'
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/features/catalog/presentation/gym_equipment_page.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_home_page.dart';
+import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_selection_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
+import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/legal/presentation/privacy_policy_page.dart';
 import 'package:meta_gym_app/features/legal/presentation/terms_of_service_page.dart';
@@ -37,9 +41,7 @@ import 'package:meta_gym_app/features/progress/presentation/member_journal_page.
 import 'package:meta_gym_app/features/progress/presentation/member_measurement_page.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_photo_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_nutrition_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/workbench/flow_action.dart';
 import 'package:meta_gym_app/features/workbench/flow_workbench_page.dart';
 import 'package:meta_gym_app/features/workbench/flow_workbench_config.dart';
@@ -330,12 +332,13 @@ GoRouter createAppRouter({
             context: context,
             child: destination.path == '/coach/features/gym'
                 ? const GymEquipmentPage()
-                : destination.path == '/coach/features/members'
-                ? const CoachMembersPage()
-                : destination.path == '/coach/features/training'
-                ? const CoachTrainingPage()
-                : destination.path == '/coach/features/nutrition'
-                ? const CoachNutritionPage(structured: true)
+                : (destination.path == '/coach/features/members' ||
+                      destination.path == '/coach/features/training' ||
+                      destination.path == '/coach/features/nutrition')
+                ? _buildCoachMembersOrDetailPage(
+                    context,
+                    state.uri.queryParameters['memberId'],
+                  )
                 : destination.path == '/coach/features/sessions'
                 ? CoachSessionsPage(
                     coachId: sessionController.user!.id,
@@ -386,6 +389,25 @@ GoRouter createAppRouter({
       ),
     ),
   );
+}
+
+Widget _buildCoachMembersOrDetailPage(
+  BuildContext context,
+  String? rawMemberId,
+) {
+  final memberId = rawMemberId?.trim() ?? '';
+  if (memberId.isNotEmpty) {
+    final service =
+        optionalProvider<CoachMembersService>(context) ??
+        (() {
+          final api = optionalProvider<ApiClient>(context);
+          return api != null ? CoachMembersApi(api) : null;
+        })();
+    if (service != null) {
+      return CoachMemberDetailPage(memberId: memberId, service: service);
+    }
+  }
+  return const CoachMembersPage();
 }
 
 String _homeForRole(UserRole role) => switch (role) {

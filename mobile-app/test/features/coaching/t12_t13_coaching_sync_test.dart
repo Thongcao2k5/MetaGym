@@ -303,10 +303,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.tap(
+          find.byKey(const Key('members-termination-requests-btn')),
+        );
+        await tester.pumpAndSettle();
+
         final acceptBtn = find.byKey(
           const Key('termination-accept-term-member-1'),
         );
-        await tester.scrollUntilVisible(acceptBtn, 200);
+        await tester.scrollUntilVisible(
+          acceptBtn,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(acceptBtn, findsOneWidget);
 
         await tester.tap(acceptBtn);

@@ -470,7 +470,6 @@ class _CoachWorkWeekPageState extends State<CoachWorkWeekPage> {
             child: Column(
               children: [
                 _SchedulePageHeader(
-                  eyebrow: 'THIẾT LẬP LỊCH DẠY',
                   title: 'Lịch làm việc tuần',
                   onBack: Navigator.of(context).canPop()
                       ? () => Navigator.of(context).maybePop()
@@ -1274,7 +1273,6 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
             child: Column(
               children: [
                 _SchedulePageHeader(
-                  eyebrow: 'KHÓA LỊCH CÁ NHÂN',
                   title: 'Chặn khung giờ bận',
                   onBack: Navigator.of(context).canPop()
                       ? () => Navigator.of(context).maybePop()
@@ -1738,12 +1736,10 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
 
 class _SchedulePageHeader extends StatelessWidget {
   const _SchedulePageHeader({
-    required this.eyebrow,
     required this.title,
     this.onBack,
   });
 
-  final String eyebrow;
   final String title;
   final VoidCallback? onBack;
 
@@ -1769,34 +1765,17 @@ class _SchedulePageHeader extends StatelessWidget {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
         ],
