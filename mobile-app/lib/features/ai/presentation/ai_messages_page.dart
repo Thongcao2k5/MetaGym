@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -16,6 +18,8 @@ import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
+import 'package:meta_gym_app/features/training/data/member_self_training_api.dart';
+import 'package:meta_gym_app/features/training/data/nutrition_tracking_api.dart';
 
 /// Màn hình **4.1 Trợ lý AI Coach** (`ai_messages_page.dart (Coach)`) & AI Member.
 class AiMessagesPage extends StatelessWidget {
@@ -103,16 +107,20 @@ class _AiMessagesViewState extends State<AiMessagesView> {
 
   static const _memberPrompts = <({String label, String prompt})>[
     (
-      label: 'Ăn gì trước tập?',
-      prompt: 'Hôm nay tập Ngực & Tay sau mình nên ăn gì trước tập 1 tiếng?',
+      label: 'Bài tập hôm nay',
+      prompt: 'Gợi ý bài tập hôm nay phù hợp với mình.',
     ),
     (
-      label: 'Gợi ý lịch tập tuần',
-      prompt: 'Gợi ý lịch tập tăng cơ nạc 4 buổi/tuần phù hợp với mình.',
+      label: 'Người mới tập sao?',
+      prompt: 'Người mới tập luyện nên bắt đầu như thế nào?',
     ),
     (
-      label: 'Tính lượng Protein/ngày',
-      prompt: 'Với cân nặng 72kg mình cần bao nhiêu gam protein mỗi ngày?',
+      label: 'Thực đơn mẫu',
+      prompt: 'Gợi ý thực đơn dinh dưỡng phù hợp với mục tiêu của mình.',
+    ),
+    (
+      label: 'Tính Protein/ngày',
+      prompt: 'Với cân nặng của mình cần bao nhiêu gam protein mỗi ngày?',
     ),
   ];
 
@@ -120,6 +128,10 @@ class _AiMessagesViewState extends State<AiMessagesView> {
   final _scrollController = ScrollController();
   final _focusNode = FocusNode();
   List<AiMessage> _messages = const [];
+  final Map<String, String> _savedWorkouts = <String, String>{};
+  String? _savingWorkoutMessageId;
+  final Set<String> _savedMeals = <String>{};
+  String? _savingMealMessageId;
   bool _loading = true;
   bool _loadingMore = false;
   bool _sending = false;
@@ -225,9 +237,9 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send([String? overrideContent]) async {
     if (_sending) return;
-    final content = _question.text.trim();
+    final content = (overrideContent ?? _question.text).trim();
     if (content.isEmpty || content.length > 10000) {
       setState(() => _sendError = 'Câu hỏi phải dài từ 1 đến 10000 ký tự.');
       return;
@@ -236,17 +248,32 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       _pendingContent = content;
       _pendingRequestId = newClientMessageId();
     }
+    final optimisticId = _pendingRequestId!;
     final targetConvId = widget.conversation.id;
     setState(() {
       _sending = true;
       _sendError = null;
       _notice = null;
+      if (_messages.every((m) => m.id != optimisticId)) {
+        _messages = [
+          ..._messages,
+          AiMessage(
+            id: optimisticId,
+            role: 'USER',
+            content: content,
+            status: 'PROCESSING',
+            createdAt: DateTime.now().toUtc().toIso8601String(),
+          ),
+        ];
+      }
+      _question.clear();
     });
+    _scrollToBottom();
     try {
       final answer = await widget.service.sendQuestion(
         targetConvId,
         content,
-        _pendingRequestId!,
+        optimisticId,
       );
       if (!mounted || widget.conversation.id != targetConvId) return;
       if (answer.status == 'PROCESSING') {
@@ -255,6 +282,8 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       }
       if (!answer.isComplete) {
         setState(() {
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _question.text = content;
           _pendingContent = null;
           _pendingRequestId = null;
           _sendError = 'Yêu cầu AI đã thất bại. Thử lại sẽ gửi yêu cầu mới.';
@@ -263,47 +292,38 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       }
       final reply = answer.reply!;
       setState(() {
-        final known = _messages.map((message) => message.id).toSet();
+        final withoutOptimistic = _messages
+            .where((m) => m.id != optimisticId && m.id != answer.requestId)
+            .toList();
         _messages = [
-          ..._messages,
-          if (!known.contains(answer.requestId))
-            AiMessage(
-              id: answer.requestId,
-              role: 'USER',
-              content: content,
-              status: 'COMPLETED',
-              createdAt: DateTime.now().toUtc().toIso8601String(),
-            ),
-          if (!known.contains(reply.id))
+          ...withoutOptimistic,
+          AiMessage(
+            id: answer.requestId,
+            role: 'USER',
+            content: content,
+            status: 'COMPLETED',
+            createdAt: DateTime.now().toUtc().toIso8601String(),
+          ),
+          if (withoutOptimistic.every((m) => m.id != reply.id))
             AiMessage(
               id: reply.id,
               role: 'ASSISTANT',
               content: reply.content,
               status: 'COMPLETED',
               createdAt: reply.createdAt,
+              workoutSuggestion: reply.workoutSuggestion,
+              mealSuggestion: reply.mealSuggestion,
             ),
         ];
-        _question.clear();
         _pendingContent = null;
         _pendingRequestId = null;
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scrollController.hasClients) return;
-        final reduced = MediaQuery.disableAnimationsOf(context);
-        final target = _scrollController.position.maxScrollExtent;
-        if (reduced) {
-          _scrollController.jumpTo(target);
-        } else {
-          _scrollController.animateTo(
-            target,
-            duration: MetaGymTheme.localStateDuration,
-            curve: Curves.easeOutCubic,
-          );
-        }
-      });
+      _scrollToBottom();
     } on ApiException catch (error) {
       if (mounted) {
         setState(() {
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _question.text = content;
           if (error.code == 'AI_PROVIDER_ERROR') {
             _pendingContent = null;
             _pendingRequestId = null;
@@ -315,18 +335,292 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _sendError = 'Không nhận được câu trả lời AI.');
+        setState(() {
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _question.text = content;
+          _sendError = 'Không nhận được câu trả lời AI.';
+        });
       }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final reduced = MediaQuery.disableAnimationsOf(context);
+      final target = _scrollController.position.maxScrollExtent;
+      if (reduced) {
+        _scrollController.jumpTo(target);
+      } else {
+        _scrollController.animateTo(
+          target,
+          duration: MetaGymTheme.localStateDuration,
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  String _isoDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+  Future<void> _addWorkoutToSelfTraining(
+    AiMessage message,
+    AiWorkoutSuggestion suggestion,
+  ) async {
+    if (_savingWorkoutMessageId != null) return;
+    final apiClient = optionalProvider<ApiClient>(context);
+    if (apiClient == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Không tìm thấy kết nối để lưu lịch tập.'),
+          ),
+        );
+      return;
+    }
+
+    final now = DateTime.now();
+    final todayIso = _isoDate(now);
+    final tomorrowIso = _isoDate(now.add(const Duration(days: 1)));
+    final colors = MetaGymColors.of(context);
+
+    final selectedDate = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: false,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
+          child: Material(
+            color: MetaGymTheme.isLightPalette(context)
+                ? colors.surface
+                : const Color(0xFF1F1C1A),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: colors.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Đưa vào lịch tự tập',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Chọn ngày bạn muốn thêm "${suggestion.title}" (${suggestion.exercises.length} bài tập):',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                  ),
+                  const SizedBox(height: 12),
+                  ListTile(
+                    key: const Key('ai-workout-pick-today'),
+                    leading: const Icon(
+                      Icons.today_rounded,
+                      color: MetaGymTheme.primary,
+                    ),
+                    title: Text(
+                      'Hôm nay ($todayIso)',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(sheetCtx).pop(todayIso),
+                  ),
+                  ListTile(
+                    key: const Key('ai-workout-pick-tomorrow'),
+                    leading: const Icon(
+                      Icons.event_rounded,
+                      color: MetaGymTheme.primary,
+                    ),
+                    title: Text(
+                      'Ngày mai ($tomorrowIso)',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onTap: () => Navigator.of(sheetCtx).pop(tomorrowIso),
+                  ),
+                  ListTile(
+                    leading: Icon(
+                      Icons.calendar_month_rounded,
+                      color: colors.textSecondary,
+                    ),
+                    title: Text(
+                      'Chọn ngày khác…',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: sheetCtx,
+                        initialDate: now,
+                        firstDate: now.subtract(const Duration(days: 1)),
+                        lastDate: now.add(const Duration(days: 90)),
+                      );
+                      if (sheetCtx.mounted) {
+                        Navigator.of(sheetCtx).pop(
+                          picked == null ? null : _isoDate(picked),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted || selectedDate == null) return;
+    setState(() => _savingWorkoutMessageId = message.id);
+    try {
+      await MemberSelfTrainingApi(apiClient).createSession(
+        day: selectedDate,
+        title: suggestion.title,
+        startTime: '18:00',
+        notes: suggestion.notes,
+        exercises: suggestion.exercises
+            .map((e) => e.toSelfTrainingExercise())
+            .toList(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _savedWorkouts[message.id] = selectedDate;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Đã thêm "${suggestion.title}" vào lịch tập ngày $selectedDate.',
+            ),
+            action: GoRouter.maybeOf(context) != null
+                ? SnackBarAction(
+                    label: 'Xem lịch tập',
+                    onPressed: () => context.go('/member/features/training'),
+                  )
+                : null,
+          ),
+        );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Không lưu được buổi tập lúc này.')),
+        );
+    } finally {
+      if (mounted) setState(() => _savingWorkoutMessageId = null);
+    }
+  }
+
+  Future<void> _addMealToNutrition(
+    AiMessage message,
+    AiMealSuggestion suggestion,
+  ) async {
+    if (_savingMealMessageId != null) return;
+    final apiClient = optionalProvider<ApiClient>(context);
+    if (apiClient == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Không tìm thấy kết nối để lưu thực đơn dinh dưỡng.'),
+          ),
+        );
+      return;
+    }
+
+    setState(() => _savingMealMessageId = message.id);
+    try {
+      final trackingApi = NutritionTrackingApi(apiClient);
+      final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+      final datePrefix = _isoDate(now);
+      String timeForMeal(String mealType) => switch (mealType) {
+        'BREAKFAST' => '07:30:00+07:00',
+        'LUNCH' => '12:00:00+07:00',
+        'SNACK' => '16:30:00+07:00',
+        'DINNER' => '19:30:00+07:00',
+        _ => '12:00:00+07:00',
+      };
+      for (final meal in suggestion.meals) {
+        await trackingApi.add({
+          'eatenAt': '${datePrefix}T${timeForMeal(meal.mealType)}',
+          'mealType': meal.mealType,
+          'mealName': meal.mealName,
+          'quantity': 1,
+          'unit': 'phần',
+          'estimatedCalories': meal.estimatedCalories,
+          if (meal.notes.isNotEmpty) 'notes': meal.notes,
+        });
+      }
+      if (!mounted) return;
+      setState(() => _savedMeals.add(message.id));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Đã lưu ${suggestion.meals.length} bữa ăn vào nhật ký Dinh dưỡng hôm nay.',
+            ),
+            action: GoRouter.maybeOf(context) != null
+                ? SnackBarAction(
+                    label: 'Xem dinh dưỡng',
+                    onPressed: () => context.go('/member/features/nutrition'),
+                  )
+                : null,
+          ),
+        );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Không lưu được thực đơn vào dinh dưỡng lúc này.'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _savingMealMessageId = null);
+    }
+  }
+
   void _insertSuggestion(String prompt) {
-    _question
-      ..text = prompt
-      ..selection = TextSelection.collapsed(offset: prompt.length);
-    _focusNode.requestFocus();
+    if (_isCoachView) {
+      _question
+        ..text = prompt
+        ..selection = TextSelection.collapsed(offset: prompt.length);
+      _focusNode.requestFocus();
+      return;
+    }
+    _send(prompt);
   }
 
   String _formatTimeLabel(String raw) {
@@ -801,6 +1095,38 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                           text: displayBody,
                           textColor: colors.textPrimary,
                         ),
+                        if (!isCoach &&
+                            message.status == 'COMPLETED' &&
+                            message.workoutSuggestion != null) ...[
+                          const SizedBox(height: 10),
+                          _WorkoutSuggestionCard(
+                            suggestion: message.workoutSuggestion!,
+                            colors: colors,
+                            isLight: isLight,
+                            savedDate: _savedWorkouts[message.id],
+                            isSaving: _savingWorkoutMessageId == message.id,
+                            onAddTap: () => _addWorkoutToSelfTraining(
+                              message,
+                              message.workoutSuggestion!,
+                            ),
+                          ),
+                        ],
+                        if (!isCoach &&
+                            message.status == 'COMPLETED' &&
+                            message.mealSuggestion != null) ...[
+                          const SizedBox(height: 10),
+                          _MealSuggestionCard(
+                            suggestion: message.mealSuggestion!,
+                            colors: colors,
+                            isLight: isLight,
+                            isSaved: _savedMeals.contains(message.id),
+                            isSaving: _savingMealMessageId == message.id,
+                            onAddTap: () => _addMealToNutrition(
+                              message,
+                              message.mealSuggestion!,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1098,20 +1424,311 @@ class _SuggestionPill extends StatelessWidget {
   }
 }
 
+class _WorkoutSuggestionCard extends StatelessWidget {
+  const _WorkoutSuggestionCard({
+    required this.suggestion,
+    required this.colors,
+    required this.isLight,
+    required this.isSaving,
+    required this.onAddTap,
+    this.savedDate,
+  });
+
+  final AiWorkoutSuggestion suggestion;
+  final MetaGymColors colors;
+  final bool isLight;
+  final String? savedDate;
+  final bool isSaving;
+  final VoidCallback onAddTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isSaved = savedDate != null;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isLight
+            ? const Color(0xFFF6F8FB)
+            : MetaGymWarmGlassTokens.metricPanelFill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isSaved
+              ? colors.success.withValues(alpha: 0.45)
+              : MetaGymTheme.primary.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.fitness_center_rounded,
+                size: 16,
+                color: MetaGymTheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  suggestion.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${suggestion.exercises.length} bài',
+                style: TextStyle(
+                  color: colors.primaryText,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: MetaGymTheme.tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final ex in suggestion.exercises.take(5))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '• ${ex.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${ex.sets} × ${ex.reps}',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: FilledButton.icon(
+              key: const Key('ai-add-workout-to-training-btn'),
+              onPressed: (isSaving || isSaved) ? null : onAddTap,
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    isSaved ? colors.success : MetaGymTheme.primary,
+                disabledBackgroundColor: isSaved
+                    ? colors.success.withValues(alpha: 0.18)
+                    : MetaGymTheme.primary.withValues(alpha: 0.45),
+                foregroundColor: Colors.white,
+                disabledForegroundColor:
+                    isSaved ? colors.success : Colors.white70,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: Icon(
+                isSaved
+                    ? Icons.check_circle_rounded
+                    : Icons.playlist_add_rounded,
+                size: 18,
+              ),
+              label: Text(
+                isSaving
+                    ? 'Đang thêm vào lịch…'
+                    : isSaved
+                    ? 'Đã thêm vào lịch ($savedDate)'
+                    : 'Đưa vào tập luyện',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MealSuggestionCard extends StatelessWidget {
+  const _MealSuggestionCard({
+    required this.suggestion,
+    required this.colors,
+    required this.isLight,
+    required this.isSaved,
+    required this.isSaving,
+    required this.onAddTap,
+  });
+
+  final AiMealSuggestion suggestion;
+  final MetaGymColors colors;
+  final bool isLight;
+  final bool isSaved;
+  final bool isSaving;
+  final VoidCallback onAddTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isLight
+            ? const Color(0xFFF6F8FB)
+            : MetaGymWarmGlassTokens.metricPanelFill,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isSaved
+              ? colors.success.withValues(alpha: 0.45)
+              : MetaGymTheme.primary.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.restaurant_menu_rounded,
+                size: 16,
+                color: MetaGymTheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  suggestion.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${suggestion.totalCalories} kcal',
+                style: TextStyle(
+                  color: colors.primaryText,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: MetaGymTheme.tabularFigures,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (final meal in suggestion.meals)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${meal.mealTypeLabel}: ',
+                    style: TextStyle(
+                      color: colors.primaryText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      meal.mealName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${meal.estimatedCalories} kcal',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11.5,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: FilledButton.icon(
+              key: const Key('ai-add-meal-to-nutrition-btn'),
+              onPressed: (isSaving || isSaved) ? null : onAddTap,
+              style: FilledButton.styleFrom(
+                backgroundColor:
+                    isSaved ? colors.success : MetaGymTheme.primary,
+                disabledBackgroundColor: isSaved
+                    ? colors.success.withValues(alpha: 0.18)
+                    : MetaGymTheme.primary.withValues(alpha: 0.45),
+                foregroundColor: Colors.white,
+                disabledForegroundColor:
+                    isSaved ? colors.success : Colors.white70,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: Icon(
+                isSaved
+                    ? Icons.check_circle_rounded
+                    : Icons.add_task_rounded,
+                size: 18,
+              ),
+              label: Text(
+                isSaving
+                    ? 'Đang lưu thực đơn…'
+                    : isSaved
+                    ? 'Đã thêm vào dinh dưỡng hôm nay'
+                    : 'Đưa vào dinh dưỡng hôm nay',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FormattedAiContent extends StatelessWidget {
   const _FormattedAiContent({required this.text, required this.textColor});
 
   final String text;
   final Color textColor;
 
-  @override
-  Widget build(BuildContext context) {
+  List<InlineSpan> _buildBoldSpans(String line) {
     final spans = <InlineSpan>[];
     final pattern = RegExp(r'\*\*(.+?)\*\*');
     var start = 0;
-    for (final match in pattern.allMatches(text)) {
+    for (final match in pattern.allMatches(line)) {
       if (match.start > start) {
-        spans.add(TextSpan(text: text.substring(start, match.start)));
+        spans.add(TextSpan(text: line.substring(start, match.start)));
       }
       spans.add(
         TextSpan(
@@ -1121,17 +1738,96 @@ class _FormattedAiContent extends StatelessWidget {
       );
       start = match.end;
     }
-    if (start < text.length) {
-      spans.add(TextSpan(text: text.substring(start)));
+    if (start < line.length) {
+      spans.add(TextSpan(text: line.substring(start)));
     }
     if (spans.isEmpty) {
-      spans.add(TextSpan(text: text));
+      spans.add(TextSpan(text: line));
     }
-    return Text.rich(
-      TextSpan(
-        style: TextStyle(color: textColor, fontSize: 14, height: 1.48),
-        children: spans,
-      ),
+    return spans;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n');
+    final widgets = <Widget>[];
+    for (var i = 0; i < lines.length; i++) {
+      final raw = lines[i];
+      final trimmed = raw.trimLeft();
+      final isLast = i == lines.length - 1;
+      if (trimmed.isEmpty) {
+        if (!isLast) widgets.add(const SizedBox(height: 6));
+        continue;
+      }
+      final headingMatch = RegExp(r'^#{1,3}\s+(.+)$').firstMatch(trimmed);
+      if (headingMatch != null) {
+        widgets.add(
+          Padding(
+            padding: EdgeInsets.only(top: widgets.isEmpty ? 0 : 4, bottom: 4),
+            child: Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  height: 1.35,
+                ),
+                children: _buildBoldSpans(headingMatch.group(1)!),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      if (trimmed.startsWith('> ')) {
+        final quoteText = trimmed.substring(2).trim();
+        widgets.add(
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: BoxDecoration(
+              color: MetaGymTheme.primary.withValues(alpha: 0.10),
+              borderRadius: const BorderRadius.horizontal(
+                right: Radius.circular(8),
+              ),
+              border: const Border(
+                left: BorderSide(color: MetaGymTheme.primary, width: 3),
+              ),
+            ),
+            child: Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 13.5,
+                  height: 1.42,
+                ),
+                children: _buildBoldSpans(quoteText),
+              ),
+            ),
+          ),
+        );
+        continue;
+      }
+      widgets.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: isLast ? 0 : 3),
+          child: Text.rich(
+            TextSpan(
+              style: TextStyle(
+                color: textColor,
+                fontSize: 14,
+                height: 1.48,
+              ),
+              children: _buildBoldSpans(raw),
+            ),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: widgets,
     );
   }
 }

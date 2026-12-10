@@ -1,0 +1,147 @@
+// Only completed question/answer pairs from this conversation enter model memory.
+// Limits are deliberately server-owned so clients cannot expand cost or data scope.
+export const AI_HISTORY_TURNS = 10;
+export const AI_HISTORY_CHARACTERS = 24_000;
+export const AI_CONTEXT_CHARACTERS = 32_000;
+
+function text(value, limit = 1000) {
+  if (value == null) return null;
+  const valueText = String(value);
+  return valueText.length > limit ? `${valueText.slice(0, limit - 1)}…` : valueText;
+}
+
+export async function loadAiHistory(database, { conversationId, userId }) {
+  const result = await database.query(
+    `SELECT left(q.content, 4000) AS question, left(a.content, 6000) AS answer
+     FROM ai_messages q
+     JOIN ai_conversations c ON c.id = q.conversation_id
+     JOIN ai_messages a ON a.reply_to_message_id = q.id
+       AND a.conversation_id = q.conversation_id
+       AND a.role = 'ASSISTANT' AND a.status = 'COMPLETED'
+     WHERE q.conversation_id = $1 AND c.user_id = $2 AND c.deleted_at IS NULL
+       AND q.role = 'USER' AND q.status = 'COMPLETED'
+     ORDER BY q.created_at DESC, q.id DESC LIMIT $3`,
+    [conversationId, userId, AI_HISTORY_TURNS],
+  );
+  const turns = [];
+  let characters = 0;
+  for (const row of result.rows) {
+    const size = row.question.length + row.answer.length;
+    if (characters + size > AI_HISTORY_CHARACTERS) break;
+    characters += size;
+    turns.push([
+      { role: 'user', content: row.question },
+      { role: 'assistant', content: row.answer },
+    ]);
+  }
+  return turns.reverse().flat();
+}
+
+function businessDate(now) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function ageOn(dateOfBirth, today) {
+  if (!dateOfBirth) return null;
+  const birth = String(dateOfBirth).slice(0, 10);
+  const age = Number(today.slice(0, 4)) - Number(birth.slice(0, 4))
+    - (today.slice(5) < birth.slice(5) ? 1 : 0);
+  return Number.isInteger(age) && age >= 0 && age <= 120 ? age : null;
+}
+
+export async function loadAiUserContext(database, user, now = new Date()) {
+  const today = businessDate(now);
+  const context = { today, timeZone: 'Asia/Ho_Chi_Minh', role: user.role };
+  // Whitelist fitness fields; never forward the authentication row, contacts or IDs.
+  if (user.role === 'COACH') {
+    return { ...context, profile: {
+      specialties: (user.specialties ?? []).slice(0, 20).map((item) => text(item, 120)),
+      qualifications: text(user.qualifications), experienceYears: user.experience_years ?? null,
+    } };
+  }
+  context.profile = {
+    age: ageOn(user.date_of_birth, today), gender: user.gender ?? null,
+    heightCm: user.height_cm ?? null, weightKg: user.weight_kg ?? null,
+    bodyFatPercent: user.body_fat_percent ?? null,
+    fitnessGoal: text(user.fitness_goal), experienceLevel: user.experience_level ?? null,
+    activityLevel: user.activity_level ?? null, healthNotes: text(user.health_notes),
+    injuryNotes: text(user.injury_notes), dietaryPreferences: text(user.dietary_preferences),
+  };
+  const [plans, selfTraining, sessions, workouts] = await Promise.all([
+    database.query(
+      `SELECT id, left(title, 150) AS title, left(goal, 1000) AS goal,
+              start_date::text, end_date::text
+       FROM training_plans WHERE member_id = $1 AND status = 'ACTIVE'
+       ORDER BY published_at DESC, id LIMIT 1`, [user.id],
+    ),
+    database.query(
+      `SELECT plan_date::text, title, start_time::text, left(notes, 500) AS notes,
+              exercises
+       FROM member_self_training_days WHERE member_id = $1
+         AND plan_date BETWEEN $2::date - 7 AND $2::date + 14
+       ORDER BY abs(plan_date - $2::date), plan_date, start_time NULLS LAST, id LIMIT 21`,
+      [user.id, today],
+    ),
+    database.query(
+      `SELECT title, scheduled_start_at, scheduled_end_at, status, left(notes, 500) AS notes
+       FROM training_sessions WHERE member_id = $1 AND status <> 'CANCELLED'
+         AND scheduled_start_at >= (($2::date - 7)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         AND scheduled_start_at < (($2::date + 15)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+       ORDER BY abs(extract(epoch FROM (scheduled_start_at -
+         ($2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')))), scheduled_start_at, id LIMIT 21`,
+      [user.id, today],
+    ),
+    database.query(
+      `SELECT performed_at, duration_minutes, completion_level, left(notes, 500) AS notes
+       FROM workout_logs WHERE member_id = $1
+         AND performed_at >= (($2::date - 14)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         AND performed_at <= now()
+       ORDER BY performed_at DESC, id DESC LIMIT 7`, [user.id, today],
+    ),
+  ]);
+  const plan = plans.rows[0];
+  context.activePlan = null;
+  if (plan) {
+    const days = await database.query(
+      `SELECT d.day_number, d.scheduled_date::text, d.title, left(d.notes, 500) AS notes,
+         COALESCE((SELECT jsonb_agg(to_jsonb(items) ORDER BY items.display_order) FROM (
+           SELECT e.exercise_name_snapshot AS name, e.display_order, e.sets, e.reps,
+                  e.duration_seconds, e.rest_seconds, e.weight_guidance,
+                  left(e.safety_notes_snapshot, 500) AS safety_notes, left(e.notes, 500) AS notes
+           FROM training_plan_exercises e WHERE e.plan_day_id = d.id
+           ORDER BY e.display_order LIMIT 20
+         ) items), '[]'::jsonb) AS exercises
+       FROM training_plan_days d JOIN training_plans p ON p.id = d.plan_id
+       WHERE d.plan_id = $1 AND p.member_id = $2 AND p.status = 'ACTIVE'
+         AND (d.scheduled_date IS NULL OR d.scheduled_date BETWEEN $3::date - 7 AND $3::date + 14)
+       ORDER BY abs(d.scheduled_date - $3::date) NULLS LAST, d.day_number LIMIT 14`,
+      [plan.id, user.id, today],
+    );
+    context.activePlan = { title: plan.title, goal: plan.goal,
+      startDate: plan.start_date, endDate: plan.end_date, days: days.rows };
+  }
+  context.selfTraining = selfTraining.rows.map((day) => ({ ...day,
+    exercises: (day.exercises ?? []).slice(0, 20).map((exercise) => ({
+      name: text(exercise.name, 120), sets: exercise.sets ?? null, reps: text(exercise.reps, 50),
+    })),
+  }));
+  context.coachSessions = sessions.rows;
+  context.recentWorkouts = workouts.rows;
+  context.scope = 'Lịch từ 7 ngày trước đến 14 ngày tới, tối đa 21 mục mỗi loại; '
+    + 'tối đa 14 ngày giáo án và 7 nhật ký tập trong 14 ngày gần nhất. '
+    + 'Không có dữ liệu không có nghĩa là người dùng chưa tập.';
+  // Keep the nearest dates first and remove the tail of the largest section.
+  // Profile (including injury/health notes) is always retained.
+  const sections = [context.activePlan?.days ?? [], context.selfTraining,
+    context.coachSessions, context.recentWorkouts];
+  while (JSON.stringify(context).length > AI_CONTEXT_CHARACTERS) {
+    const largest = sections.filter((items) => items.length)
+      .sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0];
+    if (!largest) break;
+    largest.pop();
+  }
+  return context;
+}

@@ -6201,6 +6201,8 @@ class _LocalDemoStore {
     };
     final lower = content.toLowerCase();
     final String replyContent;
+    Map<String, dynamic>? workoutSuggestion;
+    Map<String, dynamic>? mealSuggestion;
     if (isCoach) {
       if (lower.contains('vai') || lower.contains('thay thế')) {
         replyContent =
@@ -6219,17 +6221,126 @@ class _LocalDemoStore {
             'Trợ lý AI Coach đã ghi nhận yêu cầu "$content". Anh có thể điều chỉnh khối lượng tập ở mức **RPE 7.5–8**, ưu tiên kỹ thuật kiểm soát pha hạ 2–3 giây và theo dõi phản hồi khớp sau 48h cho học viên.';
       }
     } else {
-      replyContent =
+      final isProtein = lower.contains('protein') || lower.contains('đạm');
+      final isMeal =
+          lower.contains('thực đơn') ||
           lower.contains('ăn') ||
-              lower.contains('dinh dưỡng') ||
-              lower.contains('calo')
-          ? 'Gợi ý dinh dưỡng từ Meta AI (chế độ Demo Offline):\n• Mục tiêu hôm nay: 2.400 kcal · 180g Protein.\n• Trước tập 60 phút: 150g khoai lang + 100g ức gà hoặc 1 muỗng Whey + chuối.\n• Sau tập 45 phút: bổ sung ngay 30g đạm nhanh và 500ml nước lọc.'
-          : lower.contains('lịch') ||
-                lower.contains('tập') ||
-                lower.contains('ngực') ||
-                lower.contains('chân')
-          ? 'Gợi ý tập luyện từ Meta AI (chế độ Demo Offline):\n• Khởi động khớp vai & hông 8 phút.\n• Tập trung 4 hiệp chính ở mức RPE 8, nghỉ 90 giây giữa hiệp.\n• Ghi lại mức tạ sau buổi tập để theo dõi tiến độ tăng sức mạnh nhé!'
-          : 'Meta AI đã nhận câu hỏi "$content". Dựa trên hồ sơ hiện tại của bạn (72.1kg · 17.5% mỡ · mục tiêu tăng cơ nạc), hãy duy trì đều 4 buổi/tuần, giữ kỹ thuật chuẩn và đạt đủ 180g protein hôm nay nhé!';
+          lower.contains('dinh dưỡng') ||
+          lower.contains('calo') ||
+          lower.contains('kcal');
+      final isWorkout =
+          lower.contains('bài tập') ||
+          lower.contains('lịch') ||
+          lower.contains('tập') ||
+          lower.contains('ngực') ||
+          lower.contains('chân') ||
+          lower.contains('người mới');
+
+      if (isProtein) {
+        replyContent =
+            'Với cân nặng **72 kg** và mục tiêu **Tăng cơ nạc**, bạn nên nạp khoảng **137g protein/ngày** (~1.9g/kg) cùng ~2.550 kcal/ngày.\n• Chia đều 3–4 bữa, mỗi bữa 30–40g protein (150g ức gà ≈ 35g, 2 trứng ≈ 12g, 1 muỗng Whey ≈ 24g).';
+      } else if (isMeal &&
+          !lower.contains('bài tập') &&
+          !lower.contains('lịch tập')) {
+        mealSuggestion = <String, dynamic>{
+          'title': 'Thực đơn mẫu Tăng cơ (72 kg)',
+          'totalCalories': 2550,
+          'proteinGrams': 137,
+          'meals': [
+            {
+              'mealType': 'BREAKFAST',
+              'mealName': '2 trứng ốp la + 2 lát bánh mì nguyên cám + chuối + sữa',
+              'estimatedCalories': 560,
+              'notes': 'Giàu đạm & tinh bột chậm',
+            },
+            {
+              'mealType': 'LUNCH',
+              'mealName': '150g ức gà áp chảo + 2 chén cơm + rau xanh',
+              'estimatedCalories': 720,
+              'notes': 'Bữa chính ~35g protein',
+            },
+            {
+              'mealType': 'SNACK',
+              'mealName': '1 củ khoai lang vừa + 1 hộp sữa chua Hy Lạp',
+              'estimatedCalories': 290,
+              'notes': 'Ăn trước tập 60 phút',
+            },
+            {
+              'mealType': 'DINNER',
+              'mealName': '150g cá hồi/bò nạc + 1.5 chén cơm + salad',
+              'estimatedCalories': 690,
+              'notes': 'Phục hồi cơ bắp buổi tối',
+            },
+          ],
+        };
+        replyContent =
+            '### Thực đơn & dinh dưỡng mẫu Tăng cơ (72 kg · ~2.550 kcal · 137g Protein/ngày)\n• **Sáng**: 2 trứng ốp la + 2 lát bánh mì nguyên cám + 1 chuối + 250ml sữa ít đường.\n• **Trưa**: 150g ức gà áp chảo + 2 chén cơm + rau xanh.\n• **Trước tập (60 phút)**: 1 củ khoai lang vừa + 1 hộp sữa chua Hy Lạp.\n• **Tối**: 150g cá hồi/bò nạc + 1.5 chén cơm + salad.\n\n👇 Bấm nút **"Đưa vào dinh dưỡng hôm nay"** bên dưới để lưu các bữa vào nhật ký Dinh dưỡng.';
+      } else if (isWorkout) {
+        final isBeginner =
+            lower.contains('mới') || lower.contains('bắt đầu');
+        workoutSuggestion = isBeginner
+            ? <String, dynamic>{
+                'title': 'Full Body Nền Tảng (Người mới 60–75kg)',
+                'notes': 'Khởi động 5 phút · Nghỉ 75 giây giữa mỗi hiệp.',
+                'exercises': [
+                  {
+                    'name': 'Leg Press (Đạp đùi máy)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Incline Dumbbell Press (Đẩy ngực trên)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Seated Cable Row (Ngồi kéo lưng)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Lateral Raise (Bay vai tạ đơn)',
+                    'sets': 3,
+                    'reps': '12-15',
+                  },
+                ],
+              }
+            : <String, dynamic>{
+                'title': 'Upper Body Tăng Cơ (Ngực · Lưng · Vai)',
+                'notes': 'Nghỉ 90 giây cho bài đa khớp · Ghi lại mức tạ sau buổi.',
+                'exercises': [
+                  {
+                    'name': 'Barbell Bench Press (Đẩy ngực đòn)',
+                    'sets': 4,
+                    'reps': '8-10',
+                  },
+                  {
+                    'name': 'Lat Pulldown (Kéo xô cáp)',
+                    'sets': 4,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Dumbbell Shoulder Press (Đẩy vai)',
+                    'sets': 3,
+                    'reps': '10',
+                  },
+                  {
+                    'name': 'Cable Face Pull (Vai sau)',
+                    'sets': 3,
+                    'reps': '15',
+                  },
+                ],
+              };
+        final exList = (workoutSuggestion['exercises'] as List)
+            .cast<Map<String, dynamic>>()
+            .map((e) => '• **${e['name']}**: ${e['sets']} hiệp × ${e['reps']}')
+            .join('\n');
+        replyContent =
+            '### ${workoutSuggestion['title']}\n$exList\n\nBạn có thể bấm nút **"Đưa vào tập luyện"** ngay bên dưới để thêm buổi tập này vào Lịch tự tập của mình.';
+      } else {
+        replyContent =
+            'Meta AI đã nhận câu hỏi "$content". Dựa trên hồ sơ hiện tại của bạn (72.1kg · mục tiêu tăng cơ nạc), hãy duy trì đều 4 buổi/tuần và đạt đủ 137g protein hôm nay nhé!';
+      }
     }
     final replyId = 'ai-a-${DateTime.now().millisecondsSinceEpoch + 1}';
     final replyAt = DateTime.now()
@@ -6241,6 +6352,8 @@ class _LocalDemoStore {
       'role': 'ASSISTANT',
       'status': 'COMPLETED',
       'content': replyContent,
+      'workoutSuggestion': ?workoutSuggestion,
+      'mealSuggestion': ?mealSuggestion,
       'createdAt': replyAt,
     };
     list.addAll([userMsg, replyMsg]);
@@ -6250,6 +6363,8 @@ class _LocalDemoStore {
       'reply': {
         'id': replyId,
         'content': replyContent,
+        'workoutSuggestion': ?workoutSuggestion,
+        'mealSuggestion': ?mealSuggestion,
         'createdAt': replyAt,
       },
     };

@@ -120,7 +120,7 @@ Thêm các biến môi trường sau trong mục **Environment**:
 | `SUPABASE_STORAGE_BUCKET` | `meta-gym-media` | Khuyến nghị (lưu ảnh) |
 | `MEDIA_STORAGE_DIR` | *(Để trống)* | Không |
 
-*(Các tích hợp mở rộng như `OPENAI_API_KEY`, `OPENAI_MODEL`, `LIVEKIT_*`, `PASSWORD_RESET_DELIVERY_URL` có thể thêm sau; nếu chưa cấu hình, backend vẫn chạy bình thường và chỉ trả `503 SERVICE_UNAVAILABLE` tại các endpoint tương ứng).*
+*(Các tích hợp mở rộng như `AI_PROVIDER=gemini`, `GEMINI_API_KEY`, `GEMINI_MODEL` (hoặc cấu hình OpenAI), `LIVEKIT_*`, `PASSWORD_RESET_DELIVERY_URL` có thể thêm sau; nếu chưa cấu hình, backend vẫn chạy bình thường và chỉ trả `503 SERVICE_UNAVAILABLE` tại các endpoint tương ứng. Xem [cấu hình AI demo](ai-integration.md).)*
 
 ### Bước 2.3: Kiểm tra Backend sau Deploy
 Truy cập `https://<ten-service>.onrender.com/api/v1/health`. Kết quả trả về API & PostgreSQL ở trạng thái sẵn sàng là thành công.

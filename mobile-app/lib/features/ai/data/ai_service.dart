@@ -67,6 +67,7 @@ class AiApi implements AiService {
   ) async => (await client.post<AiAnswerResult>(
     '/ai-conversations/${Uri.encodeComponent(conversationId)}/messages',
     body: {'content': content, 'clientRequestId': clientRequestId},
+    receiveTimeout: const Duration(seconds: 60),
     decode: AiAnswerResult.fromJson,
   )).data;
 }

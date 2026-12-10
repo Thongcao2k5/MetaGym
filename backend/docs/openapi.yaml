@@ -2648,7 +2648,12 @@ paths:
     post:
       tags:
         - 15. AI Assistant
-      summary: Gửi câu hỏi cho Trợ lý AI (OpenAI Responses API)
+      summary: Gửi câu hỏi cho Trợ lý AI (Gemini hoặc OpenAI)
+      description: >-
+        Backend bổ sung tối đa 10 cặp hỏi/đáp đã hoàn thành của chính hội thoại,
+        hồ sơ và lịch tập mới nhất của tài khoản đăng nhập. Không nhận hồ sơ,
+        userId hoặc lịch sử do client chỉ định. AI chỉ tư vấn, không tự sửa dữ liệu.
+        Provider được chọn bằng AI_PROVIDER, không tự chuyển provider khi lỗi/hết quota.
       parameters:
         - name: conversationId
           in: path
@@ -2656,9 +2661,37 @@ paths:
           schema:
             type: string
             format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clientRequestId, content]
+              properties:
+                clientRequestId:
+                  type: string
+                  format: uuid
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
       responses:
+        "200":
+          description: Trả lại câu trả lời đã hoàn thành của cùng clientRequestId
+        "202":
+          description: Yêu cầu cùng clientRequestId đang xử lý
         "201":
           description: Phản hồi từ AI
+        "409":
+          description: clientRequestId đã được dùng với nội dung khác
+        "429":
+          description: AI_RATE_LIMITED khi provider đã đạt hạn mức, có thể chờ rồi thử lại
+        "500":
+          description: Lỗi database hoặc AI_CONTEXT_ERROR khi không tải được hồ sơ/lịch tập
+        "502":
+          description: AI_PROVIDER_ERROR khi dịch vụ AI lỗi hoặc phản hồi không hợp lệ
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /media/images:

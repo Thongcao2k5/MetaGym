@@ -4,6 +4,16 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
+import { loadAiHistory, loadAiUserContext } from './ai-context.js';
+import {
+  buildAiCacheKey,
+  ensureMealSuggestionIfApplicable,
+  ensureWorkoutSuggestionIfApplicable,
+  getCachedAiReply,
+  selectCompactPlaybookContext,
+  setCachedAiReply,
+  tryFastPathAiReply,
+} from './ai-playbooks.js';
 
 const uuid = z.uuid();
 const paging = z.strictObject({
@@ -21,6 +31,28 @@ function view(row) {
     createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
+const workoutSuggestionSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  notes: z.string().trim().max(500).optional().default(''),
+  exercises: z.array(z.strictObject({
+    name: z.string().trim().min(1).max(120),
+    sets: z.coerce.number().int().min(1).max(20),
+    reps: z.string().trim().min(1).max(40),
+  })).min(1).max(20),
+});
+
+const mealSuggestionSchema = z.strictObject({
+  title: z.string().trim().min(1).max(120),
+  totalCalories: z.coerce.number().int().min(0).max(20000),
+  proteinGrams: z.coerce.number().int().min(0).max(1000).optional().default(0),
+  meals: z.array(z.strictObject({
+    mealType: z.enum(['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK']),
+    mealName: z.string().trim().min(1).max(150),
+    estimatedCalories: z.coerce.number().int().min(0).max(10000),
+    notes: z.string().trim().max(500).optional().default(''),
+  })).min(1).max(12),
+});
+
 const replySchema = z.strictObject({
   content: z.string().trim().min(1).max(20000),
   provider: z.string().trim().min(1).max(50),
@@ -29,6 +61,8 @@ const replySchema = z.strictObject({
   inputTokens: z.number().int().min(0).nullable().optional(),
   outputTokens: z.number().int().min(0).nullable().optional(),
   safetyCategory: z.string().trim().max(50).nullable().optional(),
+  workoutSuggestion: workoutSuggestionSchema.nullable().optional(),
+  mealSuggestion: mealSuggestionSchema.nullable().optional(),
 });
 
 export function createAiConversationsRouter({ database, jwtSecret, aiResponder }) {
@@ -129,7 +163,7 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
         [request.params.conversationId],
       );
       const result = await database.query(
-        `SELECT id, role, content, status, created_at, completed_at, failed_at
+        `SELECT id, role, content, status, workout_suggestion, meal_suggestion, created_at, completed_at, failed_at
          FROM ai_messages WHERE conversation_id = $1
          ORDER BY created_at, id LIMIT $2 OFFSET $3`,
         [request.params.conversationId, pageSize, (page - 1) * pageSize],
@@ -137,7 +171,10 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
       const totalItems = total.rows[0].count;
       return response.json({ data: result.rows.map((row) => ({
         id: row.id, role: row.role, content: row.content,
-        status: row.status, createdAt: row.created_at,
+        status: row.status,
+        workoutSuggestion: row.workout_suggestion ?? null,
+        mealSuggestion: row.meal_suggestion ?? null,
+        createdAt: row.created_at,
         completedAt: row.completed_at, failedAt: row.failed_at,
       })), pagination: { page, pageSize, totalItems,
         totalPages: Math.ceil(totalItems / pageSize) } });
@@ -159,6 +196,7 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     const client = await database.connect().catch(() => null);
     if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
     let messageId;
+    let history;
     try {
       await client.query('BEGIN');
       const owner = await client.query(
@@ -181,49 +219,135 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
           await client.query('ROLLBACK');
           return fail(response, 409, 'REQUEST_ID_CONFLICT', 'Mã yêu cầu đã được dùng');
         }
-        const reply = await client.query(
-          `SELECT id, content, provider, model_name, created_at
-           FROM ai_messages WHERE reply_to_message_id = $1`, [row.id],
-        );
-        await client.query('COMMIT');
-        return response.status(reply.rows.length ? 200 : 202).json({ data: {
-          requestId: row.id, status: row.status,
-          reply: reply.rows.length ? {
-            id: reply.rows[0].id, content: reply.rows[0].content,
-            provider: reply.rows[0].provider,
-            modelName: reply.rows[0].model_name,
-            createdAt: reply.rows[0].created_at,
-          } : null,
-        } });
+        if (row.status !== 'FAILED') {
+          const reply = await client.query(
+            `SELECT id, content, provider, model_name, workout_suggestion, meal_suggestion, created_at
+             FROM ai_messages WHERE reply_to_message_id = $1`, [row.id],
+          );
+          await client.query('COMMIT');
+          return response.status(reply.rows.length ? 200 : 202).json({ data: {
+            requestId: row.id, status: row.status,
+            reply: reply.rows.length ? {
+              id: reply.rows[0].id, content: reply.rows[0].content,
+              provider: reply.rows[0].provider,
+              modelName: reply.rows[0].model_name,
+              workoutSuggestion: reply.rows[0].workout_suggestion ?? null,
+              mealSuggestion: reply.rows[0].meal_suggestion ?? null,
+              createdAt: reply.rows[0].created_at,
+            } : null,
+          } });
+        }
+        messageId = row.id;
       }
-      messageId = randomUUID();
-      await client.query(
-        `INSERT INTO ai_messages
-         (id, conversation_id, role, content, client_request_id,
-          request_hash, status)
-         VALUES ($1, $2, 'USER', $3, $4, $5, 'PROCESSING')`,
-        [messageId, request.params.conversationId, content,
-          clientRequestId, requestHash],
-      );
+      history = await loadAiHistory(client, {
+        conversationId: request.params.conversationId, userId: request.authUser.id,
+      });
+      if (messageId) {
+        await client.query(
+          `UPDATE ai_messages SET status = 'PROCESSING', failed_at = NULL
+           WHERE id = $1 AND status = 'FAILED'`, [messageId],
+        );
+      } else {
+        messageId = randomUUID();
+        await client.query(
+          `INSERT INTO ai_messages
+           (id, conversation_id, role, content, client_request_id,
+            request_hash, status)
+           VALUES ($1, $2, 'USER', $3, $4, $5, 'PROCESSING')`,
+          [messageId, request.params.conversationId, content,
+            clientRequestId, requestHash],
+        );
+      }
       await client.query('COMMIT');
     } catch {
       await client.query('ROLLBACK').catch(() => {});
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không gửi được câu hỏi');
     } finally { client.release(); }
 
-    let reply;
+    let context;
     try {
-      reply = replySchema.parse(await aiResponder({ content,
-        conversationId: request.params.conversationId, userId: request.authUser.id }));
+      context = await loadAiUserContext(database, request.authUser);
     } catch {
       await database.query(
         `UPDATE ai_messages SET status = 'FAILED', failed_at = now()
          WHERE id = $1 AND status = 'PROCESSING'`, [messageId],
       ).catch(() => {});
+      return fail(response, 500, 'AI_CONTEXT_ERROR', 'Không tải được hồ sơ và lịch tập cho AI, vui lòng thử lại');
+    }
+    let reply;
+    try {
+      const fastReply = tryFastPathAiReply({
+        content,
+        context,
+        role: request.authUser.role,
+      });
+      if (fastReply) {
+        reply = replySchema.parse(fastReply);
+      } else {
+        const cacheKey = buildAiCacheKey({
+          userId: request.authUser.id,
+          content,
+          today: context.today,
+          historyLength: history.length,
+        });
+        const cached = getCachedAiReply(cacheKey);
+        if (cached) {
+          reply = cached;
+        } else {
+          const enrichedContext = request.authUser.role === 'MEMBER'
+            ? { ...context, matchedPlaybook: selectCompactPlaybookContext(context, content) }
+            : context;
+          const rawReply = await aiResponder({
+            content,
+            history,
+            context: enrichedContext,
+            conversationId: request.params.conversationId,
+            userId: request.authUser.id,
+          });
+          const fallbackWorkout = ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
+            ? ensureWorkoutSuggestionIfApplicable({
+                content: rawReply.content,
+                question: content,
+                context,
+                role: request.authUser.role,
+                existing: rawReply.workoutSuggestion,
+              })
+            : null;
+          const fallbackMeal = ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
+            ? ensureMealSuggestionIfApplicable({
+                content: rawReply.content,
+                question: content,
+                context,
+                role: request.authUser.role,
+                existing: rawReply.mealSuggestion,
+              })
+            : null;
+          reply = replySchema.parse({
+            ...rawReply,
+            workoutSuggestion: fallbackWorkout ?? rawReply?.workoutSuggestion ?? null,
+            mealSuggestion: fallbackMeal ?? rawReply?.mealSuggestion ?? null,
+          });
+          setCachedAiReply(cacheKey, reply);
+        }
+      }
+    } catch (error) {
+      await database.query(
+        `UPDATE ai_messages SET status = 'FAILED', failed_at = now()
+         WHERE id = $1 AND status = 'PROCESSING'`, [messageId],
+      ).catch(() => {});
+      if (error?.status === 429) {
+        return fail(response, 429, 'AI_RATE_LIMITED', 'AI đã đạt giới hạn lượt dùng, vui lòng đợi rồi thử lại');
+      }
       return fail(response, 502, 'AI_PROVIDER_ERROR', 'Dịch vụ AI không trả được câu trả lời hợp lệ');
     }
     const saving = await database.connect().catch(() => null);
-    if (!saving) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
+    if (!saving) {
+      await database.query(
+        `UPDATE ai_messages SET status = 'FAILED', failed_at = now()
+         WHERE id = $1 AND status = 'PROCESSING'`, [messageId],
+      ).catch(() => {});
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
+    }
     try {
       await saving.query('BEGIN');
       const replyId = randomUUID();
@@ -231,13 +355,16 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
         `INSERT INTO ai_messages
          (id, conversation_id, role, content, status, provider,
           model_name, provider_request_id, input_tokens, output_tokens,
-          safety_category, reply_to_message_id, completed_at)
+          safety_category, workout_suggestion, meal_suggestion, reply_to_message_id, completed_at)
          VALUES ($1, $2, 'ASSISTANT', $3, 'COMPLETED', $4, $5,
-                 $6, $7, $8, $9, $10, now()) RETURNING *`,
+                 $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, now()) RETURNING *`,
         [replyId, request.params.conversationId, reply.content,
           reply.provider, reply.modelName, reply.providerRequestId ?? null,
           reply.inputTokens ?? null, reply.outputTokens ?? null,
-          reply.safetyCategory ?? null, messageId],
+          reply.safetyCategory ?? null,
+          reply.workoutSuggestion ? JSON.stringify(reply.workoutSuggestion) : null,
+          reply.mealSuggestion ? JSON.stringify(reply.mealSuggestion) : null,
+          messageId],
       );
       await saving.query(
         `UPDATE ai_messages SET status = 'COMPLETED', completed_at = now()
@@ -253,6 +380,8 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
           id: result.rows[0].id, content: result.rows[0].content,
           provider: result.rows[0].provider,
           modelName: result.rows[0].model_name,
+          workoutSuggestion: result.rows[0].workout_suggestion ?? null,
+          mealSuggestion: result.rows[0].meal_suggestion ?? null,
           createdAt: result.rows[0].created_at,
         },
       } });
