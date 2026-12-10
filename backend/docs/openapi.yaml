@@ -845,6 +845,44 @@ paths:
       responses:
         "200":
           description: Đã cập nhật trạng thái
+  /admin/members:
+    post:
+      tags:
+        - 18. Admin Operations, Dashboard & Audit
+      summary: Tạo tài khoản Hội viên mới tại quầy (Admin)
+      description: >-
+        Chỉ ADMIN. Tạo tài khoản Member (walk-in) kèm mã hội viên tự cấp (HV-xxxxxx).
+        Nếu bỏ trống password, hệ thống sinh mật khẩu tạm mạnh và trả 1 lần với Cache-Control no-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fullName
+                - email
+              properties:
+                fullName:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                phone:
+                  type: string
+                  nullable: true
+                gender:
+                  type: string
+                  enum: [MALE, FEMALE, OTHER, UNDISCLOSED]
+                  nullable: true
+                password:
+                  type: string
+                  nullable: true
+      responses:
+        "201":
+          description: Tạo Hội viên thành công
+        "409":
+          description: Email đã tồn tại
   /admin/coaches:
     post:
       tags:

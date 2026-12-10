@@ -347,6 +347,12 @@ void main() {
             expect(find.text('Đã công bố · Phiên bản 3'), findsNothing);
             expect(find.byType(MetaGymScheduleCalendar), findsOneWidget);
             expect(find.byType(MuscleAnatomyTile), findsAtLeastNWidgets(2));
+            // Select T3 explicitly so test is deterministic regardless of current weekday
+            final tuesdayTab = find.text('T3');
+            await tester.ensureVisible(tuesdayTab);
+            await tester.pumpAndSettle();
+            await tester.tap(tuesdayTab);
+            await tester.pumpAndSettle();
             expect(find.text('Incline Dumbbell Press'), findsOneWidget);
             expect(find.text('Bữa ăn'), findsNothing);
             expect(find.text('Lịch ăn'), findsNothing);
@@ -550,6 +556,13 @@ void main() {
             textScale: 1.0,
           ),
         );
+        await tester.pumpAndSettle();
+
+        // Select T3 explicitly so day 1 (ex-1) is active regardless of current weekday
+        final tuesdayTab = find.text('T3');
+        await tester.ensureVisible(tuesdayTab);
+        await tester.pumpAndSettle();
+        await tester.tap(tuesdayTab);
         await tester.pumpAndSettle();
 
         final exerciseCard = find.byKey(const Key('plan-exercise-card-ex-1'));

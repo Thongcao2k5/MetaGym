@@ -159,6 +159,11 @@ void main() {
     expect(find.text('Kế hoạch & Dinh dưỡng'), findsOneWidget);
     expect(find.text('Công cụ & Thư viện'), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // Resolve pending gate before teardown so MembershipController's 12s timeout timer cancels cleanly.
+    gate.complete();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
   });
 
   testWidgets(
