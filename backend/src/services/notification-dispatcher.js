@@ -766,7 +766,7 @@ export async function dispatchNotification({
         `INSERT INTO coach_notifications
            (user_id, kind, category, subject_id, title, body, action_route, metadata, dedupe_key)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
-         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING
+         ON CONFLICT DO NOTHING
          RETURNING id, user_id, kind, category, subject_id, title, body, action_route, metadata, event_at, read_at`,
         [
           userId,
