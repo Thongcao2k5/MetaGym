@@ -40,7 +40,13 @@ export function closeDrawer() {
     overlay.classList?.remove('open');
     overlay.hidden = true;
   }
-  if (panel) panel.innerHTML = '';
+  if (panel) {
+    panel.innerHTML = '';
+    if (panel.style) {
+      panel.style.width = '';
+      panel.style.maxWidth = '';
+    }
+  }
   document.documentElement?.classList?.remove?.('meta-scroll-locked');
   document.body?.classList?.remove?.('meta-scroll-locked');
 }
@@ -50,11 +56,16 @@ export function openDrawer({
   subtitle = '',
   bodyHtml = '',
   footerHtml = '',
+  maxWidth = '',
   onMount = null,
 } = {}) {
   bindEsc();
   const { overlay, panel } = ensureDrawer();
   if (!overlay || !panel) return null;
+  if (panel.style) {
+    panel.style.width = maxWidth ? `min(${maxWidth}, 100vw)` : '';
+    panel.style.maxWidth = maxWidth || '';
+  }
 
   panel.innerHTML = `
     <div class="meta-modal-header">
