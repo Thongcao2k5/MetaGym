@@ -15,7 +15,7 @@ class MembershipApi
   final ApiClient _client;
   static const checkoutMethod = String.fromEnvironment(
     'PAYMENT_GATEWAY',
-    defaultValue: 'VNPAY',
+    defaultValue: 'VIETQR',
   );
   Future<List<MembershipPlan>>? _plansInFlight;
   List<MembershipPlan>? _lastLoadedPlans;

@@ -22,7 +22,7 @@ void main() {
     await tester.tap(find.byKey(const Key('empty-membership-cta')));
     await tester.pumpAndSettle();
     expect(find.text('Thanh toán gói tập'), findsOneWidget);
-    expect(find.text('VNPay QR / Thẻ nội địa'), findsOneWidget);
+    expect(find.text('VietQR · Chuyển khoản 24/7'), findsOneWidget);
     expect(find.text('Mã ưu đãi'), findsOneWidget);
     await tester.tap(find.byKey(const Key('checkout-pay-submit')));
     await tester.pumpAndSettle();
@@ -353,7 +353,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 cổng hỗ trợ'), findsOneWidget);
-      expect(find.text('VNPay QR / Thẻ nội địa'), findsOneWidget);
+      expect(find.text('VietQR · Chuyển khoản 24/7'), findsOneWidget);
       expect(find.text('Ví điện tử MoMo'), findsNothing);
       expect(find.text('Ví ZaloPay'), findsNothing);
       await tester.enterText(find.byType(TextField), 'METAGYM200');
@@ -363,7 +363,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('checkout-pay-submit')),
-          matching: find.textContaining('VNPay'),
+          matching: find.textContaining('VietQR'),
         ),
         findsOneWidget,
       );

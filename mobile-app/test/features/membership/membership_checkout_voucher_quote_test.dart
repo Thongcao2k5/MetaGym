@@ -251,11 +251,11 @@ void main() {
       );
       expect(service.quotedVoucherCodes, contains('MG-VCH-100K'));
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(1000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(1000)} · VietQR'),
         findsOneWidget,
       );
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(0)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(0)} · VietQR'),
         findsNothing,
       );
       expect(find.text('-${formatMembershipMoney(49000)}'), findsOneWidget);
@@ -264,18 +264,18 @@ void main() {
       await tester.tap(find.text('Gỡ mã'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(50000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(50000)} · VietQR'),
         findsOneWidget,
       );
 
       await tester.tap(find.byType(ActionChip).first);
       await tester.pumpAndSettle();
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(1000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(1000)} · VietQR'),
         findsOneWidget,
       );
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(0)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(0)} · VietQR'),
         findsNothing,
       );
 
@@ -286,11 +286,11 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Áp dụng'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(1000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(1000)} · VietQR'),
         findsOneWidget,
       );
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(0)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(0)} · VietQR'),
         findsNothing,
       );
 
@@ -346,7 +346,7 @@ void main() {
       await tester.tap(find.textContaining('MG-VCH-100K'));
       await tester.pumpAndSettle();
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(490000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(490000)} · VietQR'),
         findsOneWidget,
       );
 
@@ -355,7 +355,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Mã ưu đãi đã hết hạn.'), findsOneWidget);
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(590000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(590000)} · VietQR'),
         findsOneWidget,
       );
 
@@ -369,7 +369,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(590000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(590000)} · VietQR'),
         findsOneWidget,
       );
 
@@ -386,7 +386,7 @@ void main() {
         planPrice: 100000,
       );
       expect(
-        find.text('Thanh toán ${formatMembershipMoney(1000)} · VNPay'),
+        find.text('Thanh toán ${formatMembershipMoney(1000)} · VietQR'),
         findsOneWidget,
       );
       expect(find.text('-${formatMembershipMoney(99000)}'), findsOneWidget);
