@@ -448,11 +448,10 @@ function buildDetailDrawerHtml(role, detail) {
     activeVoucherCount: 0,
   };
   const canUpdateFace = detail.status === 'ACTIVE' && getCurrentUser()?.role === 'ADMIN';
-  const canRenewAtDesk = hasPermission('payments:frontdesk');
   const canEditUser = hasPermission('users:update');
   const formattedPoints = new Intl.NumberFormat('vi-VN').format(Number(loyalty.availablePoints ?? 0));
 
-  const heroHtml = `<div class="member-drawer-hero">
+  const heroHtml = `<div class="member-drawer-hero" data-member-id="${esc(detail.id)}">
     <div class="member-drawer-hero-top">
       <div class="member-drawer-avatar-wrap">
         <span class="meta-avatar member-drawer-avatar ${directAvatarUrl ? 'clickable-avatar' : ''}" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(detail.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
@@ -471,11 +470,10 @@ function buildDetailDrawerHtml(role, detail) {
         </div>
       </div>
     </div>
-    <div class="member-drawer-quick-actions">
-      ${canRenewAtDesk ? `<a href="#/admin/payments?renewMemberId=${encodeURIComponent(detail.id)}" class="btn btn-primary btn-sm" data-drawer-renew>${icon('receipt', 15)} Mua / Gia hạn tại quầy</a>` : ''}
-      ${canEditUser ? `<button type="button" class="btn btn-graphite btn-sm" data-drawer-edit>${icon('edit', 15)} Sửa thông tin</button>` : ''}
-      ${canUpdateFace ? `<button type="button" class="btn btn-ghost btn-sm" data-update-face-template>${icon('camera', 15)} Cập nhật Face ID</button>` : ''}
-    </div>
+    ${canEditUser || canUpdateFace ? `<div class="member-drawer-quick-actions">
+      ${canEditUser ? `<button type="button" class="btn btn-primary btn-sm" data-drawer-edit>${icon('edit', 15)} Sửa thông tin</button>` : ''}
+      ${canUpdateFace ? `<button type="button" class="btn btn-graphite btn-sm" data-update-face-template>${icon('camera', 15)} Cập nhật Face ID</button>` : ''}
+    </div>` : ''}
   </div>`;
 
   const metricsHtml = `<div class="member-drawer-metrics">
@@ -529,7 +527,6 @@ function buildDetailDrawerHtml(role, detail) {
         <div class="impact-row"><span class="impact-key">Thời hạn nối tiếp</span><span class="impact-val tabular">${formatDateVN(scheduled.startDate)} → ${formatDateVN(scheduled.endDate)}</span></div>` : ''}
     </div>` : `<div class="member-empty-inline">
       <span>Hội viên chưa có gói Gym đang hiệu lực.</span>
-      ${canRenewAtDesk ? `<a href="#/admin/payments?renewMemberId=${encodeURIComponent(detail.id)}" class="member-inline-cta" data-drawer-renew>Thu tiền gói ngay →</a>` : ''}
     </div>`}
   </div>`;
 
@@ -702,8 +699,8 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
 
   const openCreateMemberModalShared = (onCreated) => {
     openModal({
-      title: 'Thêm hội viên mới tại quầy',
-      subtitle: 'Tạo tài khoản Hội viên trực tiếp vào hệ thống — sẵn sàng thu tiền gói Gym ngay',
+      title: 'Thêm hội viên mới',
+      subtitle: 'Tạo tài khoản Hội viên trực tiếp vào hệ thống',
       bodyHtml: `<form id="create-member-form" novalidate>
         <div class="meta-modal-body">
           <div class="field">
@@ -779,7 +776,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             if (tempPw && created?.id) {
               openModal({
                 title: 'Tạo hội viên thành công',
-                subtitle: 'Gửi mật khẩu tạm cho hội viên hoặc chuyển ngay sang Thu tại quầy để kích hoạt gói tập',
+                subtitle: 'Bàn giao mã hội viên và mật khẩu tạm để hội viên đăng nhập ứng dụng Meta Gym',
                 bodyHtml: `<div class="meta-modal-body stack-12">
                   <div class="impact-box">
                     <div class="impact-row"><span class="impact-key">Hội viên</span><span class="impact-val"><strong>${esc(created.fullName)}</strong></span></div>
@@ -789,8 +786,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                   </div>
                 </div>`,
                 footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Đóng</button>
-                  <button type="button" class="btn btn-graphite" id="cm-copy-pw">${icon('copy', 15)} Sao chép mật khẩu</button>
-                  <a href="#/admin/payments?renewMemberId=${encodeURIComponent(created.id)}" class="btn btn-primary" data-close-modal>${icon('receipt', 15)} Thu tiền gói ngay</a>`,
+                  <button type="button" class="btn btn-primary" id="cm-copy-pw">${icon('copy', 15)} Sao chép mật khẩu</button>`,
                 onMount(doneCtrl) {
                   const copyBtn = doneCtrl.dialog.querySelector('#cm-copy-pw');
                   if (copyBtn) {
@@ -972,9 +968,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         align: 'right',
         render: (row) => `<div class="cell-actions">
           ${renderActionButton({ iconName: 'eye', label: 'Chi tiết', className: 'detail', permission: 'users:read', attrs: `data-id="${esc(row.id)}"` })}
-          ${hasPermission('payments:frontdesk') ? renderActionButton({ iconName: 'receipt', label: 'Mua / Gia hạn tại quầy', className: 'renew-member', permission: 'payments:frontdesk', attrs: `data-id="${esc(row.id)}"` }) : ''}
           ${renderActionButton({ iconName: 'edit', label: 'Sửa', className: 'edit', permission: 'users:update', attrs: `data-id="${esc(row.id)}"` })}
-          ${renderActionButton({ iconName: 'key', label: 'Đặt lại mật khẩu', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
         </div>`,
       },
     ];
@@ -1323,9 +1317,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
               openEditModal(detail);
             };
           }
-          drawer?.panel?.querySelectorAll?.('[data-drawer-renew]')?.forEach((el) => {
-            el.onclick = () => drawer.close();
-          });
           const replaceFace = drawer?.panel.querySelector('[data-update-face-template]');
           if (replaceFace) replaceFace.onclick = () => {
             drawer.close();
@@ -1439,8 +1430,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       const memberTierCode = row.loyaltyTierCode || row.loyalty?.tierCode || 'BRONZE';
       const memberTierName = row.loyaltyTierName || row.loyalty?.tierName || 'Đồng';
       const canUpdateFaceInModal = isMember && row.status === 'ACTIVE' && getCurrentUser()?.role === 'ADMIN';
-      const canRenewInModal = isMember && hasPermission('payments:frontdesk');
-      const canResetPwInModal = isMember && hasPermission('users:reset_password');
 
       openModal({
         maxWidth: isMember ? '880px' : '960px',
@@ -1622,7 +1611,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                       <strong class="member-kv-val tabular">${memberCheckins} lượt</strong>
                     </div>
                   </div>
-                  ${canRenewInModal ? `<a href="#/admin/payments?renewMemberId=${encodeURIComponent(row.id)}" class="btn btn-graphite btn-sm" id="edit-open-renew">${icon('receipt', 15)} Mua / Gia hạn gói tại quầy</a>` : ''}
                 </div>
 
                 <div class="member-edit-ops-card stack-12">
@@ -1643,10 +1631,9 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                       <strong class="member-kv-val tabular">${row.lastLoginAt ? formatDateTimeVN(row.lastLoginAt) : 'Chưa ghi nhận'}</strong>
                     </div>
                   </div>
-                  <div class="member-edit-quick-btns">
-                    ${canUpdateFaceInModal ? `<button type="button" class="btn btn-ghost btn-sm" id="edit-open-face-id">${icon('camera', 15)} Cập nhật Face ID</button>` : ''}
-                    ${canResetPwInModal ? `<button type="button" class="btn btn-ghost btn-sm" id="edit-open-reset-pw">${icon('key', 15)} Đặt lại mật khẩu</button>` : ''}
-                  </div>
+                  ${canUpdateFaceInModal ? `<div class="member-edit-quick-btns">
+                    <button type="button" class="btn btn-graphite btn-sm" id="edit-open-face-id">${icon('camera', 15)} Cập nhật Face ID</button>
+                  </div>` : ''}
                 </div>
 
                 <div class="member-privacy-note">
@@ -1728,18 +1715,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             openFaceBtn.onclick = () => {
               ctrl.close();
               openMemberFaceTemplate(row);
-            };
-          }
-          const openRenewLink = form.querySelector('#edit-open-renew');
-          if (openRenewLink) {
-            openRenewLink.onclick = () => ctrl.close();
-          }
-          const openResetPwBtn = form.querySelector('#edit-open-reset-pw');
-          if (openResetPwBtn) {
-            openResetPwBtn.onclick = () => {
-              ctrl.close();
-              const rowResetBtn = root.querySelector(`.reset[data-id="${row.id}"]`);
-              rowResetBtn?.click();
             };
           }
           const previewEl = form.querySelector('#edit-avatar-preview');
@@ -2091,14 +2066,6 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
 
     const createMemberBtn = root.querySelector('#create-member');
     if (createMemberBtn) createMemberBtn.onclick = openCreateMemberModal;
-
-    root.querySelectorAll('.renew-member').forEach((btn) => {
-      btn.onclick = () => {
-        if (globalThis.location && btn.dataset.id) {
-          globalThis.location.hash = `#/admin/payments?renewMemberId=${encodeURIComponent(btn.dataset.id)}`;
-        }
-      };
-    });
 
     root.querySelectorAll('.edit').forEach((btn) => {
       btn.onclick = () => openEditModal(rows.find((r) => r.id === btn.dataset.id));

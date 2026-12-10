@@ -389,9 +389,24 @@ test('Admin resets Coach password through shared account API and sees one-time p
   assert.equal(env.modalDialog.innerHTML.includes('đổi mật khẩu'), true);
 });
 
-test('Admin can assign Member password and weak input never sends a request', async () => {
-  const { env, requests } = await setupAccounts({ role: 'MEMBER' });
-  assert.ok(env.root.querySelector('.reset'), 'Member has a password action');
+test('Members list, detail drawer, and edit modal omit password reset and front-desk payment buttons', async () => {
+  const { env } = await setupAccounts({ role: 'MEMBER', initialStatus: 'ACTIVE' });
+  assert.equal(env.root.querySelector('.reset'), null, 'Member table must not show reset password button');
+  assert.equal(env.root.querySelector('.renew-member'), null, 'Member table must not show front-desk payment button');
+
+  env.root.querySelector('.detail').click();
+  await flush();
+  assert.equal(env.drawerPanel.querySelector('[data-drawer-renew]'), null, 'Member detail drawer must not show front-desk payment link');
+
+  env.root.querySelector('.edit').click();
+  await flush();
+  assert.equal(env.modalDialog.querySelector('#edit-open-renew'), null, 'Member edit modal must not show front-desk payment link');
+  assert.equal(env.modalDialog.querySelector('#edit-open-reset-pw'), null, 'Member edit modal must not show password reset button');
+});
+
+test('Admin can assign Coach password and weak input never sends a request', async () => {
+  const { env, requests } = await setupAccounts({ role: 'COACH' });
+  assert.ok(env.root.querySelector('.reset'), 'Coach has a password action');
   env.root.querySelector('.reset').click();
   await flush();
   const input = env.modalDialog.querySelector('#reset-account-password');
@@ -401,16 +416,16 @@ test('Admin can assign Member password and weak input never sends a request', as
   await flush();
   assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
   assert.equal(env.modalOverlay.hidden, false);
-  input.value = 'MemberNew123!';
+  input.value = 'CoachNew123!';
   env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
   await flush();
-  const sent = requests.find((r) => r.path === '/api/v1/admin/users/member-test-id/password-resets');
-  assert.deepEqual(sent?.body, { password: 'MemberNew123!' });
-  assert.equal(env.modalDialog.innerHTML.includes('MemberNew123!'), true);
+  const sent = requests.find((r) => r.path === '/api/v1/admin/users/coach-1/password-resets');
+  assert.deepEqual(sent?.body, { password: 'CoachNew123!' });
+  assert.equal(env.modalDialog.innerHTML.includes('CoachNew123!'), true);
 });
 
 test('Password reset API failure preserves entered value and does not reveal a false successful password', async () => {
-  const { env } = await setupAccounts({ role: 'MEMBER', passwordResetError: 'Không đặt lại được mật khẩu tài khoản' });
+  const { env } = await setupAccounts({ role: 'COACH', passwordResetError: 'Không đặt lại được mật khẩu tài khoản' });
   env.root.querySelector('.reset').click();
   await flush();
   const input = env.modalDialog.querySelector('#reset-account-password');
