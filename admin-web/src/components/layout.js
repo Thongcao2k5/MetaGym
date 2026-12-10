@@ -20,8 +20,7 @@ export const NAV_GROUPS = [
     items: [
       { id: 'payments', href: '#/admin/payments', label: 'Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
       { id: 'face-checkin', href: '#/admin/face-checkin', label: 'Điểm danh Face ID', icon: 'camera', permission: 'gym:read', desc: 'Màn hình quầy lễ tân luôn mở camera quét Face ID điểm danh liên tục.' },
-      { id: 'members', href: '#/admin/members', label: 'Khách hàng', icon: 'users', permission: 'members:read', desc: 'Quản lý tài khoản khách hàng đã có trên hệ thống và khóa/mở D4.' },
-      { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hội viên gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Khách hàng đã sử dụng gói Gym: hiệu lực, sắp hết hạn hoặc hết hạn.' },
+      { id: 'members', href: '#/admin/members', label: 'Hội viên', icon: 'users', permission: 'members:read', desc: 'Quản lý tài khoản hội viên, Face ID, check-in, Meta Points và gia hạn gói Gym.' },
     ],
   },
   {
@@ -86,8 +85,8 @@ export const PAGE_META = {
     subtitle: 'Theo dõi các bút toán hoàn tiền mô phỏng phát sinh từ sự cố khóa Coach (D3).',
   },
   members: {
-    title: 'Quản lý Khách hàng',
-    subtitle: 'Tài khoản khách hàng đã đăng ký trên hệ thống, tìm kiếm server-side và khóa/mở theo quy tắc D4.',
+    title: 'Quản lý Hội viên',
+    subtitle: 'Quản lý tài khoản hội viên, Face ID, lượt check-in, Meta Points, gói Gym và gia hạn tại quầy.',
   },
   coaches: {
     title: 'Quản lý Huấn luyện viên (Coach)',

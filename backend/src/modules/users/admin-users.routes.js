@@ -11,7 +11,17 @@ import {
   createPostCommitNotificationCollector,
   dispatchNotification,
 } from '../../services/notification-dispatcher.js';
+import { LOYALTY_TIERS } from '../../services/loyalty.js';
 import { createAuthentication, prepareAvatarCleanup } from './users.routes.js';
+
+function resolveLoyaltyTier(tierPoints = 0) {
+  const pts = Math.max(0, Number(tierPoints) || 0);
+  let current = LOYALTY_TIERS[0];
+  for (const tier of LOYALTY_TIERS) {
+    if (pts >= tier.minPoints) current = tier;
+  }
+  return current;
+}
 
 const uuid = z.uuid();
 const PASSWORD_RESET_REMINDER =
@@ -36,6 +46,16 @@ const phonePatchSchema = z.union([
   const digits = value.replace(/\D/g, '');
   return PHONE_PATTERN.test(value) && digits.length >= 8 && digits.length <= 15;
 }, 'Số điện thoại không hợp lệ (8–15 chữ số, ví dụ: 0901234567 hoặc +84901234567)');
+
+const memberCreate = z.strictObject({
+  email: z.string().trim().toLowerCase().email('Email đăng nhập không hợp lệ').max(255),
+  fullName: z.string().trim().min(2, 'Họ và tên phải có từ 2 đến 120 ký tự').max(120),
+  phone: phonePatchSchema,
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'PREFER_NOT_TO_SAY']).nullable().optional(),
+  password: z.string().min(8, 'Mật khẩu phải tối thiểu 8 ký tự').refine((value) =>
+    Buffer.byteLength(value, 'utf8') <= 72 && /[a-z]/.test(value) &&
+    /[A-Z]/.test(value) && /[0-9]/.test(value), 'Mật khẩu phải có chữ hoa, chữ thường và chữ số').optional(),
+});
 
 const optionalTextSchema = (maxLen, msg) => z.union([
   z.null(),
@@ -141,8 +161,31 @@ function publicAccount(row) {
   if (row.role === 'MEMBER') {
     if ('active_membership_end_date' in row) {
       base.activeMembershipEndDate = row.active_membership_end_date ?? null;
+      base.activeMembershipPlanName = row.active_membership_plan_name ?? null;
+      base.activeMembershipDaysRemaining = row.active_membership_days_remaining !== undefined
+        && row.active_membership_days_remaining !== null
+        ? Number(row.active_membership_days_remaining)
+        : null;
+      base.hasScheduledMembership = Boolean(row.has_scheduled_membership);
       base.coachRelationshipStatus = row.coach_relationship_status ?? null;
       base.coachPauseReason = row.coach_pause_reason ?? null;
+      base.coachName = row.coach_name ?? null;
+    }
+    if ('face_id_enrolled' in row) {
+      base.faceIdEnrolled = Boolean(row.face_id_enrolled);
+      base.faceIdUpdatedAt = row.face_id_updated_at ?? null;
+    }
+    if ('checkin_count' in row) {
+      base.checkinCount = Number(row.checkin_count ?? 0);
+      base.lastCheckinAt = row.last_checkin_at ?? null;
+    }
+    if ('loyalty_points' in row) {
+      const tierPoints = Number(row.loyalty_tier_points ?? 0);
+      const tier = resolveLoyaltyTier(tierPoints);
+      base.loyaltyPoints = Number(row.loyalty_points ?? 0);
+      base.loyaltyTierPoints = tierPoints;
+      base.loyaltyTierCode = tier.code;
+      base.loyaltyTierName = tier.name;
     }
   }
   return base;
@@ -278,13 +321,14 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
       to: z.iso.date().optional(),
       hasGym: z.enum(['1', 'true', '0', 'false']).optional(),
       hasCoach: z.enum(['1', 'true', '0', 'false']).optional(),
+      hasFaceId: z.enum(['1', 'true', '0', 'false']).optional(),
       hasAvailableSlots: z.enum(['1', 'true', '0', 'false']).optional(),
       page: z.coerce.number().int().min(1).default(1),
       pageSize: z.coerce.number().int().min(1).max(100).default(20),
     }).safeParse(request.query);
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Bộ lọc không hợp lệ');
     const {
-      role, status, search, from, to, hasGym, hasCoach, hasAvailableSlots, page, pageSize,
+      role, status, search, from, to, hasGym, hasCoach, hasFaceId, hasAvailableSlots, page, pageSize,
     } = parsed.data;
     if (from && to && from > to) {
       return fail(
@@ -326,6 +370,11 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         `EXISTS (SELECT 1 FROM coach_relationships r WHERE r.member_id = u.id AND r.status IN ('ACTIVE', 'PAUSED'))`,
       );
     }
+    if (hasFaceId === '1' || hasFaceId === 'true') {
+      filters.push(`EXISTS (SELECT 1 FROM face_id_profiles fp WHERE fp.user_id = u.id AND fp.encrypted_template IS NOT NULL)`);
+    } else if (hasFaceId === '0' || hasFaceId === 'false') {
+      filters.push(`NOT EXISTS (SELECT 1 FROM face_id_profiles fp WHERE fp.user_id = u.id AND fp.encrypted_template IS NOT NULL)`);
+    }
     if (hasAvailableSlots === '1' || hasAvailableSlots === 'true') {
       filters.push(`u.role = 'COACH' AND coach_occupied_seats(u.id) < 8`);
     }
@@ -341,27 +390,54 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
                 c.member_limit,
                 c.biography, c.specialties, c.qualifications, c.experience_years, c.availability_note,
                 CASE WHEN u.role = 'COACH' THEN coach_occupied_seats(u.id) ELSE NULL END AS used_slots,
-                CASE WHEN u.role = 'MEMBER' THEN (
-                  SELECT m.end_date::text
-                  FROM member_memberships m
-                  WHERE m.member_id = u.id
-                    AND m.status = 'ACTIVE'
-                    AND (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-                        BETWEEN m.start_date AND m.end_date
-                  ORDER BY m.end_date DESC
-                  LIMIT 1
-                ) ELSE NULL END AS active_membership_end_date,
+                mem.end_date::text AS active_membership_end_date,
+                mem.plan_name AS active_membership_plan_name,
+                mem.days_remaining AS active_membership_days_remaining,
+                CASE WHEN u.role = 'MEMBER' THEN EXISTS (
+                  SELECT 1 FROM member_memberships sm
+                  WHERE sm.member_id = u.id AND sm.status = 'SCHEDULED'
+                ) ELSE false END AS has_scheduled_membership,
                 rel.status AS coach_relationship_status,
-                rel.pause_reason AS coach_pause_reason
+                rel.pause_reason AS coach_pause_reason,
+                rel.coach_name AS coach_name,
+                (fp.encrypted_template IS NOT NULL) AS face_id_enrolled,
+                fp.updated_at AS face_id_updated_at,
+                COALESCE(gv.checkin_count, 0)::int AS checkin_count,
+                gv.last_checkin_at AS last_checkin_at,
+                COALESCE(la.available_points, 0)::int AS loyalty_points,
+                COALESCE(la.tier_points, 0)::int AS loyalty_tier_points
          FROM users u
          LEFT JOIN coach_profiles c ON c.user_id = u.id
          LEFT JOIN member_profiles mp ON mp.user_id = u.id
+         LEFT JOIN face_id_profiles fp ON u.role = 'MEMBER' AND fp.user_id = u.id
+         LEFT JOIN loyalty_accounts la ON u.role = 'MEMBER' AND la.member_id = u.id
          LEFT JOIN LATERAL (
-           SELECT r.status, r.pause_reason
+           SELECT m.end_date,
+                  COALESCE(p.plan_name_snapshot, pl.name) AS plan_name,
+                  (m.end_date - (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_remaining
+           FROM member_memberships m
+           LEFT JOIN payments p ON p.id = m.source_payment_id
+           LEFT JOIN membership_plans pl ON pl.id = m.plan_id
+           WHERE u.role = 'MEMBER'
+             AND m.member_id = u.id
+             AND m.status = 'ACTIVE'
+             AND (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+                 BETWEEN m.start_date AND m.end_date
+           ORDER BY m.end_date DESC
+           LIMIT 1
+         ) mem ON true
+         LEFT JOIN LATERAL (
+           SELECT r.status, r.pause_reason, cu.full_name AS coach_name
            FROM coach_relationships r
+           LEFT JOIN users cu ON cu.id = r.coach_id
            WHERE u.role = 'MEMBER' AND r.member_id = u.id AND r.status IN ('ACTIVE', 'PAUSED')
            LIMIT 1
          ) rel ON true
+         LEFT JOIN LATERAL (
+           SELECT count(*)::int AS checkin_count, max(v.checked_in_at) AS last_checkin_at
+           FROM gym_visits v
+           WHERE u.role = 'MEMBER' AND v.member_id = u.id
+         ) gv ON true
          WHERE ${filters.join(' AND ')}
          ORDER BY u.created_at DESC, u.id DESC
          LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
@@ -437,15 +513,26 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         data.openHoldCount = stats.open_hold_count;
         data.scheduleConfigured = Boolean(stats.schedule_configured);
       } else {
-        const [membershipRes, relRes] = await Promise.all([
+        const [
+          membershipsRes,
+          relRes,
+          coachEntRes,
+          faceRes,
+          visitsStatsRes,
+          recentVisitsRes,
+          payStatsRes,
+          recentPaysRes,
+          loyaltyRes,
+        ] = await Promise.all([
           database.query(
-            `SELECT m.id, m.plan_id, p.plan_name_snapshot AS plan_name,
-                    m.start_date::text, m.end_date::text, m.status
+            `SELECT m.id, m.plan_id, COALESCE(p.plan_name_snapshot, pl.name) AS plan_name,
+                    m.start_date::text, m.end_date::text, m.status,
+                    (m.end_date - (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::int AS days_remaining
              FROM member_memberships m
-             JOIN payments p ON p.id = m.source_payment_id
+             LEFT JOIN payments p ON p.id = m.source_payment_id
+             LEFT JOIN membership_plans pl ON pl.id = m.plan_id
              WHERE m.member_id = $1 AND m.status IN ('ACTIVE', 'SCHEDULED')
-             ORDER BY (m.status = 'ACTIVE') DESC, m.start_date ASC
-             LIMIT 1`,
+             ORDER BY (m.status = 'ACTIVE') DESC, m.start_date ASC`,
             [account.id],
           ),
           database.query(
@@ -457,19 +544,105 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
              LIMIT 1`,
             [account.id],
           ),
+          database.query(
+            `SELECT e.id, e.plan_name, e.status, e.total_sessions, e.remaining_sessions,
+                    e.starts_on::text, e.ends_on::text
+             FROM coach_entitlements e
+             WHERE e.member_id = $1 AND e.status IN ('ACTIVE', 'PAUSED', 'QUEUED')
+             ORDER BY (e.status = 'ACTIVE') DESC, e.starts_on ASC
+             LIMIT 1`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT (encrypted_template IS NOT NULL) AS enrolled,
+                    login_enabled, payment_enabled, updated_at
+             FROM face_id_profiles
+             WHERE user_id = $1`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT count(*)::int AS total_count,
+                    count(*) FILTER (
+                      WHERE checked_in_at >= statement_timestamp() - interval '30 days'
+                    )::int AS last_30_days_count,
+                    max(checked_in_at) AS last_checkin_at
+             FROM gym_visits
+             WHERE member_id = $1`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT id, checked_in_at, gym_name
+             FROM gym_visits
+             WHERE member_id = $1
+             ORDER BY checked_in_at DESC, id DESC
+             LIMIT 5`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT COALESCE(sum(amount), 0)::bigint AS total_spent,
+                    count(*)::int AS successful_count
+             FROM payments
+             WHERE member_id = $1 AND status = 'SUCCESS'`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT id, transaction_code, plan_name_snapshot AS plan_name,
+                    method, amount, status, confirmed_at, created_at
+             FROM payments
+             WHERE member_id = $1
+             ORDER BY created_at DESC, id DESC
+             LIMIT 5`,
+            [account.id],
+          ),
+          database.query(
+            `SELECT COALESCE(la.available_points, 0)::int AS available_points,
+                    COALESCE(la.tier_points, 0)::int AS tier_points,
+                    (SELECT count(*)::int FROM loyalty_redemptions lr
+                     WHERE lr.member_id = $1
+                       AND lr.status = 'AVAILABLE'
+                       AND (lr.expires_at IS NULL OR lr.expires_at > statement_timestamp())) AS active_voucher_count
+             FROM (SELECT 1) AS dummy
+             LEFT JOIN loyalty_accounts la ON la.member_id = $1`,
+            [account.id],
+          ),
         ]);
-        const mem = membershipRes.rows[0] ?? null;
+        const activeMem = membershipsRes.rows.find((row) => row.status === 'ACTIVE')
+          ?? membershipsRes.rows[0]
+          ?? null;
+        const scheduledMem = membershipsRes.rows.find((row) => row.status === 'SCHEDULED' && row.id !== activeMem?.id) ?? null;
         const rel = relRes.rows[0] ?? null;
-        data.activeMembershipEndDate = mem?.status === 'ACTIVE' ? mem.end_date : null;
+        const coachEnt = coachEntRes.rows[0] ?? null;
+        const face = faceRes.rows[0] ?? null;
+        const visitStats = visitsStatsRes.rows[0] ?? { total_count: 0, last_30_days_count: 0, last_checkin_at: null };
+        const payStats = payStatsRes.rows[0] ?? { total_spent: 0, successful_count: 0 };
+        const loyaltyRow = loyaltyRes.rows[0] ?? { available_points: 0, tier_points: 0, active_voucher_count: 0 };
+        const tier = resolveLoyaltyTier(loyaltyRow.tier_points);
+
+        data.activeMembershipEndDate = activeMem?.status === 'ACTIVE' ? activeMem.end_date : null;
+        data.activeMembershipPlanName = activeMem?.plan_name ?? null;
+        data.activeMembershipDaysRemaining = activeMem?.days_remaining !== undefined && activeMem?.days_remaining !== null
+          ? Number(activeMem.days_remaining)
+          : null;
+        data.hasScheduledMembership = Boolean(scheduledMem);
         data.coachRelationshipStatus = rel?.status ?? null;
         data.coachPauseReason = rel?.pause_reason ?? null;
-        data.currentMembership = mem ? {
-          id: mem.id,
-          planId: mem.plan_id,
-          planName: mem.plan_name,
-          startDate: mem.start_date,
-          endDate: mem.end_date,
-          status: mem.status,
+        data.coachName = rel?.coach_name ?? null;
+        data.currentMembership = activeMem ? {
+          id: activeMem.id,
+          planId: activeMem.plan_id,
+          planName: activeMem.plan_name,
+          startDate: activeMem.start_date,
+          endDate: activeMem.end_date,
+          daysRemaining: Number(activeMem.days_remaining),
+          status: activeMem.status,
+        } : null;
+        data.scheduledMembership = scheduledMem ? {
+          id: scheduledMem.id,
+          planId: scheduledMem.plan_id,
+          planName: scheduledMem.plan_name,
+          startDate: scheduledMem.start_date,
+          endDate: scheduledMem.end_date,
+          status: scheduledMem.status,
         } : null;
         data.currentCoachRelationship = rel ? {
           id: rel.id,
@@ -480,6 +653,54 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
           startedAt: rel.started_at,
           pausedAt: rel.paused_at ?? null,
         } : null;
+        data.currentCoachEntitlement = coachEnt ? {
+          id: coachEnt.id,
+          planName: coachEnt.plan_name,
+          status: coachEnt.status,
+          totalSessions: Number(coachEnt.total_sessions ?? 0),
+          remainingSessions: Number(coachEnt.remaining_sessions ?? 0),
+          startsOn: coachEnt.starts_on,
+          endsOn: coachEnt.ends_on,
+        } : null;
+        data.faceId = {
+          enrolled: Boolean(face?.enrolled),
+          loginEnabled: Boolean(face?.login_enabled),
+          paymentEnabled: Boolean(face?.payment_enabled),
+          updatedAt: face?.updated_at ?? null,
+        };
+        data.faceIdEnrolled = data.faceId.enrolled;
+        data.checkins = {
+          totalCount: Number(visitStats.total_count ?? 0),
+          last30DaysCount: Number(visitStats.last_30_days_count ?? 0),
+          lastCheckinAt: visitStats.last_checkin_at ?? null,
+          recent: recentVisitsRes.rows.map((v) => ({
+            id: v.id,
+            checkedInAt: v.checked_in_at,
+            gymName: v.gym_name ?? null,
+          })),
+        };
+        data.paymentsSummary = {
+          totalSpent: Number(payStats.total_spent ?? 0),
+          successfulCount: Number(payStats.successful_count ?? 0),
+          recent: recentPaysRes.rows.map((p) => ({
+            id: p.id,
+            transactionCode: p.transaction_code,
+            planName: p.plan_name,
+            method: p.method,
+            amount: Number(p.amount ?? 0),
+            status: p.status,
+            confirmedAt: p.confirmed_at ?? null,
+            createdAt: p.created_at,
+          })),
+        };
+        data.loyalty = {
+          availablePoints: Number(loyaltyRow.available_points ?? 0),
+          tierPoints: Number(loyaltyRow.tier_points ?? 0),
+          tierCode: tier.code,
+          tierName: tier.name,
+          tierLabel: tier.tierLabel,
+          activeVoucherCount: Number(loyaltyRow.active_voucher_count ?? 0),
+        };
       }
 
       return response.json({ data });
@@ -669,6 +890,72 @@ export function createAdminUsersRouter({ database, jwtSecret, imageStorage, real
         return fail(response, 409, 'EMAIL_ALREADY_EXISTS', 'Email đã được sử dụng');
       }
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tạo được Coach');
+    } finally { client.release(); }
+  });
+
+  router.post('/members', async (request, response) => {
+    const parsed = memberCreate.safeParse(request.body);
+    if (!parsed.success) {
+      return validationError(response, parsed.error, 'Dữ liệu Hội viên không hợp lệ');
+    }
+    const { email, fullName, phone = null, gender = null } = parsed.data;
+    const suppliedPassword = parsed.data.password;
+    const rawPassword = suppliedPassword ?? `Mg${randomBytes(6).toString('base64url')}9A`;
+    const client = await database.connect().catch(() => null);
+    if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
+    try {
+      const hash = await bcrypt.hash(rawPassword, 12);
+      const id = randomUUID();
+      await client.query('BEGIN');
+      if (!await activeAdmin(client, request.authUser)) {
+        await client.query('ROLLBACK');
+        return fail(response, 401, 'UNAUTHORIZED', 'Phiên đăng nhập đã hết hiệu lực');
+      }
+      await client.query(
+        `INSERT INTO users (id, email, password_hash, role, full_name, phone)
+         VALUES ($1, $2, $3, 'MEMBER', $4, $5)`,
+        [id, email, hash, fullName, phone],
+      );
+      await client.query(
+        'INSERT INTO member_profiles (user_id, gender) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING',
+        [id, gender],
+      );
+      await client.query(
+        `INSERT INTO loyalty_accounts (member_id, available_points, tier_points)
+         VALUES ($1, 0, 0) ON CONFLICT (member_id) DO NOTHING`,
+        [id],
+      );
+      await audit(client, request.authUser.id, 'MEMBER_CREATED', id, `Tạo tài khoản Hội viên tại quầy: ${fullName}`, {
+        before: null,
+        after: { email, fullName, phone, gender },
+      });
+      const member = await fetchAccount(client, id);
+      await client.query('COMMIT');
+      return response.status(201).set('Cache-Control', 'no-store').json({
+        data: publicAccount({
+          ...member,
+          active_membership_end_date: null,
+          active_membership_plan_name: null,
+          active_membership_days_remaining: null,
+          has_scheduled_membership: false,
+          coach_relationship_status: null,
+          coach_pause_reason: null,
+          coach_name: null,
+          face_id_enrolled: false,
+          face_id_updated_at: null,
+          checkin_count: 0,
+          last_checkin_at: null,
+          loyalty_points: 0,
+          loyalty_tier_points: 0,
+        }),
+        ...(suppliedPassword ? {} : { temporaryPassword: rawPassword }),
+      });
+    } catch (cause) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (cause.code === '23505' && cause.constraint === 'users_email_key') {
+        return fail(response, 409, 'EMAIL_ALREADY_EXISTS', 'Email đã được sử dụng');
+      }
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tạo được tài khoản Hội viên');
     } finally { client.release(); }
   });
 

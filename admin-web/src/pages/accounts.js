@@ -8,6 +8,7 @@ import {
   relationshipStatusBadge,
   seatMeterHtml,
   statusBadge,
+  vnd,
 } from '../components/format.js';
 import { icon } from '../components/icons.js';
 import { renderActionButton } from '../components/action-button.js';
@@ -32,6 +33,7 @@ import {
 import { notice, toast } from '../components/toast.js';
 import { buildHash, updateQuery } from '../state/router.js';
 import { openMemberFaceTemplate } from './member-face-template.js';
+import { renderPlansPage } from './plans.js';
 
 const DEFAULT_TEMP_PW_REMINDER = 'Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập.';
 const GENDERS = { MALE: 'Nam', FEMALE: 'Nữ', OTHER: 'Khác', PREFER_NOT_TO_SAY: 'Không muốn tiết lộ' };
@@ -85,17 +87,91 @@ function resolveAvatarUrl(url, mediaId, { size = null } = {}) {
   return qs ? `${base}?${qs}` : base;
 }
 
-function extractMemberGymBadge(row) {
-  if (row.activeMembershipEndDate) {
-    return `<div>${statusBadge('ACTIVE', 'Gym hiệu lực')}<span class="person-sub tabular">Đến ${formatDateVN(row.activeMembershipEndDate)}</span></div>`;
+function formatPaymentMethodVN(method) {
+  switch (String(method || '').toUpperCase()) {
+    case 'VIETQR': return 'VietQR';
+    case 'FRONT_DESK': return 'Tại quầy';
+    case 'VNPAY': return 'VNPay';
+    case 'MOMO': return 'MoMo';
+    case 'ZALOPAY': return 'ZaloPay';
+    case 'MOCK_QR': return 'QR';
+    default: return method || 'Khác';
   }
-  if (row.activeMembership?.endDate) {
-    return `<div>${statusBadge(row.activeMembership.status || 'ACTIVE')}<span class="person-sub tabular">Đến ${formatDateVN(row.activeMembership.endDate)}</span></div>`;
+}
+
+function formatDaysRemainingPill(days) {
+  if (days === null || days === undefined || !Number.isFinite(Number(days))) return '';
+  const n = Number(days);
+  if (n < 0) return `<span class="meta-badge meta-badge-danger tabular">Quá hạn ${Math.abs(n)} ngày</span>`;
+  if (n === 0) return '<span class="meta-badge meta-badge-danger tabular">Hết hạn hôm nay</span>';
+  if (n <= 3) return `<span class="meta-badge meta-badge-danger tabular">Còn ${n} ngày</span>`;
+  if (n <= 7) return `<span class="meta-badge meta-badge-warning tabular">Còn ${n} ngày</span>`;
+  return `<span class="meta-badge meta-badge-success tabular">Còn ${n} ngày</span>`;
+}
+
+function formatLoyaltyTierBadge(tierCode, tierName) {
+  const code = String(tierCode || 'BRONZE').toUpperCase();
+  const label = tierName ? `Hạng ${tierName}` : (
+    code === 'DIAMOND' ? 'Hạng Kim Cương'
+      : code === 'GOLD' ? 'Hạng Vàng'
+        : code === 'SILVER' ? 'Hạng Bạc'
+          : 'Hạng Đồng'
+  );
+  return `<span class="member-tier-pill is-${code.toLowerCase()}">${esc(label)}</span>`;
+}
+
+function extractMemberGymBadge(row) {
+  const planName = row.activeMembershipPlanName || row.activeMembership?.planName || row.currentMembership?.planName || '';
+  const endDate = row.activeMembershipEndDate || row.activeMembership?.endDate || row.currentMembership?.endDate || null;
+  const days = row.activeMembershipDaysRemaining ?? row.currentMembership?.daysRemaining ?? null;
+
+  if (endDate) {
+    const daysPill = formatDaysRemainingPill(days);
+    return `<div class="member-cell-stack">
+      <div class="member-cell-inline">
+        ${planName ? `<span class="person-name">${esc(planName)}</span>` : statusBadge('ACTIVE', 'Gym hiệu lực')}
+      </div>
+      <div class="member-cell-inline">
+        ${daysPill || statusBadge('ACTIVE', 'Gym hiệu lực')}
+        <span class="person-sub tabular">Đến ${formatDateVN(endDate)}</span>
+      </div>
+      ${row.hasScheduledMembership ? '<span class="member-mini-tag is-info">+ Đã xếp lịch nối tiếp</span>' : ''}
+    </div>`;
   }
   if (row.membershipStatus) {
     return statusBadge(row.membershipStatus);
   }
   return statusBadge('EXPIRED', 'Chưa có / Hết hạn');
+}
+
+function extractMemberFaceAndCheckinCell(row) {
+  const faceBadge = row.faceIdEnrolled
+    ? '<span class="meta-badge meta-badge-success">Face ID ✓</span>'
+    : '<span class="meta-badge meta-badge-muted">Chưa có Face ID</span>';
+  const count = Number(row.checkinCount ?? 0);
+  const checkinText = count > 0
+    ? `${count} lượt${row.lastCheckinAt ? ` · ${formatDateTimeVN(row.lastCheckinAt)}` : ''}`
+    : 'Chưa check-in';
+  return `<div class="member-cell-stack">
+    <div>${faceBadge}</div>
+    <span class="person-sub tabular">${esc(checkinText)}</span>
+  </div>`;
+}
+
+function extractMemberPointsAndCoachCell(row) {
+  const points = Number(row.loyaltyPoints ?? 0);
+  const formattedPts = new Intl.NumberFormat('vi-VN').format(points);
+  const relObj = row.currentCoachRelationship || row.coachRelationship || row.activeRelationship || null;
+  const relStatus = row.coachRelationshipStatus || relObj?.status;
+  const coachName = row.coachName || relObj?.coachName;
+  const hasCoach = Boolean(relStatus && relStatus !== 'NONE');
+  return `<div class="member-cell-stack">
+    <div class="member-cell-inline">
+      <strong class="tabular member-points-val">${formattedPts} điểm</strong>
+      ${formatLoyaltyTierBadge(row.loyaltyTierCode, row.loyaltyTierName)}
+    </div>
+    ${hasCoach ? `<div class="member-cell-inline">${extractMemberCoachBadge({ ...row, coachName })}</div>` : '<span class="person-sub">Chưa thuê Coach</span>'}
+  </div>`;
 }
 
 function extractMemberCoachBadge(row) {
@@ -284,35 +360,58 @@ function buildDetailDrawerHtml(role, detail) {
     ? `<img src="${esc(thumbAvatarUrl)}" alt="${esc(detail.fullName)}" class="meta-avatar-img" />`
     : `<span class="meta-avatar-text">${esc(initials(detail.fullName))}</span>`;
 
-  const identityRows = `
-    <div class="impact-row" style="align-items:center;">
-      <span class="impact-key">Ảnh đại diện</span>
-      <span class="impact-val">
-        <span class="meta-avatar ${role === 'COACH' ? 'meta-avatar-coach' : ''} ${directAvatarUrl ? 'clickable-avatar' : ''}" style="width:40px; height:40px;" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(detail.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
-      </span>
-    </div>
-    <div class="impact-row"><span class="impact-key">${role === 'COACH' ? 'Mã Coach' : 'Mã hội viên'}</span><span class="impact-val tabular">${esc(detail.accountCode || 'Chưa cấp mã')}</span></div>
-    <div class="impact-row"><span class="impact-key">UUID kỹ thuật</span><span class="impact-val tabular" style="font-size:12px">${esc(detail.id)}</span></div>
-    <div class="impact-row"><span class="impact-key">Họ và tên</span><span class="impact-val">${esc(detail.fullName)}</span></div>
-    <div class="impact-row"><span class="impact-key">Email</span><span class="impact-val">${esc(detail.email)}</span></div>
-    <div class="impact-row"><span class="impact-key">Số điện thoại</span><span class="impact-val tabular">${esc(detail.phone || 'Chưa cập nhật')}</span></div>
-    <div class="impact-row"><span class="impact-key">Giới tính</span><span class="impact-val">${esc(genderLabel(detail.gender))}</span></div>
-    <div class="impact-row"><span class="impact-key">Trạng thái</span><span class="impact-val">${statusBadge(detail.status)}</span></div>
-    <div class="impact-row"><span class="impact-key">Ngày tạo</span><span class="impact-val tabular">${formatDateTimeVN(detail.createdAt)}</span></div>
-    <div class="impact-row"><span class="impact-key">Đăng nhập gần nhất</span><span class="impact-val tabular">${detail.lastLoginAt ? formatDateTimeVN(detail.lastLoginAt) : 'Chưa ghi nhận đăng nhập'}</span></div>
-    ${detail.disabledAt ? `<div class="impact-row"><span class="impact-key">Thời điểm khóa</span><span class="impact-val tabular">${formatDateTimeVN(detail.disabledAt)}</span></div>` : ''}
-    ${detail.disabledReason ? `<div class="impact-row"><span class="impact-key">Lý do khóa</span><span class="impact-val">${esc(detail.disabledReason)}</span></div>` : ''}
-  `;
+  const audits = Array.isArray(detail.recentLockHistory)
+    ? detail.recentLockHistory
+    : Array.isArray(detail.auditHistory)
+      ? detail.auditHistory
+      : Array.isArray(detail.lockHistory)
+        ? detail.lockHistory
+        : Array.isArray(detail.recentAudits)
+          ? detail.recentAudits
+          : [];
 
-  let opsBlock = '';
+  const auditBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('shield', 15)} Lịch sử khóa / mở khóa gần đây</span>
+    </div>
+    ${audits.length === 0
+      ? '<div class="impact-box"><span class="field-hint">Chưa có lịch sử khóa/mở khóa hoặc thay đổi quản trị.</span></div>'
+      : `<div class="stack-12">${audits.slice(0, 8).map((entry) => `<div class="impact-box">
+        <div class="impact-row">
+          <span class="meta-badge ${entry.action === 'USER_DISABLED' ? 'meta-badge-danger' : 'meta-badge-success'}">${esc(entry.action)}</span>
+          <span class="field-hint tabular">${formatDateTimeVN(entry.createdAt)}</span>
+        </div>
+        <div class="field-hint">${esc(entry.summary || entry.reason || entry.metadata?.reason || '—')}</div>
+        ${entry.reason || entry.metadata?.reason ? `<div class="field-hint">Lý do: ${esc(entry.reason || entry.metadata.reason)}</div>` : ''}
+      </div>`).join('')}</div>`}
+  </div>`;
+
   if (role === 'COACH') {
+    const identityRows = `
+      <div class="impact-row" style="align-items:center;">
+        <span class="impact-key">Ảnh đại diện</span>
+        <span class="impact-val">
+          <span class="meta-avatar meta-avatar-coach ${directAvatarUrl ? 'clickable-avatar' : ''}" style="width:40px; height:40px;" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(detail.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
+        </span>
+      </div>
+      <div class="impact-row"><span class="impact-key">Mã Coach</span><span class="impact-val tabular">${esc(detail.accountCode || 'Chưa cấp mã')}</span></div>
+      <div class="impact-row"><span class="impact-key">Họ và tên</span><span class="impact-val">${esc(detail.fullName)}</span></div>
+      <div class="impact-row"><span class="impact-key">Email</span><span class="impact-val">${esc(detail.email)}</span></div>
+      <div class="impact-row"><span class="impact-key">Số điện thoại</span><span class="impact-val tabular">${esc(detail.phone || 'Chưa cập nhật')}</span></div>
+      <div class="impact-row"><span class="impact-key">Giới tính</span><span class="impact-val">${esc(genderLabel(detail.gender))}</span></div>
+      <div class="impact-row"><span class="impact-key">Trạng thái</span><span class="impact-val">${statusBadge(detail.status)}</span></div>
+      <div class="impact-row"><span class="impact-key">Ngày tạo</span><span class="impact-val tabular">${formatDateTimeVN(detail.createdAt)}</span></div>
+      <div class="impact-row"><span class="impact-key">Đăng nhập gần nhất</span><span class="impact-val tabular">${detail.lastLoginAt ? formatDateTimeVN(detail.lastLoginAt) : 'Chưa ghi nhận đăng nhập'}</span></div>
+      ${detail.disabledAt ? `<div class="impact-row"><span class="impact-key">Thời điểm khóa</span><span class="impact-val tabular">${formatDateTimeVN(detail.disabledAt)}</span></div>` : ''}
+      ${detail.disabledReason ? `<div class="impact-row"><span class="impact-key">Lý do khóa</span><span class="impact-val">${esc(detail.disabledReason)}</span></div>` : ''}
+    `;
     const usedSlots = Number(detail.usedSlots ?? detail.operationalSummary?.usedSlots ?? 0);
     const activeRels = Number(detail.activeRelationshipsCount ?? detail.operationalSummary?.activeRelationshipsCount ?? 0);
     const openHolds = Number(detail.openHoldCount ?? detail.operationalSummary?.openHoldCount ?? 0);
     const scheduleConfigured = detail.scheduleConfigured ?? detail.operationalSummary?.scheduleConfigured;
     const specialties = Array.isArray(prof.specialties) ? prof.specialties : [];
     const expYears = Number(prof.experienceYears ?? 0);
-    opsBlock = `<div class="impact-box">
+    const opsBlock = `<div class="impact-box">
       <div class="impact-row"><span class="impact-key">Trần suất học viên</span><span class="impact-val"><span class="meta-badge meta-badge-info tabular">Trần cứng 8 hội viên / Coach</span></span></div>
       <div class="impact-row"><span class="impact-key">Suất đang chiếm</span><span class="impact-val tabular">${usedSlots} / 8 suất</span></div>
       <div class="impact-row"><span class="impact-key">Quan hệ đang hoạt động</span><span class="impact-val tabular">${activeRels}</span></div>
@@ -326,56 +425,186 @@ function buildDetailDrawerHtml(role, detail) {
       <div class="impact-row"><span class="impact-key">Lịch trực / Khả dụng</span><span class="impact-val">${prof.availabilityNote ? esc(prof.availabilityNote) : 'Chưa cập nhật'}</span></div>
       <div class="impact-row"><span class="impact-key">Giới thiệu</span><span class="impact-val">${prof.biography ? esc(prof.biography) : 'Chưa cập nhật'}</span></div>
     </div>`;
-  } else {
-    const membership = detail.currentMembership || detail.activeMembership || detail.gymMembership || null;
-    const rel = detail.currentCoachRelationship || detail.coachRelationship || detail.activeRelationship || null;
-    opsBlock = `<div class="impact-box">
+    return `<div class="stack-16"><div class="impact-box">${identityRows}</div>${opsBlock}${auditBlock}</div>`;
+  }
+
+  // Redesigned 6-block Member Detail Drawer
+  const membership = detail.currentMembership || detail.activeMembership || detail.gymMembership || null;
+  const scheduled = detail.scheduledMembership || null;
+  const rel = detail.currentCoachRelationship || detail.coachRelationship || detail.activeRelationship || null;
+  const coachEnt = detail.currentCoachEntitlement || null;
+  const face = detail.faceId || { enrolled: Boolean(detail.faceIdEnrolled), updatedAt: detail.faceIdUpdatedAt || null };
+  const checkins = detail.checkins || { totalCount: Number(detail.checkinCount ?? 0), last30DaysCount: 0, lastCheckinAt: detail.lastCheckinAt || null, recent: [] };
+  const payments = detail.paymentsSummary || { totalSpent: 0, successfulCount: 0, recent: [] };
+  const loyalty = detail.loyalty || {
+    availablePoints: Number(detail.loyaltyPoints ?? 0),
+    tierPoints: Number(detail.loyaltyTierPoints ?? 0),
+    tierCode: detail.loyaltyTierCode || 'BRONZE',
+    tierName: detail.loyaltyTierName || 'Đồng',
+    activeVoucherCount: 0,
+  };
+  const canUpdateFace = detail.status === 'ACTIVE' && getCurrentUser()?.role === 'ADMIN';
+  const canRenewAtDesk = hasPermission('payments:frontdesk');
+  const canEditUser = hasPermission('users:update');
+  const formattedPoints = new Intl.NumberFormat('vi-VN').format(Number(loyalty.availablePoints ?? 0));
+
+  const heroHtml = `<div class="member-drawer-hero">
+    <div class="member-drawer-hero-top">
+      <span class="meta-avatar member-drawer-avatar ${directAvatarUrl ? 'clickable-avatar' : ''}" ${directAvatarUrl ? `data-view-avatar="${esc(directAvatarUrl)}" data-avatar-title="${esc(detail.fullName)}" title="Nhấp để xem ảnh phóng to"` : ''}>${avatarContent}</span>
+      <div class="member-drawer-hero-info">
+        <div class="member-drawer-hero-name-row">
+          <h3 class="member-drawer-name">${esc(detail.fullName)}</h3>
+          ${statusBadge(detail.status)}
+        </div>
+        <div class="member-drawer-hero-meta">
+          <span class="member-code-chip tabular">${esc(detail.accountCode || 'Chưa cấp mã')}</span>
+          ${detail.accountCode ? `<button type="button" class="btn btn-ghost btn-xs" data-copy-code="${esc(detail.accountCode)}" title="Sao chép mã hội viên">${icon('copy', 13)} Sao chép</button>` : ''}
+          ${formatLoyaltyTierBadge(loyalty.tierCode, loyalty.tierName)}
+        </div>
+      </div>
+    </div>
+    <div class="member-drawer-quick-actions">
+      ${canRenewAtDesk ? `<a href="#/admin/payments?renewMemberId=${encodeURIComponent(detail.id)}" class="btn btn-primary btn-sm" data-drawer-renew>${icon('receipt', 15)} Mua / Gia hạn tại quầy</a>` : ''}
+      ${canEditUser ? `<button type="button" class="btn btn-graphite btn-sm" data-drawer-edit>${icon('edit', 15)} Sửa thông tin</button>` : ''}
+      ${canUpdateFace ? `<button type="button" class="btn btn-ghost btn-sm" data-update-face-template>${icon('camera', 15)} Cập nhật Face ID</button>` : ''}
+    </div>
+  </div>`;
+
+  const metricsHtml = `<div class="member-drawer-metrics">
+    <div class="member-metric-box">
+      <span class="member-metric-label">Meta Points</span>
+      <strong class="member-metric-value tabular">${formattedPoints}</strong>
+      <span class="member-metric-sub tabular">${Number(loyalty.activeVoucherCount ?? 0)} voucher khả dụng</span>
+    </div>
+    <div class="member-metric-box">
+      <span class="member-metric-label">Lượt check-in</span>
+      <strong class="member-metric-value tabular">${Number(checkins.totalCount ?? 0)}</strong>
+      <span class="member-metric-sub tabular">${Number(checkins.last30DaysCount ?? 0)} lượt / 30 ngày</span>
+    </div>
+    <div class="member-metric-box">
+      <span class="member-metric-label">Tổng chi tiêu</span>
+      <strong class="member-metric-value tabular">${vnd(payments.totalSpent ?? 0)}</strong>
+      <span class="member-metric-sub tabular">${Number(payments.successfulCount ?? 0)} giao dịch thành công</span>
+    </div>
+  </div>`;
+
+  const gymBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('card', 15)} Gói Gym &amp; Gói nối tiếp</span>
+      ${membership ? formatDaysRemainingPill(membership.daysRemaining) : ''}
+    </div>
+    <div class="impact-box stack-8">
       <div class="impact-row">
         <span class="impact-key">Gói Gym hiện hành</span>
         <span class="impact-val">${membership
-          ? `${esc(membership.planName || 'Gói Gym')} · ${statusBadge(membership.status || 'ACTIVE')}`
+          ? `<strong>${esc(membership.planName || 'Gói Gym')}</strong> · ${statusBadge(membership.status || 'ACTIVE')}`
           : (detail.activeMembershipEndDate ? `Hiệu lực đến ${formatDateVN(detail.activeMembershipEndDate)}` : 'Chưa có gói Gym hiệu lực')}</span>
       </div>
-      ${membership?.endDate ? `<div class="impact-row"><span class="impact-key">Hạn gói Gym (VN)</span><span class="impact-val tabular">${formatDateVN(membership.startDate)} → ${formatDateVN(membership.endDate)}</span></div>` : ''}
-      <div class="impact-divider"></div>
-      <div class="impact-row">
-        <span class="impact-key">Quan hệ Coach hiện tại</span>
-        <span class="impact-val">${rel ? `${esc(rel.coachName || 'Coach')} · ${relationshipStatusBadge(rel)}` : extractMemberCoachBadge(detail)}</span>
-      </div>
-
-    </div>`;
-  }
-
-  const audits = Array.isArray(detail.recentLockHistory)
-    ? detail.recentLockHistory
-    : Array.isArray(detail.auditHistory)
-      ? detail.auditHistory
-      : Array.isArray(detail.lockHistory)
-        ? detail.lockHistory
-        : Array.isArray(detail.recentAudits)
-          ? detail.recentAudits
-          : [];
-
-  const auditBlock = `<div class="field">
-    <span class="field-label">Lịch sử khóa / mở khóa gần đây</span>
-    ${audits.length === 0
-      ? '<div class="impact-box"><span class="field-hint">Chưa có lịch sử khóa/mở khóa hoặc thay đổi quản trị.</span></div>'
-      : `<div class="stack-12">${audits.slice(0, 8).map((entry) => `<div class="impact-box">
+      ${membership?.endDate ? `<div class="impact-row"><span class="impact-key">Hiệu lực (VN)</span><span class="impact-val tabular">${formatDateVN(membership.startDate)} → ${formatDateVN(membership.endDate)}</span></div>` : ''}
+      ${scheduled ? `<div class="impact-divider"></div>
         <div class="impact-row">
-          <span class="meta-badge ${entry.action === 'USER_DISABLED' ? 'meta-badge-danger' : 'meta-badge-success'}">${esc(entry.action)}</span>
-          <span class="field-hint tabular">${formatDateTimeVN(entry.createdAt)}</span>
+          <span class="impact-key">Gói đã xếp lịch nối tiếp</span>
+          <span class="impact-val"><strong>${esc(scheduled.planName || 'Gói Gym')}</strong> · ${statusBadge('SCHEDULED')}</span>
         </div>
-        <div class="field-hint">${esc(entry.summary || entry.reason || entry.metadata?.reason || '—')}</div>
-        ${entry.reason || entry.metadata?.reason ? `<div class="field-hint">Lý do: ${esc(entry.reason || entry.metadata.reason)}</div>` : ''}
-      </div>`).join('')}</div>`}
+        <div class="impact-row"><span class="impact-key">Thời hạn nối tiếp</span><span class="impact-val tabular">${formatDateVN(scheduled.startDate)} → ${formatDateVN(scheduled.endDate)}</span></div>` : ''}
+    </div>
+  </div>`;
+
+  const recentVisits = Array.isArray(checkins.recent) ? checkins.recent : [];
+  const faceAndVisitsBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('camera', 15)} Face ID &amp; Lịch sử check-in</span>
+      ${face.enrolled ? '<span class="meta-badge meta-badge-success">Đã đăng ký Face ID</span>' : '<span class="meta-badge meta-badge-muted">Chưa có mẫu Face ID</span>'}
+    </div>
+    <div class="impact-box stack-8">
+      <div class="impact-row">
+        <span class="impact-key">Cập nhật mẫu gần nhất</span>
+        <span class="impact-val tabular">${face.updatedAt ? formatDateTimeVN(face.updatedAt) : 'Chưa đăng ký'}</span>
+      </div>
+      <div class="impact-row">
+        <span class="impact-key">Lần check-in gần nhất</span>
+        <span class="impact-val tabular">${checkins.lastCheckinAt ? formatDateTimeVN(checkins.lastCheckinAt) : 'Chưa ghi nhận lượt đến'}</span>
+      </div>
+      ${recentVisits.length > 0 ? `<div class="impact-divider"></div>
+        <div class="member-drawer-subhead">5 lượt đến gần nhất</div>
+        <ul class="member-mini-list">
+          ${recentVisits.map((v) => `<li class="member-mini-list-item">
+            <span class="tabular"><strong>${formatDateTimeVN(v.checkedInAt)}</strong></span>
+            <span class="field-hint">${esc(v.gymName || 'Meta Gym')}</span>
+          </li>`).join('')}
+        </ul>` : ''}
+    </div>
+  </div>`;
+
+  const recentPayments = Array.isArray(payments.recent) ? payments.recent : [];
+  const paymentsBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('receipt', 15)} Giao dịch gần nhất</span>
+      <span class="field-hint tabular">${recentPayments.length} giao dịch</span>
+    </div>
+    <div class="impact-box">
+      ${recentPayments.length === 0
+        ? '<span class="field-hint">Chưa có lịch sử giao dịch nào.</span>'
+        : `<ul class="member-mini-list">
+          ${recentPayments.map((p) => `<li class="member-mini-list-item is-payment">
+            <div class="member-mini-list-main">
+              <strong>${esc(p.planName || 'Gói tập')}</strong>
+              <span class="field-hint tabular">${esc(p.transactionCode || '—')} · ${esc(formatPaymentMethodVN(p.method))} · ${formatDateTimeVN(p.confirmedAt || p.createdAt)}</span>
+            </div>
+            <div class="member-mini-list-right">
+              <strong class="tabular">${vnd(p.amount)}</strong>
+              ${statusBadge(p.status)}
+            </div>
+          </li>`).join('')}
+        </ul>`}
+    </div>
+  </div>`;
+
+  const coachBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('award', 15)} Gói Coach &amp; Quan hệ Coach</span>
+    </div>
+    <div class="impact-box stack-8">
+      <div class="impact-row">
+        <span class="impact-key">Coach phụ trách</span>
+        <span class="impact-val">${rel ? `<strong>${esc(rel.coachName || 'Coach')}</strong> · ${relationshipStatusBadge(rel)}` : extractMemberCoachBadge(detail)}</span>
+      </div>
+      ${coachEnt ? `<div class="impact-divider"></div>
+        <div class="impact-row">
+          <span class="impact-key">Gói Coach hiện hành</span>
+          <span class="impact-val"><strong>${esc(coachEnt.planName || 'Gói Coach')}</strong> · ${statusBadge(coachEnt.status)}</span>
+        </div>
+        <div class="impact-row">
+          <span class="impact-key">Số buổi còn lại</span>
+          <span class="impact-val tabular"><strong>${Number(coachEnt.remainingSessions ?? 0)} / ${Number(coachEnt.totalSessions ?? 0)} buổi</strong></span>
+        </div>
+        ${coachEnt.endsOn ? `<div class="impact-row"><span class="impact-key">Hạn gói Coach</span><span class="impact-val tabular">${formatDateVN(coachEnt.startsOn)} → ${formatDateVN(coachEnt.endsOn)}</span></div>` : ''}` : ''}
+    </div>
+  </div>`;
+
+  const contactBlock = `<div class="member-drawer-section">
+    <div class="member-drawer-section-head">
+      <span class="member-drawer-section-title">${icon('user', 15)} Thông tin liên hệ &amp; Tài khoản</span>
+    </div>
+    <div class="impact-box">
+      <div class="impact-row"><span class="impact-key">Email</span><span class="impact-val">${esc(detail.email)}</span></div>
+      <div class="impact-row"><span class="impact-key">Số điện thoại</span><span class="impact-val tabular">${esc(detail.phone || 'Chưa cập nhật')}</span></div>
+      <div class="impact-row"><span class="impact-key">Giới tính</span><span class="impact-val">${esc(genderLabel(detail.gender))}</span></div>
+      <div class="impact-row"><span class="impact-key">Ngày tạo</span><span class="impact-val tabular">${formatDateTimeVN(detail.createdAt)}</span></div>
+      <div class="impact-row"><span class="impact-key">Đăng nhập gần nhất</span><span class="impact-val tabular">${detail.lastLoginAt ? formatDateTimeVN(detail.lastLoginAt) : 'Chưa ghi nhận đăng nhập'}</span></div>
+      ${detail.disabledAt ? `<div class="impact-row"><span class="impact-key">Thời điểm khóa</span><span class="impact-val tabular">${formatDateTimeVN(detail.disabledAt)}</span></div>` : ''}
+      ${detail.disabledReason ? `<div class="impact-row"><span class="impact-key">Lý do khóa</span><span class="impact-val">${esc(detail.disabledReason)}</span></div>` : ''}
+    </div>
   </div>`;
 
   return `<div class="stack-16">
-    <div class="impact-box">${identityRows}</div>
-    ${role === 'MEMBER' && detail.status === 'ACTIVE' && getCurrentUser()?.role === 'ADMIN'
-      ? '<div><button type="button" class="btn btn-ghost" data-update-face-template>Cập nhật mẫu khuôn mặt</button></div>'
-      : ''}
-    ${opsBlock}
+    ${heroHtml}
+    ${metricsHtml}
+    ${gymBlock}
+    ${faceAndVisitsBlock}
+    ${paymentsBlock}
+    ${coachBlock}
+    ${contactBlock}
     ${auditBlock}
   </div>`;
 }
@@ -397,6 +626,151 @@ function renderStatusSwitch(row) {
 export async function renderAccountsPage({ root, role = 'MEMBER', params, shell }) {
   const activeRole = role === 'COACH' ? 'COACH' : 'MEMBER';
   const section = activeRole === 'COACH' ? 'coaches' : 'members';
+  const rawTab = String(params?.get('tab') || '').toLowerCase();
+  const memberTab = activeRole === 'MEMBER' && (rawTab === 'memberships' || rawTab === 'entitlements')
+    ? 'memberships'
+    : 'list';
+
+  const memberTabsHtml = activeRole === 'MEMBER'
+    ? `<div class="member-page-tabs" role="tablist" aria-label="Phân mục quản lý Hội viên">
+      <a href="#/admin/members" class="member-tab-link${memberTab === 'list' ? ' is-active' : ''}" role="tab" aria-selected="${memberTab === 'list'}">
+        ${icon('users', 16)} <span>Danh sách hội viên</span>
+      </a>
+      <a href="#/admin/members?tab=memberships" class="member-tab-link${memberTab === 'memberships' ? ' is-active' : ''}" role="tab" aria-selected="${memberTab === 'memberships'}">
+        ${icon('card', 16)} <span>Gói Gym &amp; Gia hạn</span>
+      </a>
+    </div>`
+    : '';
+
+  const openCreateMemberModalShared = (onCreated) => {
+    openModal({
+      title: 'Thêm hội viên mới tại quầy',
+      subtitle: 'Tạo tài khoản Hội viên trực tiếp vào hệ thống — sẵn sàng thu tiền gói Gym ngay',
+      bodyHtml: `<form id="create-member-form" novalidate>
+        <div class="meta-modal-body">
+          <div class="field">
+            <label class="field-label" for="cm-fullName">Họ và tên <span class="text-danger">*</span></label>
+            <input id="cm-fullName" class="form-control" name="fullName" required minlength="2" maxlength="120" placeholder="Ví dụ: Nguyễn Minh Anh" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="cm-email">Email đăng nhập <span class="text-danger">*</span></label>
+            <input id="cm-email" class="form-control" name="email" type="email" required placeholder="member@metagym.vn" />
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="cm-phone">Số điện thoại</label>
+              <input id="cm-phone" class="form-control tabular" name="phone" type="tel" maxlength="20" placeholder="0901234567" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="cm-gender">Giới tính</label>
+              <select id="cm-gender" class="form-select" name="gender">
+                <option value="">Chưa cập nhật</option>
+                <option value="MALE">Nam</option>
+                <option value="FEMALE">Nữ</option>
+                <option value="OTHER">Khác</option>
+                <option value="PREFER_NOT_TO_SAY">Không muốn tiết lộ</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="cm-password">Mật khẩu ban đầu <span class="field-hint">(để trống để hệ thống tự sinh)</span></label>
+            <input id="cm-password" class="form-control" name="password" type="password" minlength="8" placeholder="Tối thiểu 8 ký tự gồm chữ hoa, thường và số" />
+            <span class="field-hint">Hội viên có thể dùng email &amp; mật khẩu này đăng nhập ngay trên ứng dụng Meta Gym.</span>
+          </div>
+        </div>
+        <div class="meta-modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal>Hủy</button>
+          <button type="submit" class="btn btn-primary" data-modal-submit>${icon('plus', 16)} Tạo hội viên</button>
+        </div>
+      </form>`,
+      onMount(ctrl) {
+        const form = ctrl.dialog.querySelector('#create-member-form');
+        form.onsubmit = async (event) => {
+          event.preventDefault();
+          ctrl.showError('');
+          const nameCheck = validateAccountFullName(form.querySelector('[name="fullName"]')?.value);
+          const emailCheck = validateAccountEmail(form.querySelector('[name="email"]')?.value);
+          const phoneCheck = validateAccountPhone(form.querySelector('[name="phone"]')?.value);
+          const genderRaw = form.querySelector('[name="gender"]')?.value || '';
+          const password = form.querySelector('[name="password"]')?.value || '';
+
+          if (!nameCheck.valid) { ctrl.showError(nameCheck.error); return; }
+          if (!emailCheck.valid) { ctrl.showError(emailCheck.error); return; }
+          if (!phoneCheck.valid) { ctrl.showError(phoneCheck.error); return; }
+          if (password && (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password))) {
+            ctrl.showError('Mật khẩu cần ít nhất 8 ký tự gồm chữ hoa, chữ thường và chữ số.');
+            return;
+          }
+
+          const payload = {
+            fullName: nameCheck.value,
+            email: emailCheck.value,
+            ...(phoneCheck.value ? { phone: phoneCheck.value } : {}),
+            ...(genderRaw ? { gender: genderRaw } : {}),
+            ...(password ? { password } : {}),
+          };
+
+          ctrl.setBusy(true);
+          try {
+            const res = await api('/admin/members', 'POST', payload);
+            ctrl.close();
+            if (typeof onCreated === 'function') await onCreated(res?.data);
+            const created = res?.data;
+            const tempPw = res?.temporaryPassword;
+            toast(`Đã tạo tài khoản hội viên ${created?.fullName || nameCheck.value}.`, 'success');
+            if (tempPw && created?.id) {
+              openModal({
+                title: 'Tạo hội viên thành công',
+                subtitle: 'Gửi mật khẩu tạm cho hội viên hoặc chuyển ngay sang Thu tại quầy để kích hoạt gói tập',
+                bodyHtml: `<div class="meta-modal-body stack-12">
+                  <div class="impact-box">
+                    <div class="impact-row"><span class="impact-key">Hội viên</span><span class="impact-val"><strong>${esc(created.fullName)}</strong></span></div>
+                    <div class="impact-row"><span class="impact-key">Mã hội viên</span><span class="impact-val tabular">${esc(created.accountCode || '—')}</span></div>
+                    <div class="impact-row"><span class="impact-key">Email đăng nhập</span><span class="impact-val">${esc(created.email)}</span></div>
+                    <div class="impact-row"><span class="impact-key">Mật khẩu tạm</span><span class="impact-val"><code class="tabular">${esc(tempPw)}</code></span></div>
+                  </div>
+                </div>`,
+                footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Đóng</button>
+                  <button type="button" class="btn btn-graphite" id="cm-copy-pw">${icon('copy', 15)} Sao chép mật khẩu</button>
+                  <a href="#/admin/payments?renewMemberId=${encodeURIComponent(created.id)}" class="btn btn-primary" data-close-modal>${icon('receipt', 15)} Thu tiền gói ngay</a>`,
+                onMount(doneCtrl) {
+                  const copyBtn = doneCtrl.dialog.querySelector('#cm-copy-pw');
+                  if (copyBtn) {
+                    copyBtn.onclick = async () => {
+                      await globalThis.navigator?.clipboard?.writeText?.(tempPw).catch(() => {});
+                      toast('Đã sao chép mật khẩu tạm.', 'success');
+                    };
+                  }
+                },
+              });
+            }
+          } catch (error) {
+            ctrl.setBusy(false);
+            ctrl.showError(error.message);
+          }
+        };
+      },
+    });
+  };
+
+  if (activeRole === 'MEMBER' && memberTab === 'memberships') {
+    const entParams = new URLSearchParams(params || undefined);
+    entParams.set('tab', 'entitlements');
+    const createBtnHtml = `<button type="button" class="btn btn-primary" id="create-member">${icon('plus', 16)} Thêm hội viên</button>`;
+    return renderPlansPage({
+      root,
+      params: entParams,
+      shell,
+      hostSection: 'members',
+      topTabsHtml: memberTabsHtml,
+      topbarActionsOverride: createBtnHtml,
+      urlTabValue: 'memberships',
+      onTopbarMount: (mountedRoot) => {
+        const btn = mountedRoot.querySelector('#create-member');
+        if (btn) btn.onclick = () => openCreateMemberModalShared();
+      },
+    });
+  }
 
   const state = {
     page: Math.max(1, Number(params?.get('page')) || 1),
@@ -405,6 +779,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     search: params?.get('search') || '',
     hasGym: params?.get('hasGym') === '1',
     hasCoach: params?.get('hasCoach') === '1',
+    hasFaceId: params?.get('hasFaceId') || '',
     hasAvailableSlots: params?.get('hasAvailableSlots') === '1',
     fromDate: params?.get('from') || '',
     toDate: params?.get('to') || '',
@@ -415,13 +790,14 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     || state.statusFilter
     || state.hasGym
     || state.hasCoach
+    || state.hasFaceId
     || state.hasAvailableSlots
     || state.fromDate
     || state.toDate,
   );
 
-  const activeFilterCount = [state.hasGym, state.hasCoach, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
-  const mobileExtraCount = [state.statusFilter, state.hasGym, state.hasCoach, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
+  const activeFilterCount = [state.hasGym, state.hasCoach, state.hasFaceId, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
+  const mobileExtraCount = [state.statusFilter, state.hasGym, state.hasCoach, state.hasFaceId, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
 
   const filterHtml = `<form class="filter-bar" id="acc-filter-form">
     <input type="search" id="acc-search" class="form-control filter-grow" placeholder="Tìm theo mã, họ tên, email hoặc số điện thoại…" value="${esc(state.search)}" aria-label="Tìm kiếm tài khoản" />
@@ -445,8 +821,8 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     section,
     topbarActionsHtml: activeRole === 'COACH'
       ? `<button type="button" class="btn btn-primary" id="create">${icon('plus', 16)} Tạo Coach</button>`
-      : `<button type="button" class="btn btn-primary" id="create-member">${icon('plus', 16)} Tạo hội viên</button>`,
-    contentHtml: `<div class="stack-20">${filterHtml}<div id="acc-table-region">${renderTableSkeleton(6)}</div></div>`,
+      : `<button type="button" class="btn btn-primary" id="create-member">${icon('plus', 16)} Thêm hội viên</button>`,
+    contentHtml: `<div class="stack-20">${memberTabsHtml}${filterHtml}<div id="acc-table-region">${renderTableSkeleton(6)}</div></div>`,
   });
 
   let currentRows = [];
@@ -462,8 +838,8 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     if (statusEl && statusEl.value !== state.statusFilter) statusEl.value = state.statusFilter;
     const badgeEl = root.querySelector('#acc-filter-badge');
     if (badgeEl) {
-      const desktopCount = [state.hasGym, state.hasCoach, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
-      const allCount = [state.statusFilter, state.hasGym, state.hasCoach, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
+      const desktopCount = [state.hasGym, state.hasCoach, state.hasFaceId, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
+      const allCount = [state.statusFilter, state.hasGym, state.hasCoach, state.hasFaceId, state.hasAvailableSlots, state.fromDate || state.toDate].filter(Boolean).length;
       const count = desktopCount || allCount;
       badgeEl.hidden = count === 0;
       badgeEl.textContent = count > 0 ? String(count) : '';
@@ -515,19 +891,19 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     ] : [
       {
         label: 'Hội viên',
-        render: (row) => renderPersonCell(row, false),
+        render: (row) => `${renderPersonCell(row, false)}${row.phone ? `<div class="member-phone-sub tabular">${esc(row.phone)}</div>` : ''}`,
       },
       {
-        label: 'Liên hệ',
-        render: (row) => `<span class="tabular">${esc(row.phone || 'Chưa cập nhật')}</span>`,
-      },
-      {
-        label: 'Gói Gym',
+        label: 'Gói Gym & Hạn',
         render: (row) => extractMemberGymBadge(row),
       },
       {
-        label: 'Coach & Quan hệ',
-        render: (row) => extractMemberCoachBadge(row),
+        label: 'Face ID & Check-in',
+        render: (row) => extractMemberFaceAndCheckinCell(row),
+      },
+      {
+        label: 'Meta Points & Coach',
+        render: (row) => extractMemberPointsAndCoachCell(row),
       },
       {
         label: 'Trạng thái',
@@ -538,6 +914,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         align: 'right',
         render: (row) => `<div class="cell-actions">
           ${renderActionButton({ iconName: 'eye', label: 'Chi tiết', className: 'detail', permission: 'users:read', attrs: `data-id="${esc(row.id)}"` })}
+          ${hasPermission('payments:frontdesk') ? renderActionButton({ iconName: 'receipt', label: 'Mua / Gia hạn tại quầy', className: 'renew-member', permission: 'payments:frontdesk', attrs: `data-id="${esc(row.id)}"` }) : ''}
           ${renderActionButton({ iconName: 'edit', label: 'Sửa', className: 'edit', permission: 'users:update', attrs: `data-id="${esc(row.id)}"` })}
           ${renderActionButton({ iconName: 'key', label: 'Đặt lại mật khẩu', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
         </div>`,
@@ -580,6 +957,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         : (root.querySelector('#acc-status')?.value ?? state.statusFilter);
       const nextGym = patch.hasGym !== undefined ? patch.hasGym : state.hasGym;
       const nextCoach = patch.hasCoach !== undefined ? patch.hasCoach : state.hasCoach;
+      const nextFaceId = patch.hasFaceId !== undefined ? patch.hasFaceId : state.hasFaceId;
       const nextSlots = patch.hasAvailableSlots !== undefined ? patch.hasAvailableSlots : state.hasAvailableSlots;
       const nextFrom = patch.from !== undefined ? patch.from : state.fromDate;
       const nextTo = patch.to !== undefined ? patch.to : state.toDate;
@@ -590,6 +968,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       state.statusFilter = nextStatus;
       state.hasGym = nextGym;
       state.hasCoach = nextCoach;
+      state.hasFaceId = nextFaceId;
       state.hasAvailableSlots = nextSlots;
       state.fromDate = nextFrom;
       state.toDate = nextTo;
@@ -610,6 +989,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         to: nextTo || null,
         hasGym: activeRole === 'MEMBER' && nextGym ? 1 : null,
         hasCoach: activeRole === 'MEMBER' && nextCoach ? 1 : null,
+        hasFaceId: activeRole === 'MEMBER' && nextFaceId ? nextFaceId : null,
         hasAvailableSlots: activeRole === 'COACH' && nextSlots ? 1 : null,
         page: nextPage > 1 ? nextPage : null,
         pageSize: nextPageSize !== 10 ? nextPageSize : null,
@@ -646,7 +1026,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
     });
     const clearBtn = root.querySelector('#acc-clear-filters');
     if (clearBtn) {
-      clearBtn.onclick = () => reloadWith({ search: '', status: '', from: '', to: '', hasGym: false, hasCoach: false, hasAvailableSlots: false, page: 1 });
+      clearBtn.onclick = () => reloadWith({ search: '', status: '', from: '', to: '', hasGym: false, hasCoach: false, hasFaceId: '', hasAvailableSlots: false, page: 1 });
     }
 
     const filterBtn = root.querySelector('#acc-filter-btn');
@@ -657,6 +1037,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         const currentTo = state.toDate;
         const currentGym = state.hasGym;
         const currentCoach = state.hasCoach;
+        const currentFaceId = state.hasFaceId;
         const currentSlots = state.hasAvailableSlots;
 
         openModal({
@@ -703,6 +1084,14 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                     <label class="filter-check" for="mf-coach"><input type="checkbox" id="mf-coach" ${currentCoach ? 'checked' : ''} /><span>Đang thuê Coach</span></label>
                   </div>`}
             </div>
+            ${activeRole === 'MEMBER' ? `<div class="field">
+              <label class="field-label" for="mf-face">Trạng thái Face ID</label>
+              <select id="mf-face" class="form-select">
+                <option value="" ${!currentFaceId ? 'selected' : ''}>Tất cả hội viên</option>
+                <option value="1" ${currentFaceId === '1' ? 'selected' : ''}>Đã đăng ký Face ID</option>
+                <option value="0" ${currentFaceId === '0' ? 'selected' : ''}>Chưa có mẫu Face ID</option>
+              </select>
+            </div>` : ''}
           </div>`,
           footerHtml: `<button type="button" class="btn btn-ghost" data-close-modal>Đóng</button>
             <button type="button" class="btn btn-graphite" id="mf-reset">Đặt lại</button>
@@ -744,7 +1133,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             if (resetBtn) {
               resetBtn.onclick = () => {
                 modal.close();
-                reloadWith({ search: '', status: '', from: '', to: '', hasGym: false, hasCoach: false, hasAvailableSlots: false, page: 1 });
+                reloadWith({ search: '', status: '', from: '', to: '', hasGym: false, hasCoach: false, hasFaceId: '', hasAvailableSlots: false, page: 1 });
               };
             }
             const applyBtn = dlg.querySelector('#mf-apply');
@@ -759,6 +1148,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                 const nextStatus = dlg.querySelector('#mf-status')?.value || '';
                 const nextGym = Boolean(dlg.querySelector('#mf-gym')?.checked);
                 const nextCoach = Boolean(dlg.querySelector('#mf-coach')?.checked);
+                const nextFaceId = dlg.querySelector('#mf-face')?.value || '';
                 const nextSlots = Boolean(dlg.querySelector('#mf-slots')?.checked);
                 modal.close();
                 reloadWith({
@@ -767,6 +1157,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
                   to: nextTo,
                   hasGym: nextGym,
                   hasCoach: nextCoach,
+                  hasFaceId: nextFaceId,
                   hasAvailableSlots: nextSlots,
                   page: 1,
                 });
@@ -798,10 +1189,14 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
             { label: 'Trạng thái', value: (r) => r.status || '' },
           ]
           : [
+            { label: 'Mã hội viên', value: (r) => r.accountCode || '' },
             { label: 'Họ và tên', value: (r) => r.fullName || '' },
             { label: 'Email', value: (r) => r.email || '' },
             { label: 'Số điện thoại', value: (r) => r.phone || '' },
-            { label: 'Gói Gym', value: (r) => r.activeMembershipEndDate ? `Hiệu lực đến ${r.activeMembershipEndDate}` : (r.membershipStatus || 'EXPIRED') },
+            { label: 'Gói Gym', value: (r) => r.activeMembershipEndDate ? `${r.activeMembershipPlanName || 'Gói Gym'} (đến ${r.activeMembershipEndDate})` : (r.membershipStatus || 'Chưa có / Hết hạn') },
+            { label: 'Face ID', value: (r) => (r.faceIdEnrolled ? 'Đã đăng ký' : 'Chưa có') },
+            { label: 'Lượt check-in', value: (r) => Number(r.checkinCount ?? 0) },
+            { label: 'Meta Points', value: (r) => Number(r.loyaltyPoints ?? 0) },
             { label: 'Coach phụ trách', value: (r) => r.coachName || 'Chưa có' },
             { label: 'Trạng thái', value: (r) => r.status || '' },
           ];
@@ -855,6 +1250,24 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
           const res = await api(`/admin/users/${encodeURIComponent(btn.dataset.id)}`);
           const detail = res?.data || row;
           drawer?.setBody(buildDetailDrawerHtml(activeRole, detail));
+          const copyCodeBtn = drawer?.panel?.querySelector('[data-copy-code]');
+          if (copyCodeBtn) {
+            copyCodeBtn.onclick = async () => {
+              await globalThis.navigator?.clipboard?.writeText?.(copyCodeBtn.dataset.copyCode).catch(() => {});
+              toast(`Đã sao chép mã ${copyCodeBtn.dataset.copyCode}.`, 'success');
+            };
+          }
+          const drawerEditBtn = drawer?.panel?.querySelector('[data-drawer-edit]');
+          if (drawerEditBtn) {
+            drawerEditBtn.onclick = () => {
+              drawer.close();
+              openEditModal(detail);
+            };
+          }
+          const drawerRenewLink = drawer?.panel?.querySelector('[data-drawer-renew]');
+          if (drawerRenewLink) {
+            drawerRenewLink.onclick = () => drawer.close();
+          }
           const replaceFace = drawer?.panel.querySelector('[data-update-face-template]');
           if (replaceFace) replaceFace.onclick = () => {
             drawer.close();
@@ -1452,75 +1865,21 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
       });
     };
 
-    const openCreateMemberModal = () => {
-      openModal({
-        title: 'Tạo tài khoản Hội viên mới',
-        subtitle: 'Giao diện mẫu — sẵn sàng để kết nối API tạo hội viên',
-        bodyHtml: `<form id="create-member-form" novalidate>
-          <div class="meta-modal-body">
-            ${renderBanner({
-              kind: 'info',
-              iconName: 'info',
-              title: 'Chế độ giao diện (UI)',
-              text: 'Biểu mẫu đã dựng sẵn các trường thông tin cơ bản để gắn API tạo hội viên.',
-            })}
-            <div class="field">
-              <label class="field-label" for="cm-fullName">Họ và tên</label>
-              <input id="cm-fullName" class="form-control" name="fullName" required minlength="2" maxlength="120" placeholder="Ví dụ: Nguyễn Minh Anh" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="cm-email">Email đăng nhập</label>
-              <input id="cm-email" class="form-control" name="email" type="email" required placeholder="member@metagym.vn" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="cm-phone">Số điện thoại</label>
-              <input id="cm-phone" class="form-control tabular" name="phone" type="tel" maxlength="20" placeholder="Ví dụ: 0901234567" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="cm-password">Mật khẩu ban đầu</label>
-              <input id="cm-password" class="form-control" name="password" type="password" required minlength="8" placeholder="Tối thiểu 8 ký tự (hoa, thường, số)" />
-              <span class="field-hint">Yêu cầu: tối thiểu 8 ký tự, chứa ít nhất 1 chữ hoa (A–Z), 1 chữ thường (a–z) và 1 chữ số (0–9).</span>
-            </div>
-          </div>
-          <div class="meta-modal-footer">
-            <button type="button" class="btn btn-ghost" data-close-modal>Hủy</button>
-            <button type="submit" class="btn btn-primary" data-modal-submit>${icon('plus', 16)} Tạo hội viên</button>
-          </div>
-        </form>`,
-        onMount(ctrl) {
-          const form = ctrl.dialog.querySelector('#create-member-form');
-          form.onsubmit = (event) => {
-            event.preventDefault();
-            ctrl.showError('');
-            const fullName = (form.querySelector('[name="fullName"]')?.value || '').trim();
-            const email = (form.querySelector('[name="email"]')?.value || '').trim();
-            const password = form.querySelector('[name="password"]')?.value || '';
-
-            if (fullName.length < 2) {
-              ctrl.showError('Họ và tên phải có ít nhất 2 ký tự.');
-              return;
-            }
-            if (!email || !email.includes('@')) {
-              ctrl.showError('Email đăng nhập không hợp lệ.');
-              return;
-            }
-            if (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password)) {
-              ctrl.showError('Mật khẩu cần ít nhất 8 ký tự gồm chữ hoa, chữ thường và chữ số.');
-              return;
-            }
-
-            ctrl.close();
-            toast(`UI mẫu: Đã kiểm tra thông tin hội viên ${fullName} (chưa kết nối API).`, 'info');
-          };
-        },
-      });
-    };
+    const openCreateMemberModal = () => openCreateMemberModalShared(() => reloadWith({ page: 1 }));
 
     const createBtn = root.querySelector('#create');
     if (createBtn) createBtn.onclick = openCreateCoachModal;
 
     const createMemberBtn = root.querySelector('#create-member');
     if (createMemberBtn) createMemberBtn.onclick = openCreateMemberModal;
+
+    root.querySelectorAll('.renew-member').forEach((btn) => {
+      btn.onclick = () => {
+        if (globalThis.location && btn.dataset.id) {
+          globalThis.location.hash = `#/admin/payments?renewMemberId=${encodeURIComponent(btn.dataset.id)}`;
+        }
+      };
+    });
 
     root.querySelectorAll('.edit').forEach((btn) => {
       btn.onclick = () => openEditModal(rows.find((r) => r.id === btn.dataset.id));
@@ -1725,6 +2084,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
           ...(state.toDate ? { to: state.toDate } : {}),
           ...(activeRole === 'MEMBER' && state.hasGym ? { hasGym: 1 } : {}),
           ...(activeRole === 'MEMBER' && state.hasCoach ? { hasCoach: 1 } : {}),
+          ...(activeRole === 'MEMBER' && state.hasFaceId ? { hasFaceId: state.hasFaceId } : {}),
           ...(activeRole === 'COACH' && state.hasAvailableSlots ? { hasAvailableSlots: 1 } : {}),
         });
         const result = await api(`/admin/users${query}`, 'GET', undefined, { signal: activeController?.signal });

@@ -152,8 +152,10 @@ export function createApp({
         members: () => renderAccountsPage({ ...ctx, role: 'MEMBER' }),
         coaches: () => renderAccountsPage({ ...ctx, role: 'COACH' }),
         accounts: () => renderAccountsPage({ ...ctx, role: roleFromAccounts }),
-        plans: () => renderPlansPage(ctx),
-        'plan-entitlements': () => renderPlansPage({ ...ctx, params: withTab(ctx.params, 'entitlements') }),
+        plans: () => (parsed.params.get('tab') === 'entitlements'
+          ? renderAccountsPage({ ...ctx, role: 'MEMBER', params: withTab(ctx.params, 'memberships') })
+          : renderPlansPage(ctx)),
+        'plan-entitlements': () => renderAccountsPage({ ...ctx, role: 'MEMBER', params: withTab(ctx.params, 'memberships') }),
         'coach-packages': () => renderCoachPackagesPage(ctx),
         'coach-entitlements': () => renderCoachPackagesPage({ ...ctx, params: withTab(ctx.params, 'entitlements') }),
         payments: () => renderPaymentsPage(ctx),

@@ -27,8 +27,8 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
   assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Thông tin phòng gym must belong to Hệ thống group');
   const customerGroup = NAV_GROUPS.find((g) => g.label === 'Quầy & Khách hàng');
   assert.ok(customerGroup?.items.some((i) => i.id === 'face-checkin'), 'Điểm danh Face ID must belong to Quầy & Khách hàng group');
-  assert.equal(customerGroup?.items.find((i) => i.id === 'members')?.label, 'Khách hàng');
-  assert.equal(customerGroup?.items.find((i) => i.id === 'plan-entitlements')?.label, 'Hội viên gói Gym');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'members')?.label, 'Hội viên');
+  assert.equal(customerGroup?.items.find((i) => i.id === 'plan-entitlements'), undefined, 'Hội viên gói Gym is merged into Hội viên');
   assert.equal(parseHash('#/admin/nhansu').section, 'staff');
   assert.equal(parseHash('#/admin/checkin').section, 'face-checkin');
   for (const group of NAV_GROUPS) {
