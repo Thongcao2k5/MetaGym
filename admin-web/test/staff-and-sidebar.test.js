@@ -24,11 +24,13 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
   assert.equal(NAV_GROUPS[1].items[0].id, 'payments');
   assert.equal(NAV_GROUPS[2].items[0].id, 'staff');
   const systemGroup = NAV_GROUPS.find((g) => g.label === 'Hệ thống');
-  assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Phòng gym & QR must belong to Hệ thống group');
+  assert.ok(systemGroup?.items.some((i) => i.id === 'gym'), 'Thông tin phòng gym must belong to Hệ thống group');
   const customerGroup = NAV_GROUPS.find((g) => g.label === 'Quầy & Khách hàng');
+  assert.ok(customerGroup?.items.some((i) => i.id === 'face-checkin'), 'Điểm danh Face ID must belong to Quầy & Khách hàng group');
   assert.equal(customerGroup?.items.find((i) => i.id === 'members')?.label, 'Khách hàng');
   assert.equal(customerGroup?.items.find((i) => i.id === 'plan-entitlements')?.label, 'Hội viên gói Gym');
   assert.equal(parseHash('#/admin/nhansu').section, 'staff');
+  assert.equal(parseHash('#/admin/checkin').section, 'face-checkin');
   for (const group of NAV_GROUPS) {
     assert.ok(group.label.length <= 20, `Group label too long: ${group.label}`);
     for (const item of group.items) {
@@ -45,6 +47,7 @@ test('Sidebar is prioritized top-to-bottom and filters per staff position', () =
     contentHtml: '<p>ok</p>',
   });
   assert.ok(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/payments"]'));
+  assert.ok(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/face-checkin"]'));
   assert.ok(recEnv.root.querySelector('.nav-group.has-active'));
   assert.ok(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/gym"]'));
   assert.equal(recEnv.root.querySelector('a.meta-nav-item[href="#/admin/audit-logs"]'), null);

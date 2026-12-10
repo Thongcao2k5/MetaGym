@@ -1,7 +1,6 @@
 import { api, getToken } from '../services/api.js';
 import { esc } from '../components/format.js';
 import { icon } from '../components/icons.js';
-import { bindFaceCheckin, faceCheckinHtml } from './face-checkin.js';
 import { renderErrorState } from '../components/states.js';
 import { toast } from '../components/toast.js';
 
@@ -19,6 +18,20 @@ function getApiBase() {
 function publicMediaUrl(mediaId) {
   if (!mediaId) return '';
   return `${getApiBase()}/media/public/${encodeURIComponent(mediaId)}`;
+}
+
+function formatOpeningHours(openingHours) {
+  if (!openingHours) return '';
+  if (typeof openingHours === 'string') return openingHours.trim();
+  if (typeof openingHours === 'object') {
+    if (typeof openingHours.summary === 'string' && openingHours.summary.trim()) {
+      return openingHours.summary.trim();
+    }
+    const entries = Object.entries(openingHours).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '');
+    if (entries.length === 0) return '';
+    return entries.map(([key, value]) => `${key}: ${value}`).join(' · ');
+  }
+  return '';
 }
 
 async function uploadGymCoverImage(file) {
@@ -61,7 +74,7 @@ async function uploadGymCoverImage(file) {
 export async function renderGymPage({ root, params, shell }) {
   shell({
     section: 'gym',
-    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải hồ sơ phòng gym">
+    contentHtml: `<div class="grid-split" aria-busy="true" aria-label="Đang tải thông tin phòng gym">
       <div class="meta-card stack-16">
         <div>
           <h2 class="card-title-text">Thông tin phòng gym công khai</h2>
@@ -70,15 +83,9 @@ export async function renderGymPage({ root, params, shell }) {
         ${Array.from({ length: 5 }).map(() => '<div class="skel" style="height:44px;width:100%"></div>').join('')}
       </div>
       <div class="stack-20">
-        <section class="meta-card stack-16">
-          <div>
-            <h2 class="card-title-text">Điểm danh Face ID</h2>
-          </div>
-          <div class="skel" style="height:220px;width:100%;border-radius:var(--meta-radius-md)"></div>
-        </section>
         <section class="meta-card stack-12">
           <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
-          <div class="skel" style="height:120px;width:100%;border-radius:var(--meta-radius-md)"></div>
+          <div class="skel" style="height:180px;width:100%;border-radius:var(--meta-radius-md)"></div>
         </section>
       </div>
     </div>`,
@@ -86,9 +93,7 @@ export async function renderGymPage({ root, params, shell }) {
 
   try {
     const { data } = await api('/gym-profile');
-    const hoursText = typeof data.openingHours === 'string'
-      ? data.openingHours
-      : (data.openingHours?.summary || (data.openingHours ? JSON.stringify(data.openingHours) : ''));
+    const hoursText = formatOpeningHours(data.openingHours);
 
     let currentCoverMediaId = data.coverMediaId || null;
 
@@ -103,7 +108,7 @@ export async function renderGymPage({ root, params, shell }) {
       : '<span class="field-hint">Chưa có ảnh bìa phòng gym. Hỗ trợ JPEG/PNG tối đa 5 MB.</span>');
 
     const renderAppPreviewCoverHtml = (mediaId) => (mediaId
-      ? `<img src="${esc(publicMediaUrl(mediaId))}" alt="Ảnh bìa Meta Gym" loading="lazy" decoding="async" style="width:100%;max-height:160px;object-fit:cover;border-radius:12px;border:1px solid var(--meta-border);margin-bottom:8px" />`
+      ? `<img src="${esc(publicMediaUrl(mediaId))}" alt="Ảnh bìa Meta Gym" loading="lazy" decoding="async" style="width:100%;max-height:180px;object-fit:cover;border-radius:12px;border:1px solid var(--meta-border);margin-bottom:10px" />`
       : '');
 
     const contentHtml = `<div class="grid-split">
@@ -132,16 +137,29 @@ export async function renderGymPage({ root, params, shell }) {
       </form>
 
       <div class="stack-20">
-        ${faceCheckinHtml}
-
         <section class="meta-card no-print stack-12" aria-label="Xem trước công khai">
-          <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
-          <div class="impact-box">
+          <div>
+            <h2 class="card-title-text">Xem trước trên ứng dụng</h2>
+            <p class="card-sub mb-0">Thông tin hiển thị với Hội viên và Huấn luyện viên trên ứng dụng di động.</p>
+          </div>
+          <div class="impact-box stack-8">
             <div id="gym-app-preview-cover">${renderAppPreviewCoverHtml(currentCoverMediaId)}</div>
-            <div style="font-size:16px;font-weight:700;color:var(--meta-text-strong)">${esc(data.name || '')}</div>
-            <div style="font-size:13px;color:var(--meta-text-secondary)">${esc(data.address || '')}</div>
+            <div style="font-size:16px;font-weight:700;color:var(--meta-text-strong)">${esc(data.name || 'Meta Gym')}</div>
+            <div style="font-size:13px;color:var(--meta-text-secondary)">${esc(data.address || 'Chưa cập nhật địa chỉ')}</div>
             ${hoursText ? `<div class="field-hint">Giờ mở cửa: ${esc(hoursText)}</div>` : ''}
             ${data.phone ? `<div class="field-hint tabular">Hotline: ${esc(data.phone)}</div>` : ''}
+            ${data.email ? `<div class="field-hint">Email: ${esc(data.email)}</div>` : ''}
+            ${data.description ? `<p class="field-hint mb-0" style="white-space:pre-line">${esc(data.description)}</p>` : ''}
+          </div>
+        </section>
+
+        <section class="meta-card no-print stack-12" aria-label="Lối tắt điểm danh Face ID">
+          <div>
+            <h2 class="card-title-text">Điểm danh tại quầy</h2>
+            <p class="card-sub mb-0">Màn hình quét Face ID liên tục đã được tách thành trang chuyên dụng dành cho máy tính/tablet tại quầy lễ tân.</p>
+          </div>
+          <div>
+            <a href="#/admin/face-checkin" class="btn btn-graphite" id="gym-open-face-checkin">${icon('camera', 16)} Mở trang Điểm danh Face ID</a>
           </div>
         </section>
       </div>
@@ -195,8 +213,6 @@ export async function renderGymPage({ root, params, shell }) {
       };
     }
 
-    bindFaceCheckin(root);
-
     const form = root.querySelector('#gym-form');
     if (form) {
       form.onsubmit = async (event) => {
@@ -218,7 +234,7 @@ export async function renderGymPage({ root, params, shell }) {
             coverMediaId: currentCoverMediaId || null,
           };
           await api('/admin/gym-profile', 'PATCH', payload);
-          toast('Đã cập nhật hồ sơ phòng gym.');
+          toast('Đã cập nhật thông tin phòng gym.');
           await renderGymPage({ root, params, shell });
         } catch (error) {
           toast(error.message, 'danger');

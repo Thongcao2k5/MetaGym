@@ -19,6 +19,7 @@ export const NAV_GROUPS = [
     label: 'Quầy & Khách hàng',
     items: [
       { id: 'payments', href: '#/admin/payments', label: 'Thu tại quầy', icon: 'receipt', permission: 'payments:read', desc: 'Thu tiền gói Gym tại quầy, áp voucher và đảo giao dịch D6.' },
+      { id: 'face-checkin', href: '#/admin/face-checkin', label: 'Điểm danh Face ID', icon: 'camera', permission: 'gym:read', desc: 'Màn hình quầy lễ tân luôn mở camera quét Face ID điểm danh liên tục.' },
       { id: 'members', href: '#/admin/members', label: 'Khách hàng', icon: 'users', permission: 'members:read', desc: 'Quản lý tài khoản khách hàng đã có trên hệ thống và khóa/mở D4.' },
       { id: 'plan-entitlements', href: '#/admin/plans?tab=entitlements', label: 'Hội viên gói Gym', icon: 'checkDouble', permission: 'plans:read', desc: 'Khách hàng đã sử dụng gói Gym: hiệu lực, sắp hết hạn hoặc hết hạn.' },
     ],
@@ -63,7 +64,7 @@ export const NAV_GROUPS = [
   {
     label: 'Hệ thống',
     items: [
-      { id: 'gym', href: '#/admin/gym', label: 'Phòng gym & QR', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa và in/đổi mã QR điểm danh.' },
+      { id: 'gym', href: '#/admin/gym', label: 'Thông tin phòng gym', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa công khai, mô tả và nội quy.' },
       { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, biểu tượng, thanh toán và thiết bị.' },
       { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký hệ thống', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị, tự động lọc dữ liệu riêng tư.' },
       { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu bảng màu, nút bấm, thẻ và thư viện giao diện.' },
@@ -148,9 +149,13 @@ export const PAGE_META = {
     title: 'Tin tức & Bài viết',
     subtitle: 'Quản lý danh mục bài viết, tác giả Coach hoặc nhân sự, ngày đăng, tin nổi bật, lượt xem và ảnh đại diện.',
   },
+  'face-checkin': {
+    title: 'Điểm danh Face ID',
+    subtitle: 'Camera luôn bật và quét nhận diện khuôn mặt liên tục cho hội viên đến tập tại quầy.',
+  },
   gym: {
-    title: 'Hồ sơ Phòng gym & QR điểm danh',
-    subtitle: 'Cập nhật thông tin công khai và in/đổi mã QR điểm danh tại quầy.',
+    title: 'Thông tin phòng gym',
+    subtitle: 'Cập nhật thông tin công khai, ảnh bìa, mô tả và nội quy hiển thị trên ứng dụng.',
   },
   equipment: {
     title: 'Thiết bị phòng tập',

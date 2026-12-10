@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindFaceCheckin, faceCheckinHtml } from '../src/pages/face-checkin.js';
+import { bindFaceCheckin, faceCheckinHtml, renderFaceCheckinPage } from '../src/pages/face-checkin.js';
+import { renderShell } from '../src/components/layout.js';
 import { openMemberFaceTemplate } from '../src/pages/member-face-template.js';
 import { createDomEnvironment, flush, jsonResponse } from './helpers/dom-harness.js';
 
@@ -65,7 +66,7 @@ for (const [name, rejection] of [
 ]) {
   test(name, async (t) => {
     const shouldRecord = rejection === null;
-    const { root, document, window } = createDomEnvironment({ hash: '#/admin/gym' });
+    const { root, document, window } = createDomEnvironment({ hash: '#/admin/face-checkin' });
     root.innerHTML = faceCheckinHtml;
     const get = (id) => root.querySelector('#' + id);
     const video = get('face-camera');
@@ -185,3 +186,50 @@ for (const [name, rejection] of [
     assert.equal(calls, 2);
   });
 }
+
+test('dedicated Face ID check-in page auto-opens camera on load for continuous scanning', async (t) => {
+  const { root, window } = createDomEnvironment({ hash: '#/admin/face-checkin', token: 'test-admin-token' });
+  let cameraOpened = 0;
+  const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+  Object.defineProperty(navigator, 'mediaDevices', {
+    value: {
+      getUserMedia: async () => {
+        cameraOpened++;
+        return { getTracks: () => [{ stop() {} }] };
+      },
+    },
+    configurable: true,
+  });
+  t.after(() => {
+    window.dispatchEvent({ type: 'pagehide' });
+    if (previousDevices) Object.defineProperty(navigator, 'mediaDevices', previousDevices);
+    else delete navigator.mediaDevices;
+  });
+
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  globalThis.fetch = async (url) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path === '/api/v1/gym-visits/admin/today') {
+      return jsonResponse({ data: { day: '2026-12-10', entryCount: 0, memberCount: 0, visits: [] } });
+    }
+    throw new Error(`Unexpected fetch ${path}`);
+  };
+
+  await renderFaceCheckinPage({
+    root,
+    shell: (opts) => renderShell({
+      root,
+      user: { id: 'adm-1', role: 'ADMIN', fullName: 'Admin', email: 'admin@metagym.local' },
+      ...opts,
+    }),
+    detectFaces: async () => [],
+  });
+  const video = root.querySelector('#face-camera');
+  video.play = async () => {};
+  await flush();
+
+  assert.equal(cameraOpened, 1, 'camera must start automatically when opening Face ID check-in page');
+  assert.equal(root.querySelector('#face-camera-frame').hidden, false);
+  assert.equal(root.querySelector('#face-live-label').textContent, 'Đang quét liên tục');
+  assert.equal(root.querySelector('#face-camera-toggle').textContent, 'Tạm dừng camera');
+});

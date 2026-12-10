@@ -292,7 +292,7 @@ test('T17 Exercises tab renders equipmentName (never raw UUID), server-side filt
   assert.equal(postReq.body.safetyNotes, 'Luôn khóa kẹp tạ 2 đầu.');
 });
 
-test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId with Face ID replacing the counter QR', async () => {
+test('T17 Gym Profile page focuses on gym details + cover upload and links to dedicated Face ID Check-in page', async () => {
   const env = createDomEnvironment({ hash: '#/admin/gym', token: 'tok-gym' });
   setToken('tok-gym');
   setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin' });
@@ -342,8 +342,8 @@ test('T17 Gym Profile supports public GYM cover upload + saves coverMediaId with
     shell: makeShell(env.root),
   });
 
-  assert.ok(env.root.querySelector('#face-camera-toggle'));
-  assert.ok(!env.root.querySelector('#face-scan'));
+  assert.equal(env.root.querySelector('#face-camera-toggle'), null);
+  assert.ok(env.root.querySelector('a#gym-open-face-checkin[href="#/admin/face-checkin"]'));
   assert.equal(env.root.querySelector('#print-checkin'), null);
   assert.equal(env.root.querySelector('#rotate-checkin'), null);
   assert.ok(requests.every(({ path }) => !path.includes('gym-checkin-code')));

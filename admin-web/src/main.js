@@ -35,6 +35,7 @@ import { renderRelationshipsPage } from './pages/relationships.js';
 import { renderTerminationsPage } from './pages/terminations.js';
 import { renderNutritionFoodsPage } from './pages/nutrition-foods.js';
 import { renderGymPage } from './pages/gym.js';
+import { renderFaceCheckinPage } from './pages/face-checkin.js';
 import { renderEquipmentPage } from './pages/equipment.js';
 import { renderAuditLogsPage } from './pages/audit-logs.js';
 import { renderProfilePage } from './pages/profile.js';
@@ -160,6 +161,7 @@ export function createApp({
         terminations: () => renderTerminationsPage(ctx),
         'coach-transfers': () => renderRelationshipsPage({ ...ctx, params: withTab(ctx.params, 'transfers') }),
         'nutrition-foods': () => renderNutritionFoodsPage(ctx),
+        'face-checkin': () => renderFaceCheckinPage(ctx),
         gym: () => renderGymPage(ctx),
         equipment: () => renderEquipmentPage(ctx),
         exercises: () => renderEquipmentPage({ ...ctx, params: withTab(ctx.params, 'exercises') }),
