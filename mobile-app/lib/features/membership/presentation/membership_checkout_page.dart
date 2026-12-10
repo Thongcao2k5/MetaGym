@@ -169,17 +169,6 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     );
   }
 
-  Future<void> _confirmMockPayment(MembershipController controller) async {
-    await controller.confirmPayment();
-    if (!mounted) return;
-    if (controller.purchaseResult != null ||
-        controller.checkoutPayment?.status == 'SUCCESS') {
-      final loyalty = _readLoyalty(context);
-      loyalty?.clearSelectedCheckoutVoucher();
-      unawaited(loyalty?.refreshSummaryAndRewards());
-    }
-  }
-
   @override
   void dispose() {
     _statusPoll.cancel();
@@ -474,8 +463,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       return;
     }
     final canCancel =
-        (payment.method == 'MOCK_QR' || payment.method == 'VIETQR') &&
-        controller.checkoutService != null;
+        payment.method == 'VIETQR' && controller.checkoutService != null;
     final palette = MetaGymTheme.paletteOf(context);
     final isLight = MetaGymTheme.isLightPalette(context);
     final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
@@ -926,24 +914,17 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     final pending = payment?.status == 'PENDING';
     final succeeded = !reviewing && payment?.status == 'SUCCESS';
     final checkoutUri = payment == null ? null : _paymentCheckoutUri(payment);
-    final mock = payment?.method == 'MOCK_QR';
     final vietQr = payment?.method == 'VIETQR';
     final online =
-        !mock &&
-        !vietQr &&
-        ['ZALOPAY', 'MOMO', 'VNPAY'].contains(payment?.method);
+        !vietQr && ['ZALOPAY', 'MOMO', 'VNPAY'].contains(payment?.method);
     final waiting = !reviewing && pending;
     final qrCheckout =
         waiting &&
-        (mock || vietQr || (payment?.method == 'ZALOPAY' && checkoutUri != null));
+        (vietQr || (payment?.method == 'ZALOPAY' && checkoutUri != null));
     final title = reviewing
         ? 'Thanh toán gói tập'
         : waiting
-        ? (mock
-              ? 'Thanh toán mô phỏng'
-              : vietQr
-              ? 'Chuyển khoản VietQR'
-              : 'Thanh toán')
+        ? (vietQr ? 'Chuyển khoản VietQR' : 'Thanh toán')
         : 'Kết quả giao dịch';
     final step = reviewing
         ? 1
@@ -1047,17 +1028,16 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                           if (waiting && payment != null) ...[
                             if (qrCheckout) ...[
                               _CheckoutFintechTicket(
-                                data: (mock || vietQr)
+                                data: vietQr
                                     ? payment.qrPayload
                                     : payment.paymentUrl,
                                 amount: payableAmount,
-                                mock: mock,
                                 vietQr: vietQr,
                                 bankTransfer: payment.bankTransfer,
                                 planName: payment.planName ?? plan?.name,
-                                methodLabel: mock
-                                    ? 'QR mô phỏng'
-                                    : formatPaymentMethodLabel(payment.method),
+                                methodLabel: formatPaymentMethodLabel(
+                                  payment.method,
+                                ),
                                 statusLabel: payment.statusLabel,
                                 statusColor: membershipStatusColor(
                                   payment.status,
@@ -1073,10 +1053,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                     : _resolvedTransferContent(payment),
                                 onCopy: _copyToClipboard,
                               ),
-                              if (vietQr || mock) ...[
+                              if (vietQr) ...[
                                 const SizedBox(height: 12),
                                 VietQrBankLauncherCard(
-                                  mock: mock,
                                   onSelectBank: (bank) =>
                                       _openVietQrBankApp(payment, bank),
                                 ),
@@ -1570,9 +1549,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                     if (payment.method case final method?)
                                       _info(
                                         'Phương thức',
-                                        mock
-                                            ? 'QR mô phỏng'
-                                            : formatPaymentMethodLabel(method),
+                                        formatPaymentMethodLabel(method),
                                       ),
                                     _info(
                                       'Mã giao dịch',
@@ -1720,9 +1697,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                             const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(
-                                                mock
-                                                    ? 'Ghi chú: Giữ nguyên mã chuyển khoản và đúng số tiền để hệ thống tự động nhận diện gói tập. Đây là giao dịch mô phỏng, không thu tiền thật.'
-                                                    : 'Ghi chú: Nhập chính xác mã chuyển khoản và số tiền để hệ thống tự động kích hoạt gói tập ngay sau khi thanh toán.',
+                                                'Ghi chú: Nhập chính xác mã chuyển khoản và số tiền để hệ thống tự động kích hoạt gói tập ngay sau khi thanh toán.',
                                                 style: TextStyle(
                                                   color: palette.textSecondary,
                                                   fontSize: 12.5,
@@ -1923,32 +1898,6 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                  if (waiting && mock)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                      decoration: BoxDecoration(
-                        color: isLight
-                            ? palette.surfaceSolid.withValues(alpha: 0.94)
-                            : const Color(0xCC16110E),
-                        border: Border(
-                          top: BorderSide(
-                            color: isLight
-                                ? palette.borderSolid
-                                : const Color(0x28FFF2E4),
-                          ),
-                        ),
-                      ),
-                      child: MembershipPrimaryButton(
-                        label: busy
-                            ? 'Đang xử lý…'
-                            : 'Mô phỏng thanh toán thành công',
-                        icon: Icons.check_circle_outline_rounded,
-                        onPressed: busy
-                            ? null
-                            : () => _confirmMockPayment(controller),
                       ),
                     ),
                   if (succeeded)
@@ -2743,7 +2692,6 @@ class _CheckoutFintechTicket extends StatelessWidget {
   const _CheckoutFintechTicket({
     required this.data,
     required this.amount,
-    required this.mock,
     required this.planName,
     required this.methodLabel,
     required this.statusLabel,
@@ -2757,7 +2705,6 @@ class _CheckoutFintechTicket extends StatelessWidget {
 
   final String? data;
   final num? amount;
-  final bool mock;
   final bool vietQr;
   final VietQrTransferInfo? bankTransfer;
   final String? planName;
@@ -2869,9 +2816,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          mock
-                              ? 'VietQR · Mô phỏng duyệt tự động'
-                              : vietQr
+                          vietQr
                               ? 'VietQR 24/7 · Tự động kích hoạt khi nhận tiền'
                               : 'ZaloPay Sandbox · Duyệt tự động',
                           maxLines: 1,
@@ -3026,9 +2971,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
                       Flexible(
                         child: Text(
                           hasQr
-                              ? (mock
-                                    ? 'Quét mã QR thanh toán'
-                                    : vietQr
+                              ? (vietQr
                                     ? 'Quét mã VietQR hoặc chọn ngân hàng bên dưới'
                                     : 'Mã QR ZaloPay Sandbox')
                               : 'Chưa có mã QR',
@@ -3119,9 +3062,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
-                          mock
-                              ? 'Giữ nguyên nội dung chuyển khoản và đúng số tiền để app tự động duyệt. Giao dịch mô phỏng, không thu tiền thật.'
-                              : 'Nhập chính xác nội dung chuyển khoản và số tiền để hệ thống tự động kích hoạt gói tập ngay.',
+                          'Nhập chính xác nội dung chuyển khoản và số tiền để hệ thống tự động kích hoạt gói tập ngay.',
                           style: TextStyle(
                             color: palette.textSecondary,
                             fontSize: 11.5,

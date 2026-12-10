@@ -232,7 +232,7 @@ export function createApp({
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));
   app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, vietqr, preferredPaymentGateway,
     authorizeFaceIdPayment: faceId?.authorizePayment,
-    allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay, realtime, fcm }));
+    allowMockPayments: nodeEnv !== 'production' && !vnpay && !momo && !zalopay && !vietqr, realtime, fcm }));
   app.use('/api/v1', createCoachingRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCoachIncidentsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCoachOutcomesRouter({ database, jwtSecret, imageStorage }));

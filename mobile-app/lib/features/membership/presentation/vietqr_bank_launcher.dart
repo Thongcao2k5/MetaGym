@@ -141,12 +141,10 @@ Uri buildVietQrBankDeeplinkUri({
 class VietQrBankLauncherCard extends StatefulWidget {
   const VietQrBankLauncherCard({
     required this.onSelectBank,
-    this.mock = false,
     super.key,
   });
 
   final Future<void> Function(VietQrBankOption bank) onSelectBank;
-  final bool mock;
 
   @override
   State<VietQrBankLauncherCard> createState() => _VietQrBankLauncherCardState();
@@ -207,9 +205,7 @@ class _VietQrBankLauncherCardState extends State<VietQrBankLauncherCard> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      widget.mock
-                          ? 'Chọn ngân hàng để mở nhanh (tự chép nội dung CK)'
-                          : 'Bấm ngân hàng để chuyển khoản ngay không cần nhập tay',
+                      'Bấm ngân hàng để chuyển khoản ngay không cần nhập tay',
                       style: TextStyle(
                         color: palette.textSecondary,
                         fontSize: 12,

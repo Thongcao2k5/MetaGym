@@ -8,10 +8,11 @@ import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 void main() {
-  testWidgets('buy and confirm flow shows the current membership', (
+  testWidgets('buy and VietQR auto-settle flow shows the current membership', (
     tester,
   ) async {
-    final controller = MembershipController(_MembershipFixture());
+    final fixture = _MembershipFixture();
+    final controller = MembershipController(fixture);
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: controller,
@@ -26,10 +27,13 @@ void main() {
     expect(find.text('Mã ưu đãi'), findsOneWidget);
     await tester.tap(find.byKey(const Key('checkout-pay-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('META-GYM-MOCK:MG-1'), findsNothing);
+    expect(find.text('Chuyển khoản VietQR'), findsOneWidget);
+    expect(find.text('Mô phỏng thanh toán thành công'), findsNothing);
     expect(find.byType(QrImageView), findsOneWidget);
 
-    await tester.tap(find.text('Mô phỏng thanh toán thành công'));
+    fixture.settleOnReconcile = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.textContaining('Thanh toán thành công'), findsOneWidget);
     expect(find.textContaining('20/11/2026'), findsWidgets);
@@ -43,9 +47,17 @@ void main() {
       recovered: const Payment(
         id: 'previous',
         status: 'PENDING',
-        method: 'MOCK_QR',
-        transactionCode: 'MG-PREVIOUS',
+        method: 'VIETQR',
+        transactionCode: 'MGPREVIOUS',
         amount: 500000,
+        bankTransfer: VietQrTransferInfo(
+          bankBin: '970422',
+          bankCode: 'MB',
+          bankName: 'MB Bank',
+          accountNumber: '0345459907',
+          accountName: 'CAO MINH THONG',
+          transferContent: 'MGPREVIOUS',
+        ),
       ),
     );
     final controller = MembershipController(fixture);
@@ -59,12 +71,11 @@ void main() {
     expect(find.text('Giao dịch chờ thanh toán'), findsOneWidget);
     await tester.tap(find.text('Tiếp tục thanh toán'));
     await tester.pumpAndSettle();
-    expect(find.text('META GYM FITNESS'), findsOneWidget);
-    expect(find.text('MG-PREVIOUS'), findsOneWidget);
-    expect(find.text('METAGYM MG-PREVIOUS'), findsOneWidget);
+    expect(find.text('CAO MINH THONG'), findsOneWidget);
+    expect(find.text('MGPREVIOUS'), findsWidgets);
     expect(find.byKey(const Key('copy-transfer-code-btn')), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
-    expect(find.text('Kiểm tra trạng thái'), findsNothing);
+    expect(find.text('Mô phỏng thanh toán thành công'), findsNothing);
     expect(find.text('Hủy giao dịch'), findsNothing);
 
     await tester.tap(find.byTooltip('Quay lại'));
@@ -458,7 +469,10 @@ void main() {
 }
 
 class _MembershipFixture
-    implements MembershipService, MembershipCheckoutService {
+    implements
+        MembershipService,
+        MembershipCheckoutService,
+        MembershipOnlinePaymentService {
   _MembershipFixture({
     this.recovered,
     this.currentMemberships = const [],
@@ -476,7 +490,8 @@ class _MembershipFixture
   ];
 
   Payment? recovered;
-  final List<Membership> currentMemberships;
+  bool settleOnReconcile = false;
+  List<Membership> currentMemberships;
   final List<MembershipPlan> _availablePlans;
 
   @override
@@ -488,7 +503,7 @@ class _MembershipFixture
   @override
   Future<Payment> cancelPayment(String id) async {
     recovered = null;
-    return Payment(id: id, status: 'CANCELLED', method: 'MOCK_QR');
+    return Payment(id: id, status: 'CANCELLED', method: 'VIETQR');
   }
 
   @override
@@ -502,26 +517,70 @@ class _MembershipFixture
 
   @override
   Future<PurchaseResult> confirmMockPayment(String paymentId) async =>
-      const PurchaseResult(
-        payment: Payment(id: 'payment-1', status: 'SUCCESS'),
-        membership: Membership(
+      throw UnsupportedError('Mock payment mode is disabled');
+
+  @override
+  Future<Payment> reconcileOnlinePayment(
+    String id, {
+    required String method,
+  }) async {
+    if (settleOnReconcile) {
+      recovered = null;
+      currentMemberships = const [
+        Membership(
           id: 'membership-1',
           startDate: '2026-10-22',
           endDate: '2026-11-20',
           status: 'ACTIVE',
+          planName: 'Gói tháng',
+          sourcePaymentId: 'payment-1',
         ),
+      ];
+      return const Payment(
+        id: 'payment-1',
+        status: 'SUCCESS',
+        method: 'VIETQR',
+        planName: 'Gói tháng',
+        amount: 500000,
+        transactionCode: 'MG1',
       );
+    }
+    return recovered ??
+        const Payment(
+          id: 'payment-1',
+          status: 'PENDING',
+          method: 'VIETQR',
+          planName: 'Gói tháng',
+          amount: 500000,
+          transactionCode: 'MG1',
+          qrPayload: '00020101021238540010A00000072701240006970422011003454599070208QRIBFTTA530370454065000005802VN62070803MG16304ABCD',
+        );
+  }
 
   @override
   Future<Payment> createPayment({
     required String planId,
     required String idempotencyKey,
-  }) async => const Payment(
-    id: 'payment-1',
-    status: 'PENDING',
-    method: 'MOCK_QR',
-    qrPayload: 'META-GYM-MOCK:MG-1',
-  );
+  }) async {
+    recovered = const Payment(
+      id: 'payment-1',
+      status: 'PENDING',
+      method: 'VIETQR',
+      planName: 'Gói tháng',
+      amount: 500000,
+      transactionCode: 'MG1',
+      qrPayload: '00020101021238540010A00000072701240006970422011003454599070208QRIBFTTA530370454065000005802VN62070803MG16304ABCD',
+      bankTransfer: VietQrTransferInfo(
+        bankBin: '970422',
+        bankCode: 'MB',
+        bankName: 'MB Bank',
+        accountNumber: '0345459907',
+        accountName: 'CAO MINH THONG',
+        transferContent: 'MG1',
+      ),
+    );
+    return recovered!;
+  }
 
   @override
   Future<List<Membership>> getCurrentMemberships() async => currentMemberships;

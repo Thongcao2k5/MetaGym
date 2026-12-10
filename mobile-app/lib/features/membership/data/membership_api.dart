@@ -13,10 +13,15 @@ class MembershipApi
   MembershipApi(this._client);
 
   final ApiClient _client;
-  static const checkoutMethod = String.fromEnvironment(
+  static const _rawCheckoutMethod = String.fromEnvironment(
     'PAYMENT_GATEWAY',
     defaultValue: 'VIETQR',
   );
+  static String get checkoutMethod {
+    final normalized = _rawCheckoutMethod.trim().toUpperCase();
+    if (normalized.isEmpty || normalized == 'MOCK_QR') return 'VIETQR';
+    return normalized;
+  }
   Future<List<MembershipPlan>>? _plansInFlight;
   List<MembershipPlan>? _lastLoadedPlans;
 

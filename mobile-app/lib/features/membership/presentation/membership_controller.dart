@@ -387,7 +387,8 @@ class MembershipController extends ChangeNotifier {
 
   Future<void> cancelPayment() async {
     final service = checkoutService;
-    if (pendingPayment?.method == 'MOCK_QR' && service != null) {
+    final method = pendingPayment?.method;
+    if ((method == 'VIETQR' || method == 'MOCK_QR') && service != null) {
       await _updatePayment(service.cancelPayment);
     }
   }

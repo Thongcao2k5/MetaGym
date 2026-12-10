@@ -958,7 +958,7 @@ export function createZalopayCallbacksRouter({ database, zalopay, realtime, fcm 
 export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, vietqr,
   preferredPaymentGateway,
   authorizeFaceIdPayment,
-  allowMockPayments = !vnpay && !momo && !zalopay,
+  allowMockPayments = !vnpay && !momo && !zalopay && !vietqr,
   realtime,
   fcm }) {
   const router = Router();
@@ -1043,7 +1043,12 @@ export function createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay
       return fail(response, 503, 'VNPAY_NOT_CONFIGURED', 'VNPay Sandbox chưa được cấu hình.');
     }
     if (method === 'MOCK_QR' && !allowMockPayments) {
-      return fail(response, 403, 'MOCK_PAYMENT_DISABLED', 'Hãy dùng VNPay Sandbox để thanh toán.');
+      return fail(
+        response,
+        403,
+        'MOCK_PAYMENT_DISABLED',
+        vietqr ? 'Hãy dùng chuyển khoản VietQR để thanh toán.' : 'Chế độ thanh toán mô phỏng đã được tắt.',
+      );
     }
     response.set('Cache-Control', 'no-store');
     const intent = method === 'MOCK_QR'
