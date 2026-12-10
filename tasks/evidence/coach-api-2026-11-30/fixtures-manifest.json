@@ -1,0 +1,158 @@
+{
+  "generatedAt": "2026-11-30T15:25:00+07:00",
+  "database": "local PostgreSQL 17 test DB (localhost / 127.0.0.1 / [::1] enforced)",
+  "seedContract": "additive-idempotent",
+  "credentialNote": "No passwords, password hashes, or JWT tokens are stored in Git. Coach Demo password comes from database/README.md; test member credentials are written locally outside Git at ~/Documents/MetaGym-Coach-Test/accounts.json by seed_coach_fullflow.js.",
+  "uuidPrefixes": [
+    "c0ac2026-",
+    "ca102026-"
+  ],
+  "seedScripts": [
+    "database/seeds/0001_baseline.sql",
+    "database/seeds/0002_demo.sql",
+    "database/seeds/0003_gym_plans_demo.sql",
+    "backend/scripts/seed_coach_fullflow.js --apply",
+    "backend/scripts/seed_capi_supplemental.js --apply"
+  ],
+  "cleanupScript": "backend/scripts/cleanup_capi_fixtures.js --apply",
+  "cleanupContract": {
+    "dryRunDefault": true,
+    "ownershipTraversal": "Derives fixture user IDs (c0ac2026-*, ca102026-*) and traverses owned coach_relationships, training_plans, training_plan_days, nutrition_guides, workout_logs, conversations, ai_conversations, coach_entitlements, coach_bookings, training_sessions, coach_payment_holds, coach_termination_requests, coach_outcome_cases, member_journal_entries bottom-up so random-UUID children created during API tests are removed without affecting non-fixture records.",
+    "catalogSnapshotTable": "metagym_ops.capi_fixture_catalog_snapshots",
+    "catalogRestoreBehavior": "Restores overridden coach_package_plans back to recorded before-image ONLY if current status/price still matches the snapshot after-image; skips rows edited later by an operator."
+  },
+  "nonUserCatalogOverrides": [
+    {
+      "table": "coach_package_plans",
+      "code": "BASIC",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 1500000 }
+    },
+    {
+      "table": "coach_package_plans",
+      "code": "STANDARD",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 2800000 }
+    },
+    {
+      "table": "coach_package_plans",
+      "code": "ADVANCED",
+      "condition": "Applied only when status = INACTIVE",
+      "before": { "status": "INACTIVE", "price": 0 },
+      "after": { "status": "ACTIVE", "price": 4200000 }
+    }
+  ],
+  "nonFixtureDemoAccounts": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "email": "admin@metagym.local",
+      "role": "ADMIN",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "email": "coach@metagym.local",
+      "role": "COACH",
+      "status": "ACTIVE",
+      "note": "Primary Coach with populated roster (5 current students), 28 bookings, 7-day schedule, slot block, plans, meals, conversations, call logs, outcomes, and termination request"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000003",
+      "email": "member@metagym.local",
+      "role": "MEMBER",
+      "status": "ACTIVE"
+    }
+  ],
+  "fixtureCoaches": [
+    {
+      "id": "c0ac2026-73a2-40ab-80ef-17a52a8a5968",
+      "email": "schedule@coachtest.metagym.local",
+      "role": "COACH",
+      "status": "ACTIVE",
+      "scenario": "Secondary Coach with empty roster and empty schedule for boundary/setup checks"
+    }
+  ],
+  "fixtureMembers": [
+    {
+      "id": "c0ac2026-c579-4213-8067-34e0bbb0a2d3",
+      "email": "gain@coachtest.metagym.local",
+      "state": "ACTIVE",
+      "scenario": "Muscle gain with ACTIVE entitlement + QUEUED renewal + full training/nutrition plans + messages"
+    },
+    {
+      "id": "c0ac2026-420b-4b18-80aa-0d4191659e96",
+      "email": "lose@coachtest.metagym.local",
+      "state": "ACTIVE",
+      "scenario": "Long display name, bookings (future/cancelled), pending V2 termination request"
+    },
+    {
+      "id": "c0ac2026-d2a3-4ca6-84e3-67a2128a4530",
+      "email": "expiry@coachtest.metagym.local",
+      "state": "ACTIVE",
+      "scenario": "PT entitlement near expiry with 1 remaining session"
+    },
+    {
+      "id": "c0ac2026-f525-4373-8ba0-cee86bd95c18",
+      "email": "new@coachtest.metagym.local",
+      "state": "ACTIVE",
+      "scenario": "New ACTIVE student without training plan or meal plan"
+    },
+    {
+      "id": "c0ac2026-f740-47da-8a5b-a2b3c74ab35b",
+      "email": "paused@coachtest.metagym.local",
+      "state": "PAUSED",
+      "scenario": "Paused coach relationship due to expired Gym membership"
+    },
+    {
+      "id": "c0ac2026-2458-480c-8993-9769f5b4beb7",
+      "email": "ended@coachtest.metagym.local",
+      "state": "ENDED",
+      "scenario": "Ended coach relationship and exhausted PT sessions"
+    },
+    {
+      "id": "c0ac2026-b447-4c9d-8e48-fc010956eff5",
+      "email": "pending1@coachtest.metagym.local",
+      "state": "PENDING"
+    },
+    {
+      "id": "c0ac2026-d3ba-4a00-87e9-0e12bcbb96a4",
+      "state": "PENDING",
+      "email": "pending2@coachtest.metagym.local"
+    },
+    {
+      "id": "c0ac2026-71db-4fe2-8910-6f25f13d0b7c",
+      "email": "pending3@coachtest.metagym.local",
+      "state": "PENDING"
+    },
+    {
+      "id": "c0ac2026-5f1e-40cc-8e67-a9ad1a92a897",
+      "email": "rejected@coachtest.metagym.local",
+      "state": "REJECTED"
+    },
+    {
+      "id": "c0ac2026-4904-495e-8f8b-84efdcdc8f9e",
+      "email": "cancelled@coachtest.metagym.local",
+      "state": "CANCELLED"
+    },
+    {
+      "id": "c0ac2026-eba3-4640-82bc-e0a95df8bd10",
+      "email": "purchase@coachtest.metagym.local",
+      "state": "UNASSIGNED",
+      "scenario": "Active Gym + idempotent additive DIAMOND grant (+1200 available / +6200 tier via ledger tx) for quote & redemption tests"
+    },
+    {
+      "id": "c0ac2026-a5e5-4bde-8c30-16dd4580e3bc",
+      "email": "health@coachtest.metagym.local",
+      "state": "UNASSIGNED",
+      "scenario": "Missing health declaration guard test"
+    },
+    {
+      "id": "ca102026-81b9-4091-8c2e-ec72ec80f6c8",
+      "email": "locked@coachtest.metagym.local",
+      "state": "DISABLED",
+      "scenario": "Locked/disabled account rejected on login (403 ACCOUNT_DISABLED)"
+    }
+  ]
+}
