@@ -16,6 +16,12 @@ test('FaceID refuses missing encryption keys and prevents this camera demo in pr
   assert.throws(() => createFaceIdFeature({}), /FACE_ID_ENCRYPTION_KEY/);
   assert.throws(() => createApp({ database: {}, jwtSecret: 'face-config-secret-with-32-distinct-chars',
     nodeEnv: 'production', corsAllowedOrigins: 'https://example.com', enableFaceId: true }), /liveness/);
+  assert.throws(() => createApp({ database: {}, jwtSecret: 'face-config-secret-with-32-distinct-chars',
+    nodeEnv: 'production', corsAllowedOrigins: 'https://example.com', enableFaceId: true,
+    allowFaceIdInProduction: true }), /FACE_ID_ENCRYPTION_KEY/);
+  assert.ok(createApp({ database: {}, jwtSecret: 'face-config-secret-with-32-distinct-chars',
+    nodeEnv: 'production', corsAllowedOrigins: 'https://example.com', enableFaceId: true,
+    allowFaceIdInProduction: true, faceIdEncryptionKey: '0123456789abcdef'.repeat(4) }));
 });
 test('disabled FaceID adds no database queries to existing app startup', () => {
   const database = { query() { throw new Error('unexpected database access'); } };

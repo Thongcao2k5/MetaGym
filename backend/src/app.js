@@ -126,6 +126,7 @@ export function createApp({
   databaseUiUsername = process.env.DB_UI_USERNAME || 'admin',
   databaseUiPassword = process.env.DB_UI_PASSWORD || 'admin',
   enableFaceId = process.env.ENABLE_FACE_ID === 'true',
+  allowFaceIdInProduction = process.env.ALLOW_FACE_ID_IN_PRODUCTION === 'true',
   faceIdEncryptionKey = process.env.FACE_ID_ENCRYPTION_KEY,
   faceEngine,
 }) {
@@ -133,7 +134,7 @@ export function createApp({
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
 
   const app = express();
-  if (enableFaceId && nodeEnv === 'production') {
+  if (enableFaceId && nodeEnv === 'production' && !allowFaceIdInProduction) {
     throw new Error('Camera FaceID currently has no verified liveness protection; do not enable in production');
   }
   const faceId = enableFaceId ? createFaceIdFeature({ database, jwtSecret, encryptionKey: faceIdEncryptionKey, engine: faceEngine }) : null;
