@@ -2308,7 +2308,6 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
   bool _checking = true;
   bool _requiredEnrollment = false;
   bool _completed = false;
-  bool _autoLaunched = false;
   bool _openingEnrollment = false;
   String? _checkError;
 
@@ -2374,10 +2373,6 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
         _requiredEnrollment = canEnroll;
       });
       widget.onMandatoryChanged(canEnroll && !_completed);
-      if (canEnroll && !_completed && !_autoLaunched) {
-        _autoLaunched = true;
-        unawaited(_launchEnrollment());
-      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -3350,31 +3345,84 @@ class _CheckoutOutcomeHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isSuccess = payment.status == 'SUCCESS';
+    final isCancelled = payment.status == 'CANCELLED';
+    final isLight = MetaGymTheme.isLightPalette(context);
     final color = membershipStatusColor(payment.status);
+    final badgeGradient = isSuccess
+        ? const [Color(0xFF34D399), Color(0xFF16A34A)]
+        : [
+            color.withValues(alpha: 0.92),
+            color,
+          ];
     return MetaGymHeroGlassCard(
       margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
       child: Column(
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 74,
+            height: 74,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.18),
               shape: BoxShape.circle,
-              border: Border.all(color: color.withValues(alpha: 0.5)),
+              color: color.withValues(alpha: isLight ? 0.12 : 0.14),
+              border: Border.all(
+                color: color.withValues(alpha: isLight ? 0.30 : 0.38),
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: color.withValues(alpha: isLight ? 0.18 : 0.26),
+                  blurRadius: 22,
+                  spreadRadius: 1,
+                ),
+              ],
             ),
-            child: MetaGymResolvedIcon(
-              isSuccess ? Icons.check_rounded : Icons.receipt_long_rounded,
-              size: 30,
-              fallbackColor: color,
+            child: Container(
+              width: 52,
+              height: 52,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: badgeGradient,
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.35),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: color.withValues(alpha: 0.40),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: isSuccess
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CustomPaint(
+                        painter: _CenteredCheckmarkPainter(),
+                      ),
+                    )
+                  : Icon(
+                      isCancelled
+                          ? Icons.close_rounded
+                          : Icons.priority_high_rounded,
+                      size: 26,
+                      color: Colors.white,
+                    ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             isSuccess
                 ? 'Thanh toán thành công'
-                : payment.status == 'CANCELLED'
+                : isCancelled
                 ? 'Giao dịch đã đóng'
                 : 'Thanh toán không thành công',
             textAlign: TextAlign.center,
@@ -3382,9 +3430,10 @@ class _CheckoutOutcomeHero extends StatelessWidget {
               color: color,
               fontSize: 20,
               fontWeight: FontWeight.w800,
+              letterSpacing: -0.2,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 5),
           Text(
             isSuccess
                 ? 'Gói tập hội viên đã được ghi nhận vào tài khoản của bạn.'
@@ -3400,4 +3449,27 @@ class _CheckoutOutcomeHero extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CenteredCheckmarkPainter extends CustomPainter {
+  const _CenteredCheckmarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final path = Path()
+      ..moveTo(size.width * 0.18, size.height * 0.52)
+      ..lineTo(size.width * 0.41, size.height * 0.75)
+      ..lineTo(size.width * 0.83, size.height * 0.27);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CenteredCheckmarkPainter oldDelegate) => false;
 }

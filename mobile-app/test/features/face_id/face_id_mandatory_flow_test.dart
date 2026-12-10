@@ -132,7 +132,7 @@ void main() {
   });
 
   testWidgets(
-    'first successful purchase auto-opens Face ID camera enrollment and keeps mandatory fallback if dismissed',
+    'first successful purchase shows success screen with mandatory Face ID CTA and opens camera on tap',
     (tester) async {
       final previousCamera = CameraPlatform.instance;
       CameraPlatform.instance = _NoCamera();
@@ -189,14 +189,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Auto-navigated directly to FaceIdScanPage without needing a button tap
-      expect(find.byType(FaceIdScanPage<bool>), findsOneWidget);
-
-      // If user dismisses the camera screen without completing enrollment,
-      // fallback mandatory card remains locked without Về Gói tập / Về trang chủ
-      Navigator.of(tester.element(find.byType(FaceIdScanPage<bool>))).pop();
-      await tester.pumpAndSettle();
-
+      // Lands cleanly on Thanh toán thành công WITHOUT auto-opening camera
+      expect(find.text('Thanh toán thành công'), findsOneWidget);
+      expect(find.byType(FaceIdScanPage<bool>), findsNothing);
       expect(
         find.byKey(const Key('checkout-mandatory-face-id-btn')),
         findsOneWidget,
@@ -205,6 +200,11 @@ void main() {
       expect(find.text('Về Gói tập'), findsNothing);
       expect(find.text('Về trang chủ'), findsNothing);
       expect(find.byTooltip('Quay lại'), findsNothing);
+
+      // Tapping Đăng ký khuôn mặt opens FaceIdScanPage
+      await tester.tap(find.byKey(const Key('checkout-mandatory-face-id-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FaceIdScanPage<bool>), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
     },
