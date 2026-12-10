@@ -1,18 +1,29 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/storage/token_storage.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
 import 'package:meta_gym_app/features/face_id/presentation/face_id_required_prompt.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_scan_page.dart';
 import 'package:meta_gym_app/features/membership/data/membership_service.dart';
 import 'package:meta_gym_app/features/membership/domain/membership_models.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_checkout_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_controller.dart';
 import 'package:provider/provider.dart';
+
+class _NoCamera extends CameraPlatform {
+  @override
+  Future<List<CameraDescription>> availableCameras() async => const [];
+}
 
 class _FaceIdStubAdapter implements HttpClientAdapter {
   _FaceIdStubAdapter({required this.statusPayload});
@@ -121,8 +132,28 @@ void main() {
   });
 
   testWidgets(
-    'first successful purchase enforces mandatory Face ID enrollment and hides Về Gói tập / Về trang chủ',
+    'first successful purchase auto-opens Face ID camera enrollment and keeps mandatory fallback if dismissed',
     (tester) async {
+      final previousCamera = CameraPlatform.instance;
+      CameraPlatform.instance = _NoCamera();
+      addTearDown(() => CameraPlatform.instance = previousCamera);
+      FlutterSecureStorage.setMockInitialValues({});
+      const user = AuthUser(
+        id: 'member-1',
+        email: 'member@example.test',
+        fullName: 'Hội viên mới',
+        role: UserRole.member,
+        status: 'ACTIVE',
+      );
+      final session = SessionController(
+        const SecureTokenStorage(),
+        (_) async => user,
+      );
+      addTearDown(session.dispose);
+      await session.authenticate(
+        const AuthSession(accessToken: 'test-token', user: user),
+      );
+
       FaceIdApi.supportedOverride = true;
       final adapter = _FaceIdStubAdapter(
         statusPayload: {
@@ -147,6 +178,7 @@ void main() {
       await tester.pumpWidget(
         MultiProvider(
           providers: [
+            ChangeNotifierProvider<SessionController>.value(value: session),
             Provider<ApiClient>.value(value: apiClient),
             ChangeNotifierProvider<MembershipController>.value(
               value: controller,
@@ -155,6 +187,14 @@ void main() {
           child: const MaterialApp(home: MembershipCheckoutPage()),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // Auto-navigated directly to FaceIdScanPage without needing a button tap
+      expect(find.byType(FaceIdScanPage<bool>), findsOneWidget);
+
+      // If user dismisses the camera screen without completing enrollment,
+      // fallback mandatory card remains locked without Về Gói tập / Về trang chủ
+      Navigator.of(tester.element(find.byType(FaceIdScanPage<bool>))).pop();
       await tester.pumpAndSettle();
 
       expect(

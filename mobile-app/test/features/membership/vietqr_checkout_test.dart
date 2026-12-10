@@ -190,11 +190,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(copiedText, 'MG1A2B3C4D5E');
 
-        // Tap "Tôi đã chuyển khoản · Kiểm tra ngay" -> reconciles VIETQR status
-        await tester.tap(find.byKey(const Key('vietqr-check-status-btn')));
+        // Verify no manual "Tôi đã chuyển khoản" button; auto status bar is shown
+        expect(find.byKey(const Key('vietqr-check-status-btn')), findsNothing);
+        expect(
+          find.byKey(const Key('vietqr-auto-status-bar')),
+          findsOneWidget,
+        );
+
+        // Auto-polling detects server settlement without manual button tap
+        service.settleOnReconcile = true;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
-        expect(service.reconcileCalls, 1);
+        expect(service.reconcileCalls, greaterThanOrEqualTo(1));
         expect(service.lastReconciledMethod, 'VIETQR');
+        expect(find.text('Thanh toán thành công'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());

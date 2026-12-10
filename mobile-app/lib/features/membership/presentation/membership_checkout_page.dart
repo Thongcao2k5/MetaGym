@@ -148,9 +148,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       _applyPreselectedLoyaltyVoucher();
     });
     _statusPoll = Timer.periodic(
-      const Duration(seconds: 4),
+      const Duration(seconds: 3),
       (timer) => _refreshOnlinePaymentIfPending(
-        allowZalopayQuery: timer.tick % 15 == 0,
+        allowZalopayQuery: timer.tick % 20 == 0,
       ),
     );
   }
@@ -1773,24 +1773,37 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                       mainAxisAlignment:
                                           MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Text(
-                                          pending
-                                              ? 'Tổng thanh toán'
-                                              : 'Số tiền',
-                                          style: TextStyle(
-                                            color: palette.textPrimary,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w700,
+                                        Expanded(
+                                          child: Text(
+                                            pending
+                                                ? 'Tổng thanh toán'
+                                                : 'Số tiền',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
+                                            ),
                                           ),
                                         ),
-                                        Text(
-                                          formatMembershipMoney(payableAmount),
-                                          style: TextStyle(
-                                            color: palette.primaryText,
-                                            fontSize: 22,
-                                            fontWeight: FontWeight.w800,
-                                            fontFeatures:
-                                                MetaGymTheme.tabularFigures,
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerRight,
+                                            child: Text(
+                                              formatMembershipMoney(
+                                                payableAmount,
+                                              ),
+                                              style: TextStyle(
+                                                color: palette.primaryText,
+                                                fontSize: 22,
+                                                fontWeight: FontWeight.w800,
+                                                fontFeatures:
+                                                    MetaGymTheme.tabularFigures,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -1867,6 +1880,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                     ),
                   if (waiting && vietQr)
                     Container(
+                      key: const Key('vietqr-auto-status-bar'),
                       width: double.infinity,
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                       decoration: BoxDecoration(
@@ -1881,15 +1895,34 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                           ),
                         ),
                       ),
-                      child: MembershipPrimaryButton(
-                        key: const Key('vietqr-check-status-btn'),
-                        label: busy
-                            ? 'Đang kiểm tra…'
-                            : 'Tôi đã chuyển khoản · Kiểm tra ngay',
-                        icon: Icons.verified_outlined,
-                        onPressed: busy
-                            ? null
-                            : () => controller.refreshPayment(reconcile: true),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              value: MetaGymTheme.isFlutterTestEnvironment
+                                  ? 0.72
+                                  : null,
+                              strokeWidth: 2.2,
+                              color: MetaGymTheme.brandOrange,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              'Hệ thống tự động xác nhận ngay khi nhận được tiền…',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   if (waiting && mock)
@@ -2275,6 +2308,8 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
   bool _checking = true;
   bool _requiredEnrollment = false;
   bool _completed = false;
+  bool _autoLaunched = false;
+  bool _openingEnrollment = false;
   String? _checkError;
 
   @override
@@ -2291,6 +2326,33 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
   @override
   void dispose() {
     super.dispose();
+  }
+
+  Future<void> _launchEnrollment() async {
+    if (_openingEnrollment || _completed || !mounted) return;
+    _openingEnrollment = true;
+    try {
+      final registered = await openFaceIdEnrollment(
+        context,
+        paymentId: widget.paymentId,
+      );
+      if (registered == true && mounted) {
+        setState(() {
+          _completed = true;
+          _requiredEnrollment = false;
+        });
+        widget.onMandatoryChanged(false);
+        if (!mounted) return;
+        final router = GoRouter.maybeOf(context);
+        if (router != null) {
+          router.go(AppRoutes.memberHome);
+        } else {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        }
+      }
+    } finally {
+      _openingEnrollment = false;
+    }
   }
 
   Future<void> _checkEligibility() async {
@@ -2312,6 +2374,10 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
         _requiredEnrollment = canEnroll;
       });
       widget.onMandatoryChanged(canEnroll && !_completed);
+      if (canEnroll && !_completed && !_autoLaunched) {
+        _autoLaunched = true;
+        unawaited(_launchEnrollment());
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -2338,10 +2404,11 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              const SizedBox(
+              SizedBox(
                 width: 18,
                 height: 18,
                 child: CircularProgressIndicator(
+                  value: MetaGymTheme.isFlutterTestEnvironment ? 0.72 : null,
                   strokeWidth: 2.2,
                   color: MetaGymTheme.brandOrange,
                 ),
@@ -2496,26 +2563,7 @@ class _FirstPurchaseEnrollmentState extends State<_FirstPurchaseEnrollment> {
                   borderRadius: BorderRadius.circular(14),
                 ),
               ),
-              onPressed: () async {
-                final registered = await openFaceIdEnrollment(
-                  context,
-                  paymentId: widget.paymentId,
-                );
-                if (registered == true && mounted) {
-                  setState(() {
-                    _completed = true;
-                    _requiredEnrollment = false;
-                  });
-                  widget.onMandatoryChanged(false);
-                  if (!context.mounted) return;
-                  final router = GoRouter.maybeOf(context);
-                  if (router != null) {
-                    router.go(AppRoutes.memberHome);
-                  } else {
-                    Navigator.of(context).popUntil((route) => route.isFirst);
-                  }
-                }
-              },
+              onPressed: _launchEnrollment,
               icon: const Icon(Icons.face_outlined, size: 19),
               label: const Text(
                 'Đăng ký khuôn mặt',
