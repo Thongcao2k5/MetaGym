@@ -321,33 +321,16 @@ class _MemberHealthDeclarationPageState
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'HỒ SƠ SỨC KHỎE & THỂ TRẠNG',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Khai báo thể trạng',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Khai báo thể trạng',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+              ),
             ),
           ),
         ],
@@ -589,7 +572,6 @@ class _MemberHealthDeclarationPageState
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final isLight = Theme.of(context).brightness == Brightness.light;
     return Scaffold(
       backgroundColor: colors.canvas,
       body: Stack(
@@ -931,18 +913,7 @@ class _MemberHealthDeclarationPageState
                 if (!_loading)
                   Container(
                     width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: isLight
-                          ? colors.overlayGlass
-                          : const Color(0xF0181513),
-                      border: Border(
-                        top: BorderSide(
-                          color: colors.liquidGlassBorder.withValues(
-                            alpha: 0.65,
-                          ),
-                        ),
-                      ),
-                    ),
+                    color: Colors.transparent,
                     child: SafeArea(
                       top: false,
                       child: Padding(

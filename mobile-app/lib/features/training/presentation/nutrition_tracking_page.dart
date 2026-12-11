@@ -306,10 +306,6 @@ class _NutritionTokens {
   Color get divider => palette.borderSolid.withValues(alpha: 0.7);
   Color get dropdownSurface => colors.surface;
   Color get dialogSurface => colors.overlayGlass;
-  Color get dockSurface =>
-      isLight ? colors.overlayGlass : const Color(0xE01A1715);
-  Color get dockBorder =>
-      isLight ? palette.borderSolid : const Color(0x3DFFF6EA);
   Color get textPrimary => palette.textPrimary;
   Color get textSecondary => palette.textSecondary;
   Color get labelText =>
@@ -461,7 +457,8 @@ class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
         );
       }
     } finally {
-      if (!silent && mounted && date == _dateKey) setState(() => _loading = false);
+      if (!silent && mounted && date == _dateKey)
+        setState(() => _loading = false);
     }
   }
 
@@ -1695,6 +1692,7 @@ class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
     final showLogButton = !_loading && _error == null && canWrite;
     return Scaffold(
       backgroundColor: t.palette.canvas,
+      extendBody: true,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -1720,40 +1718,34 @@ class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
             ?.copyWith(color: t.textPrimary, fontWeight: FontWeight.w700),
       ),
       bottomNavigationBar: showLogButton
-          ? DecoratedBox(
-              decoration: BoxDecoration(
-                color: t.dockSurface,
-                border: Border(top: BorderSide(color: t.dockBorder, width: 1)),
-              ),
-              child: SafeArea(
-                top: false,
-                minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: FilledButton.icon(
-                  key: const Key('nutrition-log-meal'),
-                  onPressed: () => _openForm(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MetaGymTheme.brandOrange,
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                    ),
-                    textStyle: const TextStyle(
-                      fontFamily: MetaGymTheme.fontFamily,
-                      fontFamilyFallback: MetaGymTheme.fontFamilyFallback,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
+          ? SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: FilledButton.icon(
+                key: const Key('nutrition-log-meal'),
+                onPressed: () => _openForm(),
+                style: FilledButton.styleFrom(
+                  backgroundColor: MetaGymTheme.brandOrange,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      MetaGymTheme.radiusInput,
                     ),
                   ),
-                  icon: const MetaGymSvgIcon(
-                    MetaGymIcons.commonAdd,
-                    size: 20,
-                    fallbackIcon: Icons.add_rounded,
+                  textStyle: const TextStyle(
+                    fontFamily: MetaGymTheme.fontFamily,
+                    fontFamilyFallback: MetaGymTheme.fontFamilyFallback,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
                   ),
-                  label: const Text('Ghi lại bữa ăn'),
                 ),
+                icon: const MetaGymSvgIcon(
+                  MetaGymIcons.commonAdd,
+                  size: 20,
+                  fallbackIcon: Icons.add_rounded,
+                ),
+                label: const Text('Ghi lại bữa ăn'),
               ),
             )
           : null,
@@ -1762,17 +1754,19 @@ class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
         children: [
           const MetaGymBackground(),
           SafeArea(
+            bottom: false,
             child: RefreshIndicator(
               onRefresh: _load,
               backgroundColor: t.dropdownSurface,
               color: MetaGymTheme.primary,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   MetaGymTheme.pageGutter,
                   4,
                   MetaGymTheme.pageGutter,
-                  24,
+                  MediaQuery.paddingOf(context).bottom +
+                      (showLogButton ? 96 : 24),
                 ),
                 children: [
                   if (_loading || _error != null) ...[
@@ -2856,6 +2850,7 @@ class _EntryFormState extends State<_EntryForm> {
 
     return Scaffold(
       backgroundColor: t.palette.canvas,
+      extendBody: true,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -2896,95 +2891,21 @@ class _EntryFormState extends State<_EntryForm> {
             ),
         ],
       ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.dockSurface,
-          border: Border(top: BorderSide(color: t.dockBorder, width: 1)),
-        ),
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.entry == null && _dishes.length > 1) ...[
-                  Row(
-                    key: const Key('nutrition-meal-total-banner'),
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Tổng bữa (${_dishes.length} món)',
-                        style: TextStyle(
-                          color: t.labelText,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        totalEstimatedKcal != null
-                            ? '≈ ${totalEstimatedKcal.round()} kcal'
-                            : 'Chưa đủ dữ liệu calo',
-                        style: TextStyle(
-                          color: totalEstimatedKcal != null
-                              ? t.success
-                              : t.textSecondary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: MetaGymTheme.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                if (_error != null) ...[
-                  _errorBanner(_error!),
-                  const SizedBox(height: 10),
-                ],
-                FilledButton(
-                  onPressed: _saving ? null : _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MetaGymTheme.brandOrange,
-                    disabledBackgroundColor: MetaGymTheme.brandOrange
-                        .withValues(alpha: 0.48),
-                    foregroundColor: Colors.white,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        MetaGymTheme.radiusInput,
-                      ),
-                    ),
-                    textStyle: const TextStyle(
-                      fontFamily: MetaGymTheme.fontFamily,
-                      fontFamilyFallback: MetaGymTheme.fontFamilyFallback,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: Text(saveButtonText),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
       body: Stack(
         fit: StackFit.expand,
         children: [
           const MetaGymBackground(),
           SafeArea(
             bottom: false,
-            child: Form(
-              key: _form,
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            child: Column(
+              children: [
+                Expanded(
+                  child: Form(
+                    key: _form,
+                    child: ListView(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 children: [
                   MetaGymGlassCard(
                     solid: false,
@@ -3309,6 +3230,75 @@ class _EntryFormState extends State<_EntryForm> {
                   ),
                 ],
               ),
+            ),
+          ),
+                SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.entry == null && _dishes.length > 1) ...[
+                        Row(
+                          key: const Key('nutrition-meal-total-banner'),
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Tổng bữa (${_dishes.length} món)',
+                              style: TextStyle(
+                                color: t.labelText,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              totalEstimatedKcal != null
+                                  ? '≈ ${totalEstimatedKcal.round()} kcal'
+                                  : 'Chưa đủ dữ liệu calo',
+                              style: TextStyle(
+                                color: totalEstimatedKcal != null
+                                    ? t.success
+                                    : t.textSecondary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (_error != null) ...[
+                        _errorBanner(_error!),
+                        const SizedBox(height: 10),
+                      ],
+                      FilledButton(
+                        onPressed: _saving ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MetaGymTheme.brandOrange,
+                          disabledBackgroundColor: MetaGymTheme.brandOrange
+                              .withValues(alpha: 0.48),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                          ),
+                          textStyle: const TextStyle(
+                            fontFamily: MetaGymTheme.fontFamily,
+                            fontFamilyFallback: MetaGymTheme.fontFamilyFallback,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        child: Text(saveButtonText),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ],

@@ -123,18 +123,6 @@ class _AdminHomePageState extends State<AdminHomePage> {
                                           CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          'META GYM · WEB ADMIN',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.labelMedium
-                                              ?.copyWith(
-                                                color: palette.primaryText,
-                                                fontWeight: FontWeight.w700,
-                                                letterSpacing: 0.8,
-                                              ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
                                           'Cổng vận hành trên trình duyệt',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,

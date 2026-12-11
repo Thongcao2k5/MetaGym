@@ -212,6 +212,7 @@ export function methodLabel(method) {
     VNPAY: 'VNPay Sandbox',
     MOMO: 'MoMo Sandbox',
     ZALOPAY: 'ZaloPay Sandbox',
+    VIETQR: 'VietQR (Chuyển khoản)',
     SIMULATED_REFUND: 'Hoàn mô phỏng',
     VOID_REVERSAL: 'Đảo giao dịch',
   })[method] || method || '—';

@@ -12,6 +12,11 @@ import 'package:meta_gym_app/features/auth/presentation/auth_controller.dart';
 import 'package:meta_gym_app/features/auth/presentation/auth_glass_scaffold.dart';
 import 'package:meta_gym_app/features/public/presentation/system_states_page.dart';
 import 'package:provider/provider.dart';
+import 'package:meta_gym_app/features/face_id/data/face_id_api.dart';
+import 'package:meta_gym_app/features/face_id/presentation/face_id_scan_page.dart';
+import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -26,6 +31,81 @@ class _LoginPageState extends State<LoginPage> {
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _initializedRemembered = false;
+  bool _faceIdBusy = false;
+
+  void _showFaceIdNotice(String message) {
+    final palette = MetaGymTheme.paletteOf(context);
+    final colors = MetaGymColors.of(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: isLight ? palette.surfaceSolid : colors.overlayGlass,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: colors.overlayGlassBorder),
+          ),
+          content: Text(
+            message,
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _loginWithFaceId() async {
+    if (_faceIdBusy) return;
+    final email = _emailController.text.trim().toLowerCase();
+    if (email.isEmpty) {
+      _showFaceIdNotice('Nhập email của tài khoản đã đăng ký FaceID.');
+      return;
+    }
+    setState(() => _faceIdBusy = true);
+    try {
+      final binding = await const FaceIdDeviceStore().read(email);
+      if (!mounted) return;
+      if (binding == null) {
+        _showFaceIdNotice(
+          'Hãy đăng nhập bằng mật khẩu và đăng ký khuôn mặt trên thiết bị này trước.',
+        );
+        return;
+      }
+      final api = FaceIdApi(context.read<ApiClient>());
+      final sessionController = context.read<SessionController>();
+      final faceLogin = FaceIdLoginScan(api, email, binding);
+      final session = await Navigator.of(context, rootNavigator: true)
+          .push<AuthSession>(
+            MaterialPageRoute(
+              builder: (_) => FaceIdScanPage<AuthSession>(
+                title: 'Đăng nhập bằng khuôn mặt',
+                subtitle: email,
+                successMessage: 'Đăng nhập thành công',
+                compactSuccess: true,
+                onScan: faceLogin.scan,
+              ),
+            ),
+          );
+      if (session != null && mounted) {
+        await sessionController.authenticate(session, rememberMe: _rememberMe);
+      }
+    } on ApiException catch (error) {
+      if (mounted) _showFaceIdNotice(error.message);
+    } catch (_) {
+      if (mounted) {
+        _showFaceIdNotice(
+          'Không đăng nhập được bằng FaceID. Hãy dùng mật khẩu.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _faceIdBusy = false);
+    }
+  }
 
   late final TapGestureRecognizer _termsTap;
   late final TapGestureRecognizer _privacyTap;
@@ -82,92 +162,6 @@ class _LoginPageState extends State<LoginPage> {
       password: _passwordController.text,
       rememberMe: _rememberMe,
     );
-  }
-
-  Future<void> _openBiometricSheet(
-    AuthController auth, {
-    required bool isFaceId,
-  }) async {
-    final title = isFaceId ? 'Xác thực Face ID' : 'Xác thực Vân tay';
-    final svg = isFaceId
-        ? MetaGymIcons.authFaceId
-        : MetaGymIcons.authFingerprint;
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      backgroundColor: isLight
-          ? palette.surfaceSolid
-          : MetaGymTheme.overlayGlass,
-      builder: (sheetCtx) {
-        final sheetPalette = MetaGymTheme.paletteOf(sheetCtx);
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.14),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: MetaGymSvgIcon(
-                    svg,
-                    size: 34,
-                    fallbackIcon: isFaceId
-                        ? Icons.face_rounded
-                        : Icons.fingerprint_rounded,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: sheetPalette.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Đăng nhập nhanh vào tài khoản test local Nguyễn Minh Quân (đầy đủ dữ liệu mẫu).',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: sheetPalette.textSecondary,
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: FilledButton(
-                    key: const Key('biometric-confirm-btn'),
-                    onPressed: () => Navigator.of(sheetCtx).pop(true),
-                    child: const Text('Xác nhận & Đăng nhập ngay'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (confirmed == true && mounted) {
-      _emailController.text = LocalDemoAccounts.memberEmail;
-      _passwordController.text = LocalDemoAccounts.demoPassword;
-      _submit(auth);
-    }
   }
 
   @override
@@ -363,36 +357,18 @@ class _LoginPageState extends State<LoginPage> {
           isLoading: auth.isSubmitting,
           label: auth.isSubmitting ? 'Đang đăng nhập…' : 'Đăng nhập',
           trailingIcon: Icons.arrow_forward_rounded,
-          onPressed: auth.isSubmitting ? null : () => _submit(auth),
+          onPressed: auth.isSubmitting || _faceIdBusy
+              ? null
+              : () => _submit(auth),
         ),
         const SizedBox(height: 8),
-        if (demoEnabled)
-          Row(
-            children: [
-              Expanded(
-                child: _BiometricButton(
-                  buttonKey: const Key('login-face-id'),
-                  svgAsset: MetaGymIcons.authFaceId,
-                  fallbackIcon: Icons.face_rounded,
-                  label: 'Face ID',
-                  onTap: auth.isSubmitting
-                      ? null
-                      : () => _openBiometricSheet(auth, isFaceId: true),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _BiometricButton(
-                  buttonKey: const Key('login-fingerprint'),
-                  svgAsset: MetaGymIcons.authFingerprint,
-                  fallbackIcon: Icons.fingerprint_rounded,
-                  label: 'Vân tay',
-                  onTap: auth.isSubmitting
-                      ? null
-                      : () => _openBiometricSheet(auth, isFaceId: false),
-                ),
-              ),
-            ],
+        if (FaceIdApi.supported && !demoEnabled)
+          _BiometricButton(
+            buttonKey: const Key('login-face-id'),
+            svgAsset: MetaGymIcons.authFaceId,
+            fallbackIcon: Icons.face_rounded,
+            label: 'Đăng nhập bằng khuôn mặt',
+            onTap: auth.isSubmitting || _faceIdBusy ? null : _loginWithFaceId,
           ),
         const SizedBox(height: 8),
         if (demoEnabled)
@@ -607,24 +583,28 @@ class _BiometricButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     return SizedBox(
+      width: double.infinity,
       height: 48,
       child: OutlinedButton(
         key: buttonKey,
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           backgroundColor: palette.metricPanelBg,
-          side: BorderSide(color: palette.metricPanelBorder),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
+          foregroundColor: palette.textPrimary,
+          side: BorderSide(
+            color: MetaGymTheme.brandOrange.withValues(alpha: 0.42),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            MetaGymSvgIcon(svgAsset, size: 18, fallbackIcon: fallbackIcon),
-            const SizedBox(width: 7),
+            MetaGymSvgIcon(svgAsset, size: 19, fallbackIcon: fallbackIcon),
+            const SizedBox(width: 8),
             Flexible(
               child: Text(
                 label,
@@ -632,8 +612,8 @@ class _BiometricButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: palette.textPrimary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),

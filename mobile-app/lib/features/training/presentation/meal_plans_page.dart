@@ -6,6 +6,8 @@ import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -23,6 +25,13 @@ const List<String> _kMainMealOrder = <String>[
   'DINNER',
   'SNACK',
 ];
+
+const Map<String, String> _kMealTabLabels = <String, String>{
+  'BREAKFAST': 'Sáng',
+  'LUNCH': 'Trưa',
+  'DINNER': 'Tối',
+  'SNACK': 'Phụ',
+};
 
 String _dayFull(int day) => day == 7 ? 'Chủ nhật' : 'Thứ ${day + 1}';
 
@@ -79,7 +88,10 @@ class _MealPlansPageState extends State<MealPlansPage> {
   List<CoachRecord> _plans = [];
   List<CoachRecord> _foods = [];
   List<CoachRecord> _items = [];
-  int _selectedDay = 1;
+  DateTime _selectedDate = metaGymDateOnly(DateTime.now());
+  MetaGymCalendarMode _calendarMode = MetaGymCalendarMode.week;
+  String _selectedMeal = 'BREAKFAST';
+  int get _selectedDay => _selectedDate.weekday;
   int _selectedPlanIndex = 0;
   String? _error;
   _MealPlanRetryAction? _retryAction;
@@ -212,8 +224,56 @@ class _MealPlansPageState extends State<MealPlansPage> {
         final activeIdx = validPlans.indexWhere((p) => p['status'] == 'ACTIVE');
         _selectedPlanIndex = activeIdx >= 0 ? activeIdx : 0;
       }
+      _resetSelection(
+        widget.editable
+            ? _items
+            : validPlans.isEmpty
+            ? const []
+            : _planItems(validPlans[_selectedPlanIndex]),
+      );
       _loaded = true;
     });
+  }
+
+  List<CoachRecord> _planItems(CoachRecord plan) =>
+      (plan['items'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+  DateTime _dateForWeekday(int weekday) {
+    final base = metaGymDateOnly(_selectedDate);
+    final monday = base.subtract(Duration(days: base.weekday - 1));
+    return monday.add(Duration(days: weekday - 1));
+  }
+
+  String _firstMealFor(List<CoachRecord> items, int day) {
+    for (final meal in _kMainMealOrder) {
+      if (items.any((item) => item['day'] == day && item['meal'] == meal)) {
+        return meal;
+      }
+    }
+    return 'BREAKFAST';
+  }
+
+  void _resetSelection(List<CoachRecord> items) {
+    final today = metaGymDateOnly(DateTime.now());
+    _selectedDate = today;
+    final hasToday = items.any((item) => item['day'] == today.weekday);
+    if (!hasToday) {
+      final days = items.map((item) => item['day']).whereType<int>().toList()
+        ..sort();
+      if (days.isNotEmpty) _selectedDate = _dateForWeekday(days.first);
+    }
+    _selectedMeal = _firstMealFor(items, _selectedDate.weekday);
+  }
+
+  String get _effectiveTitle {
+    final typed = _title.text.trim();
+    if (typed.isNotEmpty) return typed;
+    final name = widget.memberName?.trim();
+    return name != null && name.isNotEmpty
+        ? 'Thực đơn $name'
+        : 'Thực đơn 7 ngày';
   }
 
   Future<void> _run(
@@ -273,7 +333,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
 
   Future<void> _add() async {
     var day = _selectedDay;
-    var meal = 'LUNCH';
+    var meal = _selectedMeal;
     CoachRecord? food = _foods.isNotEmpty ? _foods.first : null;
     int? grams;
     final colors = MetaGymColors.of(context);
@@ -485,8 +545,10 @@ class _MealPlansPageState extends State<MealPlansPage> {
         _items.add(item);
         final itemDay = item['day'] as int?;
         if (itemDay != null && itemDay >= 1 && itemDay <= 7) {
-          _selectedDay = itemDay;
+          _selectedDate = _dateForWeekday(itemDay);
         }
+        final itemMeal = item['meal'] as String?;
+        if (itemMeal != null) _selectedMeal = itemMeal;
       });
     }
   }
@@ -522,14 +584,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
   );
 
   Future<void> _save() => _run(() async {
-    final title = _title.text.trim();
-    if (title.isEmpty) {
-      setState(() {
-        _error = 'Nhập tên thực đơn.';
-        _retryAction = null;
-      });
-      return;
-    }
+    final title = _effectiveTitle;
     if (widget.previewMode || _api == null) {
       if (mounted) {
         showCoachingSnackBar(
@@ -563,6 +618,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     var draftText = _notes.text;
+    var draftTitle = _title.text.trim().isEmpty ? _effectiveTitle : _title.text;
 
     final updated = await showModalBottomSheet<String>(
       context: context,
@@ -589,7 +645,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Nguyên tắc & Ghi chú ăn uống',
+                      'Thông tin & Ghi chú thực đơn',
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 16.5,
@@ -606,6 +662,28 @@ class _MealPlansPageState extends State<MealPlansPage> {
                 ],
               ),
               const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('meal-title-input'),
+                initialValue: draftTitle,
+                onChanged: (value) => draftTitle = value,
+                maxLength: 150,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                decoration: _fieldDecoration(colors, 'Tên thực đơn'),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Nguyên tắc & Ghi chú ăn uống',
+                style: TextStyle(
+                  color: colors.textWarmMuted,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
               TextFormField(
                 key: const Key('meal-notes-input'),
                 initialValue: draftText,
@@ -662,15 +740,11 @@ class _MealPlansPageState extends State<MealPlansPage> {
     );
 
     if (updated == null || !mounted) return;
-    setState(() => _notes.text = updated);
-    if (_title.text.trim().isNotEmpty) {
-      await _save();
-    } else if (mounted) {
-      showCoachingSnackBar(
-        context,
-        'Đã cập nhật ghi chú. Hãy nhập tên thực đơn rồi bấm Lưu thực đơn.',
-      );
-    }
+    setState(() {
+      _notes.text = updated;
+      if (draftTitle.trim().isNotEmpty) _title.text = draftTitle.trim();
+    });
+    await _save();
   }
 
   Widget _buildPrinciplesCard(
@@ -758,12 +832,6 @@ class _MealPlansPageState extends State<MealPlansPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final memberTag = widget.memberName?.trim();
-    final eyebrow = widget.editable
-        ? (memberTag != null && memberTag.isNotEmpty
-              ? '${memberTag.toUpperCase()} · MEAL PLAN'
-              : 'MEAL PLAN · COACH')
-        : 'DINH DƯỠNG HÀNG TUẦN';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
@@ -779,38 +847,40 @@ class _MealPlansPageState extends State<MealPlansPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+            child: Row(
               children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
+                MetaGymIcon(
+                  MetaGymIcons.nutritionCoachPlan,
+                  size: 20,
+                  color: colors.success,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  widget.editable ? 'Thiết kế thực đơn' : 'Thực đơn 7 ngày',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.editable ? 'Thiết kế thực đơn' : 'Thực đơn 7 ngày',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      height: 1.2,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
           if (widget.editable) ...[
+            const SizedBox(width: 8),
+            MetaGymCircleIconButton(
+              key: const Key('meal-edit-notes-btn'),
+              svgAsset: MetaGymIcons.nutritionWater,
+              icon: Icons.sticky_note_2_outlined,
+              tooltip: 'Nguyên tắc & Ghi chú ăn uống',
+              onTap: _busy ? null : _editNotes,
+            ),
             const SizedBox(width: 8),
             MetaGymCircleIconButton(
               key: const Key('meal-plan-header-add'),
@@ -877,7 +947,11 @@ class _MealPlansPageState extends State<MealPlansPage> {
                           hasDock ? 118 + media.bottom : media.bottom + 36,
                         ),
                         children: [
-                          if (_busy)
+                          if (!_loaded && _busy)
+                            MetaGymCalendarPageSkeleton(
+                              solid: widget.useSolidGlassFallback,
+                            )
+                          else if (_busy)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 12),
                               child: LinearProgressIndicator(
@@ -934,28 +1008,11 @@ class _MealPlansPageState extends State<MealPlansPage> {
                       stops: const [0.0, 0.30, 1.0],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: CoachingSecondaryButton(
-                          label: '+ Chọn món',
-                          onPressed:
-                              _busy || _foods.isEmpty || _items.length >= 210
-                              ? null
-                              : _add,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        flex: 2,
-                        child: CoachingPrimaryButton(
-                          label: 'Lưu thực đơn',
-                          icon: Icons.check_rounded,
-                          loading: _busy,
-                          onPressed: _busy ? null : _save,
-                        ),
-                      ),
-                    ],
+                  child: CoachingPrimaryButton(
+                    label: 'Lưu thực đơn',
+                    icon: Icons.check_rounded,
+                    loading: _busy,
+                    onPressed: _busy ? null : _save,
                   ),
                 ),
               ),
@@ -966,100 +1023,15 @@ class _MealPlansPageState extends State<MealPlansPage> {
   }
 
   List<Widget> _buildCoachEditableBody(MetaGymColors colors, bool isLight) {
-    final activeDaysCount = {for (final item in _items) item['day'] as int?}
-        .whereType<int>()
-        .length;
-    final totalKcal = _items.fold<num>(0, (s, item) => s + _itemCalories(item));
-    final avgKcal = activeDaysCount == 0
-        ? 0
-        : (totalKcal / activeDaysCount).round();
-    final mealSlotCount = {
-      for (final item in _items) '${item['day']}-${item['meal']}',
-    }.length;
-
     return [
-      MetaGymHeroGlassCard(
-        useSolidFallback: widget.useSolidGlassFallback,
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                MetaGymIcon(
-                  MetaGymIcons.nutritionCoachPlan,
-                  size: 18,
-                  color: colors.success,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Thực đơn tuần',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const CoachingPill(
-                  label: 'Chế độ Coach',
-                  tone: CoachingPillTone.green,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _title,
-              enabled: !_busy,
-              maxLength: 150,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-              ),
-              decoration: _fieldDecoration(colors, 'Tên thực đơn'),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _MealHeroMetric(
-                    value: avgKcal == 0 ? '0' : '~$avgKcal',
-                    label: 'TB kcal/ngày',
-                    valueColor: MetaGymTheme.brandOrange,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MealHeroMetric(
-                    value: '$mealSlotCount bữa',
-                    label: 'Sáng · Trưa · Tối',
-                    valueColor: colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _MealHeroMetric(
-                    value: '$activeDaysCount/7',
-                    label: 'Ngày T2 – CN',
-                    valueColor: colors.success,
-                  ),
-                ),
-              ],
-            ),
-            if (_foods.isEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                'Danh mục chưa có thực phẩm đang sử dụng.',
-                style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-              ),
-            ],
-          ],
+      if (_foods.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'Danh mục chưa có thực phẩm đang sử dụng.',
+            style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+          ),
         ),
-      ),
-      _buildPrinciplesCard(colors, notes: _notes.text, editable: true),
       ..._buildDaySelectorAndMeals(
         colors: colors,
         isLight: isLight,
@@ -1137,7 +1109,10 @@ class _MealPlansPageState extends State<MealPlansPage> {
               _MealDayChip(
                 label: _plans[i]['title'] as String? ?? 'Thực đơn ${i + 1}',
                 selected: safeIdx == i,
-                onTap: () => setState(() => _selectedPlanIndex = i),
+                onTap: () => setState(() {
+                  _selectedPlanIndex = i;
+                  _resetSelection(_planItems(_plans[i]));
+                }),
               ),
           ],
         ),
@@ -1271,27 +1246,61 @@ class _MealPlansPageState extends State<MealPlansPage> {
     final dayKcal = dayItems
         .fold<num>(0, (s, item) => s + _itemCalories(item))
         .round();
+    final activeDays = {
+      for (final item in items) item['day'] as int?,
+    }.whereType<int>().toSet();
+    final totalKcal = items.fold<num>(0, (s, item) => s + _itemCalories(item));
+    final avgKcal = activeDays.isEmpty
+        ? 0
+        : (totalKcal / activeDays.length).round();
+    final canAdd = editable &&
+        !_busy &&
+        _foods.isNotEmpty &&
+        _items.length < 210;
 
-    final visibleMealKeys = [
-      for (final mealKey in _kMainMealOrder)
-        if (mealKey != 'SNACK' ||
-            dayItems.any((item) => item['meal'] == 'SNACK'))
-          mealKey,
-    ];
+    final mealKey = _selectedMeal;
+    final entries = <({int originalIndex, CoachRecord record})>[];
+    for (var i = 0; i < items.length; i++) {
+      final row = items[i];
+      if (row['day'] == _selectedDay && row['meal'] == mealKey) {
+        entries.add((originalIndex: i, record: row));
+      }
+    }
+    final mealKcal = entries
+        .fold<num>(0, (s, e) => s + _itemCalories(e.record))
+        .round();
 
     return [
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (var d = 1; d <= 7; d++)
-            _MealDayChip(
-              key: Key('meal-day-tab-$d'),
-              label: _dayShort(d),
-              selected: _selectedDay == d,
-              hasDot: items.any((item) => item['day'] == d),
-              onTap: () => setState(() => _selectedDay = d),
-            ),
+      MetaGymScheduleCalendar(
+        selectorKey: const Key('meal-plan-calendar'),
+        selectedDate: _selectedDate,
+        mode: _calendarMode,
+        onSelectDate: (date) => setState(() {
+          _selectedDate = metaGymDateOnly(date);
+          _selectedMeal = _firstMealFor(items, _selectedDate.weekday);
+        }),
+        onModeChanged: (mode) => setState(() => _calendarMode = mode),
+        badgeCountForDay: (day) => {
+          for (final item in items)
+            if (item['day'] == day.weekday) item['meal'],
+        }.length.clamp(0, 3),
+        badgeColorForDay: (_) => colors.success,
+        stats: [
+          MetaGymCalendarStat(
+            label: 'TB kcal/ngày',
+            value: avgKcal == 0 ? '0' : '~$avgKcal',
+            accent: colors.primaryText,
+          ),
+          MetaGymCalendarStat(
+            label: 'Lịch tuần',
+            value: '${activeDays.length}/7',
+            accent: colors.success,
+          ),
+          MetaGymCalendarStat(
+            label: 'Ngày chọn',
+            value: '$dayKcal kcal',
+            accent: colors.reflection,
+          ),
         ],
       ),
       const SizedBox(height: 14),
@@ -1312,9 +1321,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
             Semantics(
               button: true,
               child: MetaGymTap(
-                onTap: _busy || _foods.isEmpty || _items.length >= 210
-                    ? null
-                    : _add,
+                onTap: canAdd ? _add : null,
                 borderRadius: BorderRadius.circular(10),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 44),
@@ -1340,127 +1347,245 @@ class _MealPlansPageState extends State<MealPlansPage> {
         ],
       ),
       const SizedBox(height: 8),
-      for (final mealKey in visibleMealKeys)
-        Builder(
-          builder: (context) {
-            final entries = <({int originalIndex, CoachRecord record})>[];
-            for (var i = 0; i < items.length; i++) {
-              final row = items[i];
-              if (row['day'] == _selectedDay && row['meal'] == mealKey) {
-                entries.add((originalIndex: i, record: row));
-              }
-            }
-            final mealKcal = entries
-                .fold<num>(0, (s, e) => s + _itemCalories(e.record))
-                .round();
-
-            return MetaGymGlassCard(
-              solid: widget.useSolidGlassFallback,
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+      _buildMealTabs(colors, isLight, dayItems),
+      const SizedBox(height: 10),
+      MetaGymGlassCard(
+        key: Key('meal-panel-$mealKey'),
+        solid: widget.useSolidGlassFallback,
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                MetaGymIcon(_mealAsset(mealKey), size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _kMealLabels[mealKey] ?? mealKey,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                CoachingPill(
+                  label: '$mealKcal kcal',
+                  tone: entries.isEmpty
+                      ? CoachingPillTone.neutral
+                      : CoachingPillTone.green,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (entries.isEmpty)
+              Text(
+                'Chưa có món ăn cho bữa này.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+              )
+            else
+              for (var idx = 0; idx < entries.length; idx++)
+                Container(
+                  margin: EdgeInsets.only(
+                    bottom: idx == entries.length - 1 ? 0 : 8,
+                  ),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                  decoration: BoxDecoration(
+                    color: colors.metricPanelBg,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.metricPanelBorder),
+                  ),
+                  child: Row(
                     children: [
-                      MetaGymIcon(_mealAsset(mealKey), size: 18),
-                      const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          _kMealLabels[mealKey] ?? mealKey,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entries[idx].record['foodName'] as String? ?? '',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _details(entries[idx].record),
+                              style: TextStyle(
+                                color: colors.textWarmMuted,
+                                fontSize: 12,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (editable)
+                        IconButton(
+                          tooltip: 'Bỏ món',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => setState(
+                                  () => _items.removeAt(
+                                    entries[idx].originalIndex,
+                                  ),
+                                ),
+                          icon: MetaGymIcon(
+                            MetaGymIcons.commonDelete,
+                            size: 18,
+                            color: colors.error,
                           ),
                         ),
-                      ),
-                      CoachingPill(
-                        label: '$mealKcal kcal',
-                        tone: entries.isEmpty
-                            ? CoachingPillTone.neutral
-                            : CoachingPillTone.green,
-                      ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  if (entries.isEmpty)
-                    Text(
-                      'Chưa có món ăn cho bữa này.',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12.5,
+                ),
+            if (editable) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: Key('meal-add-to-$mealKey'),
+                onPressed: canAdd ? _add : null,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.primaryText,
+                  backgroundColor: colors.metricPanelBg,
+                  side: BorderSide(
+                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
+                  ),
+                  minimumSize: const Size(double.infinity, 46),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(
+                  'Thêm món vào ${(_kMealLabels[mealKey] ?? mealKey).toLowerCase()}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildMealTabs(
+    MetaGymColors colors,
+    bool isLight,
+    List<CoachRecord> dayItems,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.metricPanelBorder),
+      ),
+      child: Row(
+        children: [
+          for (final meal in _kMainMealOrder) ...[
+            if (meal != _kMainMealOrder.first) const SizedBox(width: 4),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final selected = _selectedMeal == meal;
+                  final mealItems = dayItems
+                      .where((item) => item['meal'] == meal)
+                      .toList();
+                  final kcal = mealItems
+                      .fold<num>(0, (s, item) => s + _itemCalories(item))
+                      .round();
+                  final radius = BorderRadius.circular(12);
+                  return Material(
+                    color: selected
+                        ? (isLight
+                              ? MetaGymTheme.brandOrange.withValues(alpha: 0.14)
+                              : colors.chipActiveBg)
+                        : Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: radius,
+                      side: BorderSide(
+                        color: selected
+                            ? MetaGymTheme.brandOrange.withValues(alpha: 0.7)
+                            : Colors.transparent,
                       ),
-                    )
-                  else
-                    for (var idx = 0; idx < entries.length; idx++)
-                      Container(
-                        margin: EdgeInsets.only(
-                          bottom: idx == entries.length - 1 ? 0 : 8,
-                        ),
-                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                        decoration: BoxDecoration(
-                          color: colors.metricPanelBg,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: colors.metricPanelBorder),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: MetaGymTap(
+                      key: Key('meal-type-tab-$meal'),
+                      borderRadius: radius,
+                      onTap: () => setState(() => _selectedMeal = meal),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 7,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Text(
-                                    entries[idx].record['foodName']
-                                            as String? ??
-                                        '',
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _details(entries[idx].record),
-                                    style: TextStyle(
-                                      color: colors.textWarmMuted,
-                                      fontSize: 12,
-                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                  MetaGymIcon(_mealAsset(meal), size: 15),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      _kMealTabLabels[meal] ?? meal,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: selected
+                                            ? colors.primaryText
+                                            : colors.textSecondary,
+                                        fontSize: 13,
+                                        fontWeight: selected
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
-                            ),
-                            if (editable)
-                              IconButton(
-                                tooltip: 'Bỏ món',
-                                constraints: const BoxConstraints(
-                                  minWidth: 48,
-                                  minHeight: 48,
-                                ),
-                                onPressed: _busy
-                                    ? null
-                                    : () => setState(
-                                        () => _items.removeAt(
-                                          entries[idx].originalIndex,
-                                        ),
-                                      ),
-                                icon: MetaGymIcon(
-                                  MetaGymIcons.commonDelete,
-                                  size: 18,
-                                  color: colors.error,
+                              const SizedBox(height: 2),
+                              Text(
+                                mealItems.isEmpty ? '—' : '$kcal kcal',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: mealItems.isEmpty
+                                      ? colors.textWarmMuted
+                                      : colors.success,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: MetaGymTheme.tabularFigures,
                                 ),
                               ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                ],
+                    ),
+                  );
+                },
               ),
-            );
-          },
-        ),
-    ];
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 
@@ -1518,14 +1643,11 @@ class _MealDayChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.hasDot = false,
-    super.key,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final bool hasDot;
 
   @override
   Widget build(BuildContext context) {
@@ -1551,37 +1673,36 @@ class _MealDayChip extends StatelessWidget {
         onTap: onTap,
         borderRadius: radius,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: selected
-                        ? (isLight ? colors.primaryText : colors.chipActiveText)
-                        : colors.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-                if (hasDot && !selected) ...[
-                  const SizedBox(width: 4),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: colors.success,
-                      shape: BoxShape.circle,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: selected
+                            ? (isLight
+                                  ? colors.primaryText
+                                  : colors.chipActiveText)
+                            : colors.textSecondary,
+                        fontSize: 12,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        height: 1.2,
+                        fontFeatures: MetaGymTheme.tabularFigures,
+                      ),
                     ),
-                  ),
-                ],
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),

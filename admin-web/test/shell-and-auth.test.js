@@ -364,7 +364,8 @@ test('Sidebar renders dedicated links for all promoted sections and marks the ac
     ['simulated-refunds', '#/admin/incidents?tab=refunds'],
     ['terminations', '#/admin/relationships?tab=terminations'],
     ['coach-transfers', '#/admin/relationships?tab=transfers'],
-    ['plan-entitlements', '#/admin/plans?tab=entitlements'],
+    ['face-checkin', '#/admin/face-checkin'],
+    ['members', '#/admin/members'],
     ['coach-entitlements', '#/admin/coach-packages?tab=entitlements'],
     ['exercises', '#/admin/equipment?tab=exercises'],
   ];

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -253,14 +254,16 @@ class ApiCacheInterceptor extends Interceptor {
         (response.data as Map).containsKey('data')) {
       final key = buildCacheKey(response.requestOptions);
       try {
-        await store.write(
-          key,
-          CachedApiResponse(
-            body: response.data,
-            savedAt: nowUtc,
-            statusCode: statusCode,
-          ),
-        );
+        await store
+            .write(
+              key,
+              CachedApiResponse(
+                body: response.data,
+                savedAt: nowUtc,
+                statusCode: statusCode,
+              ),
+            )
+            .timeout(const Duration(seconds: 1));
       } catch (_) {
         // Non-fatal: cache write errors must never break API responses.
       }
@@ -359,7 +362,7 @@ class ApiCacheInterceptor extends Interceptor {
 
   Future<CachedApiResponse?> _readCachedSafely(String key) async {
     try {
-      return await store.read(key);
+      return await store.read(key).timeout(const Duration(seconds: 1));
     } catch (_) {
       return null;
     }

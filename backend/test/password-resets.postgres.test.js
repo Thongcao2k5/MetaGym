@@ -79,6 +79,7 @@ test('PostgreSQL password reset codes expire by use, limit attempts, and revoke 
         { email: `${randomUUID()}@example.com` });
       assert.equal(result.status, 202);
       assert.ok(result.body.data.requestId);
+      await database.query("UPDATE auth_password_reset_rate_limits SET updated_at=now()-interval '61 seconds' WHERE scope='ACCOUNT'");
       result = await call(app, '/password-reset-requests',
         { email: `${userId}@example.com` });
       assert.equal(result.status, 202);

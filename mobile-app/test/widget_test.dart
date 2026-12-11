@@ -32,12 +32,10 @@ import 'package:meta_gym_app/features/training/data/member_training_service.dart
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_hub_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/sessions/data/member_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
@@ -277,7 +275,7 @@ void main() {
     // Quick access Coach opens CoachSelectionPage
     await tester.tap(find.text('Coach').first);
     await tester.pumpAndSettle();
-    expect(find.text('Khám phá Coach'), findsOneWidget);
+    expect(find.text('Gói Coach'), findsOneWidget);
     expect(find.byType(MetaGymBottomNav), findsNothing);
     expect(find.text('Chưa có Coach để lựa chọn.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
@@ -297,7 +295,7 @@ void main() {
     // Tapping bottom nav tab 1 opens the training hub.
     await tapBottomTab('Tập luyện');
     expect(find.byType(MemberTrainingHubPage), findsOneWidget);
-    expect(find.text('META GYM · TẬP LUYỆN'), findsOneWidget);
+    expect(find.text('META GYM · TẬP LUYỆN'), findsNothing);
 
     // Tapping bottom nav tab 2: AI -> AiConversationsPage
     await tapBottomTab('AI');
@@ -420,7 +418,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(service.loginCalls, 1);
-    expect(find.text('Không gian dành cho huấn luyện viên'), findsOneWidget);
+    expect(find.text('META GYM · COACH'), findsNothing);
+    expect(find.text('Chào, Coach Demo'), findsOneWidget);
+    expect(find.text('Không gian dành cho huấn luyện viên'), findsNothing);
     expect(find.text('Yêu cầu chọn Coach'), findsNothing);
     GoRouter.of(tester.element(find.byType(CoachHomePage)))
         .go('/coach/features/requests');
@@ -432,17 +432,21 @@ void main() {
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Dinh dưỡng'), 250);
-    await tester.tap(find.text('Dinh dưỡng'));
+    expect(find.text('Giáo trình'), findsNothing);
+    expect(find.text('Dinh dưỡng'), findsNothing);
+    expect(find.text('Giờ làm'), findsOneWidget);
+    expect(find.text('Gói PT'), findsWidgets);
+    GoRouter.of(tester.element(find.byType(CoachHomePage)))
+        .push<void>('/coach/features/nutrition');
     await tester.pumpAndSettle();
-    expect(find.byType(CoachNutritionPage), findsOneWidget);
-    expect(find.text('Chưa có hội viên dinh dưỡng.'), findsOneWidget);
+    expect(find.byType(CoachMembersPage), findsOneWidget);
+    expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Giáo trình'), -250);
-    await tester.tap(find.text('Giáo trình'));
+    GoRouter.of(tester.element(find.byType(CoachHomePage)))
+        .push<void>('/coach/features/training');
     await tester.pumpAndSettle();
-    expect(find.byType(CoachTrainingPage), findsOneWidget);
+    expect(find.byType(CoachMembersPage), findsOneWidget);
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại').first);
     await tester.pumpAndSettle();
@@ -489,18 +493,34 @@ void main() {
     await tester.tap(find.text('Quên mật khẩu?'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'member@metagym.test');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      'member@metagym.test',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
-    expect(find.text('Xác minh mã'), findsOneWidget);
+    expect(find.text('Xác minh mã'), findsWidgets);
 
-    await tester.enterText(find.byType(TextField), '123456');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      '123456',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
     expect(find.text('Đặt mật khẩu mới'), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField), 'NewPass1');
-    await tester.tap(find.text('Tiếp tục'));
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-input')),
+      'NewPass1',
+    );
+    await tester.enterText(
+      find.byKey(const Key('forgot-password-confirm-input')),
+      'NewPass1',
+    );
+    await tester.ensureVisible(find.byKey(const Key('forgot-password-submit')));
+    await tester.tap(find.byKey(const Key('forgot-password-submit')));
     await tester.pumpAndSettle();
     expect(
       find.text('Mật khẩu đã được cập nhật. Hãy đăng nhập lại.'),

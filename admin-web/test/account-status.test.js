@@ -15,6 +15,7 @@ async function setupAccounts({
   detailPayload = null,
   statusEffects = null,
   createCoachError = null,
+  passwordResetError = null,
 } = {}) {
   const env = createDomEnvironment({
     hash: `#/admin/${role === 'COACH' ? 'coaches' : 'members'}`,
@@ -44,6 +45,8 @@ async function setupAccounts({
           fullName: role === 'COACH' ? 'Coach Một' : 'Member Test',
           email: role === 'COACH' ? 'coach@test.local' : 'member@test.local',
           phone: '0900000000',
+          accountCode: role === 'COACH' ? 'HLV-000002' : 'HV-000001',
+          gender: 'FEMALE',
           role,
           status,
           memberLimit: role === 'COACH' ? 8 : null,
@@ -64,6 +67,10 @@ async function setupAccounts({
           fullName: role === 'COACH' ? 'Coach Một' : 'Member Test',
           email: role === 'COACH' ? 'coach@test.local' : 'member@test.local',
           phone: '0900000000',
+          accountCode: role === 'COACH' ? 'HLV-000002' : 'HV-000001',
+          gender: 'FEMALE',
+          createdAt: '2026-11-20T09:00:00.000Z',
+          lastLoginAt: null,
           role,
           status,
           memberLimit: role === 'COACH' ? 8 : null,
@@ -138,10 +145,13 @@ async function setupAccounts({
       return jsonResponse({ data: { id: userId, ...body } });
     }
 
-    if (path === `/api/v1/admin/coaches/${userId}/password-resets` && options.method === 'POST') {
+    if (path === `/api/v1/admin/users/${userId}/password-resets` && options.method === 'POST') {
+      if (passwordResetError) {
+        return jsonResponse({ error: { code: 'RESET_UNAVAILABLE', message: passwordResetError } }, 503);
+      }
       return jsonResponse({
         data: {
-          temporaryPassword: 'TempPass99A!',
+          temporaryPassword: body?.password || 'TempPass99A!',
           reminder: 'Hãy gửi mật khẩu tạm cho Coach qua kênh nội bộ và nhắc Coach đổi mật khẩu sau khi đăng nhập.',
         },
       }, 201);
@@ -333,11 +343,38 @@ test('T9 Operational Detail Drawer shows operating metrics + audit history and Z
   assert.equal(drawerHtml.includes('Gói Gym 90 ngày'), true);
   assert.equal(drawerHtml.includes('Lê Hoàng Nam'), true);
   assert.equal(drawerHtml.includes('Khóa tài khoản do vi phạm'), true);
+  assert.equal(drawerHtml.includes('Vi phạm nội quy'), true, 'Lock history retains the reason after unlock');
   assert.equal(drawerHtml.includes('SECRET_HEALTH_NOTE'), false, 'Private healthNotes MUST NEVER render');
   assert.equal(drawerHtml.includes('SECRET_INJURY_NOTE'), false, 'Private injuryNotes MUST NEVER render');
 });
 
-test('T9 Temporary Password modal calls POST /admin/coaches/:id/password-resets and shows one-time password + reminder', async () => {
+for (const role of ['MEMBER', 'COACH']) {
+  test(`Admin sees ${role} account identity and changes only public gender`, async () => {
+    const { env, requests } = await setupAccounts({ role });
+    const code = role === 'COACH' ? 'HLV-000002' : 'HV-000001';
+    assert.ok(env.root.querySelector('table').innerHTML.includes(code));
+    env.root.querySelector('.detail').click();
+    await flush();
+    const detail = env.drawerPanel.innerHTML;
+    assert.ok(detail.includes(code));
+    assert.ok(detail.includes('Nữ'));
+    assert.ok(detail.includes('Ngày tạo'));
+    assert.ok(detail.includes('Chưa ghi nhận đăng nhập'));
+    env.root.querySelector('.edit').click();
+    await flush();
+    const gender = env.modalDialog.querySelector('[name="gender"]');
+    assert.ok(gender);
+    gender.value = 'MALE';
+    env.modalDialog.querySelector('#account-form').dispatchEvent({ type: 'submit' });
+    await flush();
+    const patch = requests.find((r) => r.method === 'PATCH');
+    assert.equal(patch.body.gender, 'MALE');
+    assert.equal(patch.body.accountCode, undefined);
+    assert.equal(patch.body.createdAt, undefined);
+  });
+}
+
+test('Admin resets Coach password through shared account API and sees one-time password', async () => {
   const { env, requests } = await setupAccounts({ role: 'COACH', initialStatus: 'ACTIVE' });
 
   env.root.querySelector('.reset').click();
@@ -345,11 +382,60 @@ test('T9 Temporary Password modal calls POST /admin/coaches/:id/password-resets 
   env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
   await flush();
 
-  assert.equal(requests.some((r) => r.path === '/api/v1/admin/coaches/coach-1/password-resets' && r.method === 'POST'), true);
+  assert.equal(requests.some((r) => r.path === '/api/v1/admin/users/coach-1/password-resets' && r.method === 'POST'), true);
   assert.equal(env.modalOverlay.hidden, false, 'One-time password reveal modal remains open');
   assert.equal(env.modalDialog.innerHTML.includes('TempPass99A!'), true);
   assert.equal(env.modalDialog.innerHTML.includes('Sao chép'), true);
   assert.equal(env.modalDialog.innerHTML.includes('đổi mật khẩu'), true);
+});
+
+test('Members list, detail drawer, and edit modal omit password reset and front-desk payment buttons', async () => {
+  const { env } = await setupAccounts({ role: 'MEMBER', initialStatus: 'ACTIVE' });
+  assert.equal(env.root.querySelector('.reset'), null, 'Member table must not show reset password button');
+  assert.equal(env.root.querySelector('.renew-member'), null, 'Member table must not show front-desk payment button');
+
+  env.root.querySelector('.detail').click();
+  await flush();
+  assert.equal(env.drawerPanel.querySelector('[data-drawer-renew]'), null, 'Member detail drawer must not show front-desk payment link');
+
+  env.root.querySelector('.edit').click();
+  await flush();
+  assert.equal(env.modalDialog.querySelector('#edit-open-renew'), null, 'Member edit modal must not show front-desk payment link');
+  assert.equal(env.modalDialog.querySelector('#edit-open-reset-pw'), null, 'Member edit modal must not show password reset button');
+});
+
+test('Admin can assign Coach password and weak input never sends a request', async () => {
+  const { env, requests } = await setupAccounts({ role: 'COACH' });
+  assert.ok(env.root.querySelector('.reset'), 'Coach has a password action');
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  assert.ok(input);
+  input.value = 'weak';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
+  assert.equal(env.modalOverlay.hidden, false);
+  input.value = 'CoachNew123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const sent = requests.find((r) => r.path === '/api/v1/admin/users/coach-1/password-resets');
+  assert.deepEqual(sent?.body, { password: 'CoachNew123!' });
+  assert.equal(env.modalDialog.innerHTML.includes('CoachNew123!'), true);
+});
+
+test('Password reset API failure preserves entered value and does not reveal a false successful password', async () => {
+  const { env } = await setupAccounts({ role: 'COACH', passwordResetError: 'Không đặt lại được mật khẩu tài khoản' });
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  input.value = 'RetryPassword123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(env.modalOverlay.hidden, false);
+  assert.equal(input.value, 'RetryPassword123!');
+  assert.equal(env.modalDialog.querySelector('#temp-pw-value'), null);
+  assert.equal(env.modalDialog.querySelector('#meta-modal-inline-error').innerHTML.includes('Không đặt lại được mật khẩu tài khoản'), true);
 });
 
 test('T9 Search & status filter update hash URL and trigger filtered GET /admin/users request', async () => {
@@ -585,7 +671,8 @@ test('Member Edit Modal edits contact and avatar only, even if a stale response 
   assert.equal(removeAvatarBtn.style.display !== 'none', true);
 
   // A stale cached response must never restore private controls.
-  for (const field of ['gender', 'dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
+  assert.ok(dlg.querySelector('[name="gender"]')); // Approved public account field.
+  for (const field of ['dateOfBirth', 'heightCm', 'fitnessGoal', 'experienceLevel', 'activityLevel', 'dietaryPreferences']) {
     assert.equal(dlg.querySelector(`[name="${field}"]`), null, field);
   }
   assert.equal(dlg.innerHTML.includes('Giữ dáng và tăng thể lực'), false);

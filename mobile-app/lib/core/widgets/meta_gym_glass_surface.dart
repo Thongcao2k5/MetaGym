@@ -169,11 +169,11 @@ class MetaGymHeroGlassCard extends StatelessWidget {
   }
 }
 
-/// Thẻ nội dung tiêu chuẩn (mặc định Level 1 Solid Surface `#181B22` + viền 1px `#262A34`
-/// theo quy tắc 80/20 của DESIGN.md).
+/// Thẻ nội dung tiêu chuẩn đồng bộ Kính Khói Ấm (`MetaGymWarmGlassTokens.cardFill`
+/// trên Dark Mode, nền trắng sắc nét trên Light Mode, tự về nền đặc khi bật `reduceBlur`).
 ///
-/// Truyền `solid: false` (hoặc `featured: true`) khi cần thẻ Kính Ấm có kiểm soát;
-/// mọi lớp blur đều bọc `RepaintBoundary` và tôn trọng `disableAnimations`.
+/// Truyền `solid: true` khi cần bề mặt đặc phẳng, hoặc `featured: true` khi cần
+/// thẻ nổi bật có `BackdropFilter` blur (bọc `RepaintBoundary` và tôn trọng `disableAnimations`).
 class MetaGymGlassCard extends StatelessWidget {
   const MetaGymGlassCard({
     required this.child,
@@ -183,7 +183,7 @@ class MetaGymGlassCard extends StatelessWidget {
     this.borderColor,
     this.onTap,
     this.featured = false,
-    this.solid = true,
+    this.solid = false,
     this.clipBehavior = Clip.antiAlias,
     super.key,
   });
@@ -348,20 +348,14 @@ class MetaGymMetricPanel extends StatelessWidget {
 /// Tập luyện/Lịch dạy, Trợ lý AI, Tin nhắn, Hồ sơ).
 class MetaGymBrandHeader extends StatelessWidget {
   const MetaGymBrandHeader({
-    required this.eyebrow,
     required this.title,
-    this.subtitle,
-    this.inlineSubtitle = false,
     this.leading,
     this.actions = const <Widget>[],
     this.actionSpacing = 8,
     super.key,
   });
 
-  final String eyebrow;
   final String title;
-  final String? subtitle;
-  final bool inlineSubtitle;
   final Widget? leading;
   final List<Widget> actions;
   final double actionSpacing;
@@ -369,125 +363,66 @@ class MetaGymBrandHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    final trimmedSubtitle = subtitle?.trim();
-    final hasSubtitle = trimmedSubtitle != null && trimmedSubtitle.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 8)],
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      MetaGymTheme.brandOrangeAccessible,
-                      MetaGymTheme.lightPrimaryText,
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(
-                    color: const Color(0x40FFFFFF),
-                    width: 1.2,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x4DFF5A36),
-                      blurRadius: 10,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: const Text(
-                  'MG',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                  ),
-                ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 8)],
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  MetaGymTheme.brandOrangeAccessible,
+                  MetaGymTheme.lightPrimaryText,
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      eyebrow,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.primaryText,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.4,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                        height: 1.2,
-                      ),
-                    ),
-                    if (hasSubtitle && inlineSubtitle) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        trimmedSubtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isLight
-                              ? palette.textSecondary
-                              : MetaGymWarmGlassTokens.subtitleMuted,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ],
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: const Color(0x40FFFFFF), width: 1.2),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x4DFF5A36),
+                  blurRadius: 10,
+                  offset: Offset(0, 3),
                 ),
-              ),
-              for (final action in actions) ...[
-                SizedBox(width: actionSpacing),
-                action,
               ],
-            ],
-          ),
-        ),
-        if (hasSubtitle && !inlineSubtitle) ...[
-          const SizedBox(height: 4),
-          Text(
-            trimmedSubtitle,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: palette.textSecondary,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
+            ),
+            alignment: Alignment.center,
+            child: const Text(
+              'MG',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.5,
+              ),
             ),
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
+            ),
+          ),
+          for (final action in actions) ...[
+            SizedBox(width: actionSpacing),
+            action,
+          ],
         ],
-      ],
+      ),
     );
   }
 }

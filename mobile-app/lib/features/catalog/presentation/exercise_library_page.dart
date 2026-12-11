@@ -5,6 +5,8 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_motion.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/features/catalog/data/catalog_service.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/catalog/presentation/equipment_detail_page.dart';
@@ -167,7 +169,7 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
           const MetaGymBackground(),
           RefreshIndicator(
             color: MetaGymTheme.primary,
-            backgroundColor: colors.surface,
+            backgroundColor: colors.overlayGlass,
             onRefresh: _load,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -192,25 +194,25 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                       fallbackIcon: Icons.search_rounded,
                     ),
                     filled: true,
-                    fillColor: colors.surface,
+                    fillColor: palette.metricPanelBg,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(
                         MetaGymTheme.radiusInput,
                       ),
-                      borderSide: BorderSide(color: palette.borderSolid),
+                      borderSide: BorderSide(color: palette.metricPanelBorder),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(
                         MetaGymTheme.radiusInput,
                       ),
-                      borderSide: BorderSide(color: palette.borderSolid),
+                      borderSide: BorderSide(color: palette.metricPanelBorder),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(
                         MetaGymTheme.radiusInput,
                       ),
-                      borderSide: BorderSide(
-                        color: MetaGymColors.of(context).primaryText,
+                      borderSide: const BorderSide(
+                        color: MetaGymTheme.brandOrange,
                         width: 1.5,
                       ),
                     ),
@@ -270,17 +272,13 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                   const SizedBox(height: 10),
                 ],
                 if (_loading && _exercises.isEmpty)
-                  Padding(
-                    padding: EdgeInsets.only(top: 80),
-                    child: Center(
-                      child: CircularProgressIndicator(
-                        color: MetaGymTheme.primary,
-                      ),
-                    ),
+                  const MetaGymListSkeleton(
+                    itemCount: 6,
+                    showFilterChips: true,
                   )
                 else if (_error != null) ...[
                   MetaGymGlassCard(
-                    solid: true,
+                    solid: false,
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,7 +304,7 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                   ),
                 ] else if (visible.isEmpty)
                   MetaGymGlassCard(
-                    solid: true,
+                    solid: false,
                     padding: const EdgeInsets.all(20),
                     child: Text(
                       'Chưa có bài tập phù hợp.',
@@ -314,8 +312,11 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
                     ),
                   )
                 else
-                  for (final exercise in visible) ...[
-                    _ExerciseItem(item: exercise),
+                  for (var i = 0; i < visible.length; i++) ...[
+                    MetaGymFadeSlideIn(
+                      delay: Duration(milliseconds: (i * 35).clamp(0, 210)),
+                      child: _ExerciseItem(item: visible[i]),
+                    ),
                     const SizedBox(height: 10),
                   ],
               ],
@@ -328,8 +329,6 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
 
   Widget _filterChip(String title, String? value) {
     final palette = MetaGymTheme.paletteOf(context);
-    final colors = MetaGymColors.of(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
     final selected = _muscle == value;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
@@ -339,14 +338,17 @@ class _ExerciseLibraryPageState extends State<ExerciseLibraryPage> {
         onSelected: (_) => setState(() => _muscle = value),
         visualDensity: VisualDensity.standard,
         materialTapTargetSize: MaterialTapTargetSize.padded,
-        selectedColor: isLight ? palette.chipActiveBg : const Color(0xFF493025),
-        backgroundColor: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        selectedColor: palette.chipActiveBg,
+        backgroundColor: palette.metricPanelBg,
         showCheckmark: false,
         side: BorderSide(
-          color: selected ? MetaGymTheme.primary : palette.borderSolid,
+          color: selected
+              ? MetaGymTheme.brandOrange.withValues(alpha: 0.72)
+              : palette.metricPanelBorder,
         ),
         labelStyle: TextStyle(
-          color: selected ? palette.chipActiveText : palette.textSecondary,
+          color: selected ? palette.primaryText : palette.textSecondary,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
         ),
       ),
@@ -812,7 +814,7 @@ class _ExerciseMusclePill extends StatelessWidget {
 }
 
 class _ExerciseDetailCard extends StatelessWidget {
-  _ExerciseDetailCard({required this.child});
+  const _ExerciseDetailCard({required this.child});
 
   final Widget child;
 

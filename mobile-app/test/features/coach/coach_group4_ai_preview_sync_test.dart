@@ -159,7 +159,7 @@ void main() {
         client: coachCtx.client,
         verify: (_) async {
           expect(find.byType(AiMessagesView), findsOneWidget);
-          expect(find.text('META GYM · COACH'), findsOneWidget);
+          expect(find.text('META GYM · COACH'), findsNothing);
           expect(find.text('Tối ưu giáo án bảo vệ vai'), findsOneWidget);
           expect(find.text('Meta Kong · Trợ lý Huấn luyện AI'), findsOneWidget);
           expect(find.text('Bài thay thế vai yếu'), findsOneWidget);

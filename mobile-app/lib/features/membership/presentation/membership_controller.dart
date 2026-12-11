@@ -13,6 +13,7 @@ class MembershipController extends ChangeNotifier {
     this._service, {
     SessionController? session,
     MetaGymRealtime? realtime,
+    this.requestTimeout = const Duration(seconds: 12),
   }) : _session = session,
        _userId = session?.user?.id {
     if (_service is MembershipApi && _service.lastLoadedPlans != null) {
@@ -25,7 +26,16 @@ class MembershipController extends ChangeNotifier {
   }
 
   final MembershipService _service;
+  final Duration requestTimeout;
   final SessionController? _session;
+
+  Future<T> _bounded<T>(Future<T> request) => request.timeout(
+    requestTimeout,
+    onTimeout: () => throw const ApiException(
+      kind: ApiExceptionKind.network,
+      message: 'Kết nối phản hồi chậm. Vui lòng thử lại.',
+    ),
+  );
   StreamSubscription<Map<String, dynamic>>? _realtimeSub;
   String? _userId;
   int _generation = 0;
@@ -196,20 +206,29 @@ class MembershipController extends ChangeNotifier {
     if (plans.isEmpty &&
         _service is MembershipApi &&
         _service.lastLoadedPlans != null) {
-      plans = _service.lastLoadedPlans!
-          .where((plan) => plan.isCurrentlyAvailable)
-          .toList()
-        ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
+      plans =
+          _service.lastLoadedPlans!
+              .where((plan) => plan.isCurrentlyAvailable)
+              .toList()
+            ..sort((a, b) => a.durationDays.compareTo(b.durationDays));
     }
     isLoading = true;
     errorMessage = null;
     notifyListeners();
     try {
       final result = await Future.wait<Object?>([
-        _service.getPlans(),
-        _service.getCurrentMemberships(),
-        _service.getMembershipHistory(),
-        checkoutService?.getPendingPayment() ?? Future<Payment?>.value(null),
+        _bounded(_service.getPlans()).then((value) {
+          if (generation == _generation) {
+            plans = _normalizePlans(value);
+            notifyListeners();
+          }
+          return value;
+        }),
+        _bounded(_service.getCurrentMemberships()),
+        _bounded(_service.getMembershipHistory()),
+        _bounded(
+          checkoutService?.getPendingPayment() ?? Future<Payment?>.value(null),
+        ),
       ]);
       if (generation != _generation) return;
       plans =
@@ -232,7 +251,11 @@ class MembershipController extends ChangeNotifier {
     }
   }
 
-  Future<bool> buy(MembershipPlan plan, {String? voucherCode}) async {
+  Future<bool> buy(
+    MembershipPlan plan, {
+    String? voucherCode,
+    String? faceIdAuthorization,
+  }) async {
     if (isLoading || pendingPayment != null) return false;
     final generation = _generation;
     isLoading = true;
@@ -242,7 +265,8 @@ class MembershipController extends ChangeNotifier {
     notifyListeners();
     try {
       final normalizedVoucher = voucherCode?.trim().toUpperCase();
-      final keyBucket = (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
+      final keyBucket =
+          (normalizedVoucher != null && normalizedVoucher.isNotEmpty)
           ? '${plan.id}:$normalizedVoucher'
           : plan.id;
       final idempotencyKey = _purchaseKeys.putIfAbsent(
@@ -254,9 +278,24 @@ class MembershipController extends ChangeNotifier {
         final MembershipVoucherPaymentService s => s,
         _ => null,
       };
-      final payment = voucherSvc != null &&
-              normalizedVoucher != null &&
-              normalizedVoucher.isNotEmpty
+      final faceSvc = switch (_service) {
+        final MembershipFaceIdPaymentService service => service,
+        _ => null,
+      };
+      if (faceIdAuthorization != null && faceSvc == null) {
+        errorMessage = 'Dịch vụ thanh toán chưa hỗ trợ xác thực FaceID.';
+        return false;
+      }
+      final payment = faceIdAuthorization != null
+          ? await faceSvc!.createPaymentWithFaceId(
+              planId: plan.id,
+              idempotencyKey: idempotencyKey,
+              authorization: faceIdAuthorization,
+              voucherCode: normalizedVoucher,
+            )
+          : voucherSvc != null &&
+                normalizedVoucher != null &&
+                normalizedVoucher.isNotEmpty
           ? await voucherSvc.createPaymentWithVoucher(
               planId: plan.id,
               idempotencyKey: idempotencyKey,
@@ -321,7 +360,7 @@ class MembershipController extends ChangeNotifier {
     final method = pendingPayment?.method;
     if (reconcile &&
         service != null &&
-        ['ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
+        ['VIETQR', 'ZALOPAY', 'MOMO', 'VNPAY'].contains(method)) {
       await _updatePayment(
         (id) => service.reconcileOnlinePayment(id, method: method!),
       );
@@ -348,7 +387,8 @@ class MembershipController extends ChangeNotifier {
 
   Future<void> cancelPayment() async {
     final service = checkoutService;
-    if (pendingPayment?.method == 'MOCK_QR' && service != null) {
+    final method = pendingPayment?.method;
+    if ((method == 'VIETQR' || method == 'MOCK_QR') && service != null) {
       await _updatePayment(service.cancelPayment);
     }
   }

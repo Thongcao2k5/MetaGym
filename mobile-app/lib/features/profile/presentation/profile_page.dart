@@ -15,11 +15,8 @@ import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
-import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/calls/presentation/calls_page.dart';
-import 'package:meta_gym_app/features/catalog/presentation/gym_equipment_page.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
@@ -28,8 +25,8 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_offers_page.da
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_health_declaration_page.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
-import 'package:meta_gym_app/features/messaging/presentation/conversations_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_controller.dart';
+import 'package:meta_gym_app/features/profile/presentation/widgets/coach_account_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/personal_info_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_secondary_pages.dart';
 import 'package:meta_gym_app/features/profile/presentation/widgets/profile_shared_widgets.dart';
@@ -38,8 +35,6 @@ import 'package:meta_gym_app/features/progress/data/member_measurement_service.d
 import 'package:meta_gym_app/features/progress/presentation/member_measurement_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -52,10 +47,16 @@ import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 /// - 3 nhóm accordion card kiểu Member (`ProfileAccordionCard` / `MetaGymGlassCard(solid: false)`)
 /// - Thẻ Đăng xuất + Modal Level 3 Overlay Glass xác nhận đăng xuất.
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({this.bottomPadding, this.coachMode, super.key});
+  const ProfilePage({
+    this.bottomPadding,
+    this.coachMode,
+    this.imagePicker,
+    super.key,
+  });
 
   final double? bottomPadding;
   final bool? coachMode;
+  final ImagePicker? imagePicker;
 
   @override
   State<ProfilePage> createState() => _ProfilePageState();
@@ -66,7 +67,7 @@ class _ProfilePageState extends State<ProfilePage> {
     'com.metagym.meta_gym_app/media_permission',
   );
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
-  final ImagePicker _imagePicker = ImagePicker();
+  late final ImagePicker _imagePicker = widget.imagePicker ?? ImagePicker();
 
   SyncRevisionBinding? _syncBinding;
   bool _initialized = false;
@@ -101,12 +102,12 @@ class _ProfilePageState extends State<ProfilePage> {
   String _activityLevel = 'MODERATE';
 
   // Trường dành cho Huấn luyện viên (`coach_profiles`)
-  String _biography =
-      'Huấn luyện viên cá nhân chuyên Hypertrophy, Strength & Mobility.';
-  List<String> _specialties = ['Hypertrophy', 'Giảm mỡ', 'Phục hồi vận động'];
-  String _qualifications = 'CPT NASM · Chứng chỉ Dinh dưỡng Thể thao';
-  int _experienceYears = 4;
-  String _availabilityNote = 'Thứ 2 – Thứ 7 · 06:00 – 20:00';
+  String _biography = '';
+  List<String> _specialties = [];
+  String _qualifications = '';
+  int _experienceYears = 0;
+  String _availabilityNote = '';
+  bool _savingAvatar = false;
   int? _activeMemberCount;
 
   bool get _isCoach => _role == UserRole.coach || (widget.coachMode ?? false);
@@ -192,13 +193,14 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _loadSavedAvatar() async {
-    if (MetaGymTheme.isFlutterTestEnvironment) return;
+    if (MetaGymTheme.isFlutterTestEnvironment || _savingAvatar) return;
     try {
       final user = context.read<SessionController?>()?.user;
       final controller = context.read<ProfileController?>();
       final userId = user?.id ?? _email;
       final file = _getAvatarCacheFile(userId);
 
+      if (user?.avatarUrl == null || user!.avatarUrl!.isEmpty) return;
       if (file != null && await file.exists()) {
         final bytes = await file.readAsBytes();
         if (bytes.isNotEmpty && mounted) {
@@ -206,10 +208,7 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       }
 
-      if (_avatarBytes == null &&
-          user?.avatarUrl != null &&
-          user!.avatarUrl!.isNotEmpty &&
-          controller != null) {
+      if (_avatarBytes == null && controller != null) {
         final serverBytes = await controller.fetchAvatarBytes(user.avatarUrl!);
         if (serverBytes != null && serverBytes.isNotEmpty) {
           if (file != null) {
@@ -233,34 +232,62 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (_) {}
   }
 
-  Future<void> _saveAvatarToStorage(
+  Future<bool> _saveAvatarToStorage(
     Uint8List? avatarBytes,
     PhotoAccessMode mode,
   ) async {
-    if (MetaGymTheme.isFlutterTestEnvironment) return;
+    final controller = context.read<ProfileController?>();
+    if (controller == null) return false;
+    // The server is authoritative. Optional device caching must never prevent
+    // an upload or turn a failed upload into a success.
+    final ok = avatarBytes == null || avatarBytes.isEmpty
+        ? await controller.deleteAvatar()
+        : await controller.uploadAvatar(avatarBytes);
+    if (!ok) return false;
+    if (!mounted || MetaGymTheme.isFlutterTestEnvironment) return true;
     try {
       final userId = context.read<SessionController?>()?.user?.id ?? _email;
-      final controller = context.read<ProfileController?>();
       final file = _getAvatarCacheFile(userId);
-
       if (avatarBytes == null || avatarBytes.isEmpty) {
-        if (file != null && await file.exists()) {
-          await file.delete();
-        }
+        if (file != null && await file.exists()) await file.delete();
         await _secureStorage.delete(key: _avatarStorageKey);
-        if (controller != null) {
-          await controller.deleteAvatar();
-        }
-      } else {
-        if (file != null) {
-          await file.writeAsBytes(avatarBytes, flush: true);
-        }
-        if (controller != null) {
-          await controller.uploadAvatar(avatarBytes);
-        }
+      } else if (file != null) {
+        await file.writeAsBytes(avatarBytes, flush: true);
       }
       await _secureStorage.write(key: _permissionStorageKey, value: mode.name);
-    } catch (_) {}
+    } catch (_) {
+      // Cache/permission persistence is best effort after server success.
+    }
+    return true;
+  }
+
+  Future<bool> _persistAvatar(Uint8List? bytes, PhotoAccessMode mode) async {
+    if (_savingAvatar) return false;
+    _savingAvatar = true;
+    try {
+      final ok = await _saveAvatarToStorage(bytes, mode);
+      if (!mounted) return false;
+      if (!ok) {
+        _showToast(
+          context.read<ProfileController?>()?.errorMessage ??
+              'Chưa lưu được ảnh đại diện. Vui lòng thử lại.',
+          isError: true,
+        );
+        return false;
+      }
+      setState(() => _avatarBytes = bytes);
+      return true;
+    } catch (_) {
+      if (mounted) {
+        _showToast(
+          'Chưa lưu được ảnh đại diện. Vui lòng thử lại.',
+          isError: true,
+        );
+      }
+      return false;
+    } finally {
+      _savingAvatar = false;
+    }
   }
 
   Future<PhotoAccessMode> _requestNativePhotoPermission() async {
@@ -294,6 +321,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _handleQuickAvatarAction() async {
+    if (_savingAvatar) return;
     final action = await showProfileAvatarPickerSheet(
       context,
       accessMode: _photoAccessMode,
@@ -302,9 +330,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted || action == null) return;
 
     if (action == ProfileAvatarAction.remove) {
-      setState(() => _avatarBytes = null);
-      await _saveAvatarToStorage(null, _photoAccessMode);
-      if (mounted) {
+      final ok = await _persistAvatar(null, _photoAccessMode);
+      if (mounted && ok) {
         _showToast('Đã gỡ ảnh đại diện (dùng chữ viết tắt $_initials)');
       }
       return;
@@ -332,9 +359,8 @@ class _ProfilePageState extends State<ProfilePage> {
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      setState(() => _avatarBytes = bytes);
-      await _saveAvatarToStorage(bytes, _photoAccessMode);
-      if (mounted) {
+      final ok = await _persistAvatar(bytes, _photoAccessMode);
+      if (mounted && ok) {
         _showToast('Đã cập nhật ảnh đại diện');
       }
     } catch (_) {
@@ -397,28 +423,24 @@ class _ProfilePageState extends State<ProfilePage> {
       if (act != null && act.trim().isNotEmpty) _activityLevel = act.trim();
     } else if (user.role == UserRole.coach) {
       final bio = p['biography'] as String?;
-      if (bio != null && bio.trim().isNotEmpty) _biography = bio.trim();
+      _biography = bio?.trim() ?? '';
 
       final specs = p['specialties'];
-      if (specs is List && specs.isNotEmpty) {
-        _specialties = specs
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toList();
-      }
+      _specialties = specs is List
+          ? specs
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+          : [];
 
       final qual = p['qualifications'] as String?;
-      if (qual != null && qual.trim().isNotEmpty) {
-        _qualifications = qual.trim();
-      }
+      _qualifications = qual?.trim() ?? '';
 
       final years = p['experienceYears'];
-      if (years is num && years >= 0) _experienceYears = years.toInt();
+      _experienceYears = years is num && years >= 0 ? years.toInt() : 0;
 
       final avail = p['availabilityNote'] as String?;
-      if (avail != null && avail.trim().isNotEmpty) {
-        _availabilityNote = avail.trim();
-      }
+      _availabilityNote = avail?.trim() ?? '';
     }
   }
 
@@ -537,12 +559,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   const SizedBox(height: 6),
                   MetaGymBrandHeader(
-                    eyebrow: isCoachView ? 'META GYM · COACH' : 'META GYM',
                     title: isCoachView ? 'Hồ sơ cá nhân' : 'Hồ sơ',
-                    subtitle: isCoachView
-                        ? 'Tài khoản & thiết lập huấn luyện viên'
-                        : null,
-                    inlineSubtitle: isCoachView,
                     actions: [
                       if (isBusy)
                         const Padding(
@@ -633,7 +650,9 @@ class _ProfilePageState extends State<ProfilePage> {
       padding: EdgeInsets.zero,
       child: MetaGymTap(
         key: const Key('profile-hero-card'),
-        onTap: isCoachHero ? _openCoachProfilePage : _openPersonalInfoPage,
+        onTap: isCoachHero
+            ? _openCoachAccountInfoPage
+            : _openPersonalInfoPage,
         borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
         child: Padding(
           padding: const EdgeInsets.all(15),
@@ -1054,20 +1073,6 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
         ),
         ProfileAccordionRow(
-          title: 'Giáo án tập luyện',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/training',
-            fallbackPage: const CoachTrainingPage(),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Thực đơn 7 ngày',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/nutrition',
-            fallbackPage: const CoachNutritionPage(structured: true),
-          ),
-        ),
-        ProfileAccordionRow(
           title: 'Lịch sử buổi dạy',
           onTap: () => Navigator.of(context).push<void>(
             MaterialPageRoute(
@@ -1081,40 +1086,6 @@ class _ProfilePageState extends State<ProfilePage> {
             MaterialPageRoute(
               builder: (_) => CoachOffersPage(coachId: currentUserId),
             ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Tin nhắn học viên',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/messages',
-            fallbackPage: ConversationsPage(
-              currentUserId: currentUserId,
-              coachMode: true,
-            ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Cuộc gọi 1:1 học viên',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/calls',
-            fallbackPage: CallsPage(
-              currentUserId: currentUserId,
-              coachMode: true,
-            ),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Trợ lý AI Coach',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/ai',
-            fallbackPage: const AiConversationsPage(coachMode: true),
-          ),
-        ),
-        ProfileAccordionRow(
-          title: 'Phòng gym & Thiết bị',
-          onTap: () => _navigateOrPushWidget(
-            route: '/coach/features/gym',
-            fallbackPage: const GymEquipmentPage(),
           ),
         ),
       ];
@@ -1247,6 +1218,11 @@ class _ProfilePageState extends State<ProfilePage> {
           allowedPhotos: _allowedPhotoBytes,
           accessMode: _photoAccessMode,
           onSave: (patch, newAvatar, newAllowedPhotos, newAccessMode) async {
+            if (!identical(newAvatar, _avatarBytes) &&
+                !await _persistAvatar(newAvatar, newAccessMode)) {
+              return false;
+            }
+            if (!mounted) return false;
             setState(() {
               _fullName = patch['fullName'] as String? ?? _fullName;
               _phone = patch['phone'] as String? ?? _phone;
@@ -1260,7 +1236,6 @@ class _ProfilePageState extends State<ProfilePage> {
               _allowedPhotoBytes = newAllowedPhotos;
               _photoAccessMode = newAccessMode;
             });
-            await _saveAvatarToStorage(newAvatar, newAccessMode);
             return _persistPatch(
               patch,
               successMessage: 'Đã lưu thông tin cá nhân & ảnh đại diện',
@@ -1322,10 +1297,64 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
+  Future<void> _openCoachAccountInfoPage() async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CoachAccountInfoPage(
+          fullName: _fullName,
+          email: _email,
+          phone: _phone,
+          biography: _biography,
+          status: _status,
+          initials: _initials,
+          avatarBytes: _avatarBytes,
+          allowedPhotos: _allowedPhotoBytes,
+          accessMode: _photoAccessMode,
+          onSave: (patch, newAvatar, newAllowedPhotos, newAccessMode) async {
+            if (!identical(newAvatar, _avatarBytes) &&
+                !await _persistAvatar(newAvatar, newAccessMode)) {
+              return false;
+            }
+            if (!mounted) return false;
+            setState(() {
+              _fullName = patch['fullName'] as String? ?? _fullName;
+              _phone = (patch['phone'] as String?) ?? '';
+              _biography = (patch['biography'] as String?) ?? '';
+              _avatarBytes = newAvatar;
+              _allowedPhotoBytes = newAllowedPhotos;
+              _photoAccessMode = newAccessMode;
+            });
+            return _persistPatch(
+              patch,
+              successMessage: 'Đã lưu thông tin tài khoản',
+            );
+          },
+          onRequestPermission: _requestNativePhotoPermission,
+          onLoadNativePhotos: _loadNativeGrantedPhotos,
+          onShowToast: _showToast,
+          onOpenProfessionalProfile: _openCoachProfilePage,
+          onOpenSecurity: _openSecurityAccountPage,
+        ),
+      ),
+    );
+    if (updated == true && mounted) {
+      _reloadProfile();
+    }
+  }
+
   Future<void> _openCoachProfilePage() async {
+    String? resolvedCoachId;
+    try {
+      resolvedCoachId = context.read<SessionController>().user?.id;
+    } catch (_) {
+      try {
+        resolvedCoachId = context.read<SessionController?>()?.user?.id;
+      } catch (_) {}
+    }
     final updated = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => CoachProfileDetailPage(
+          coachId: resolvedCoachId,
           initialFullName: _fullName,
           initialPhone: _phone,
           email: _email,

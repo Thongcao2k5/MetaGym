@@ -15,7 +15,7 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_
 import 'package:meta_gym_app/features/coaching/presentation/coach_members_page.dart';
 import 'package:meta_gym_app/features/messaging/presentation/chat_detail_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
 
@@ -50,10 +50,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Contract distinction: 5/8 occupied seats (including 1 PAUSED) vs 4 ACTIVE students
+      // Contract distinction: 5/8 occupied seats (including 1 PAUSED) vs 2 weekly sessions today
       expect(find.text('5/8'), findsOneWidget);
       expect(find.text('Còn 3 suất'), findsOneWidget);
-      expect(find.text('Đang phụ trách 4 học viên'), findsOneWidget);
+      expect(find.text('Còn 3 suất trống'), findsOneWidget);
+      expect(find.text('Ca dạy tuần này'), findsOneWidget);
+      expect(find.text('2 ca'), findsOneWidget);
 
       // Fail secondary endpoints on refresh (work-slots & notifications return 503)
       adapter.failWorkSlots = true;
@@ -174,8 +176,20 @@ void main() {
 
       // Roster loaded 5 members (4 ACTIVE, 1 PAUSED)
       expect(find.text('5 / 8 suất'), findsOneWidget);
-      expect(find.text('Hiệu lực (4)'), findsOneWidget);
-      expect(find.text('Tạm dừng (1)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('members-filter-active')),
+          matching: find.text('4'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('members-filter-paused')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
 
       // Refresh failure on roster keeps existing 5 members visible alongside error + retry
       adapter.failMembers = true;
@@ -204,11 +218,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Scroll back to CTA pills
-      await tester.scrollUntilVisible(
-        find.text('Giáo trình'),
-        -250,
-      );
+      // Scroll all the way back to top so row 1 (Giáo trình / Thực đơn) & row 2 (Lịch dạy) sit below header
+      await tester.drag(find.byType(ListView).first, const Offset(0, 900));
+      await tester.pumpAndSettle();
 
       // Open Lịch dạy -> filtered specifically to member-active-1 (shows 1 session, hides member-active-2's session)
       await tester.tap(find.text('Lịch dạy'));
@@ -222,18 +234,19 @@ void main() {
       expect(find.text('TEST Coach · Mai Anh'), findsNothing);
       await _popTopPage(tester, CoachSessionsPage);
 
-      // Open Giáo trình -> CoachMemberPlansPage with exact memberId
-      await tester.tap(find.text('Giáo trình'));
+      // Open Giáo trình -> CoachPlanDetailPage directly with exact memberId
+      await tester.tap(find.text('Giáo án tập luyện'));
       await tester.pumpAndSettle();
-      expect(find.byType(CoachMemberPlansPage), findsOneWidget);
-      final plansPage = tester.widget<CoachMemberPlansPage>(
-        find.byType(CoachMemberPlansPage),
+      expect(find.byType(CoachPlanDetailPage), findsOneWidget);
+      final planDetailPage = tester.widget<CoachPlanDetailPage>(
+        find.byType(CoachPlanDetailPage),
       );
-      expect(plansPage.member.memberId, 'member-active-1');
-      await _popTopPage(tester, CoachMemberPlansPage);
+      expect(planDetailPage.memberId, 'member-active-1');
+      expect(planDetailPage.readOnly, isFalse);
+      await _popTopPage(tester, CoachPlanDetailPage);
 
       // Open Thực đơn -> MealPlansPage with exact memberId & editable=true
-      await tester.tap(find.text('Thực đơn'));
+      await tester.tap(find.text('Thực đơn dinh dưỡng'));
       await tester.pumpAndSettle();
       expect(find.byType(MealPlansPage), findsOneWidget);
       final mealPage = tester.widget<MealPlansPage>(find.byType(MealPlansPage));
@@ -273,9 +286,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initial load: 1 V1 ("Review V1 ca", earliest -> nextBooking) + 2 V2 = 3 buổi sắp tới
+      // Initial load: 1 V1 ("Review V1 ca", earliest -> nextBooking) + 2 V2 = 3 ca hôm nay · 3 sắp tới
       expect(find.textContaining('Review V1 ca'), findsWidgets);
-      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay: 3 ca · 3 sắp tới'), findsOneWidget);
 
       // Case 1: V1 fails (503), V2 succeeds (200) -> V1 survives + V2 refreshed + error banner shown
       adapter.failTrainingSessions = true;
@@ -286,7 +299,7 @@ void main() {
         findsWidgets,
         reason: 'V1 entry must survive when training-sessions fails while coach-bookings succeeds',
       );
-      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay: 3 ca · 3 sắp tới'), findsOneWidget);
       expect(find.byTooltip('Thử lại'), findsOneWidget);
 
       // Case 2: V2 fails (503), V1 succeeds (200) -> V1 stays + V2 entries preserved (no JSON re-parse loss)
@@ -296,7 +309,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Review V1 ca'), findsWidgets);
       expect(
-        find.text('3 buổi sắp tới'),
+        find.text('Hôm nay: 3 ca · 3 sắp tới'),
         findsOneWidget,
         reason: 'V2 entries must survive when coach-bookings fails while training-sessions succeeds',
       );
@@ -307,10 +320,10 @@ void main() {
       await tester.tap(find.byTooltip('Thử lại'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Review V1 ca'), findsWidgets);
-      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay: 3 ca · 3 sắp tới'), findsOneWidget);
       expect(find.byTooltip('Thử lại'), findsOneWidget);
 
-      // Case 4: V1 returns 200 [], V2 succeeds (200 with bk-active-1/2) -> V1 cleared, V2 remains (2 buổi sắp tới), CTA context intact
+      // Case 4: V1 returns 200 [], V2 succeeds (200 with bk-active-1/2) -> V1 cleared, V2 remains (2 ca), CTA context intact
       adapter.failTrainingSessions = false;
       adapter.failBookings = false;
       adapter.emptyTrainingSessions = true;
@@ -321,7 +334,7 @@ void main() {
         findsNothing,
         reason: '200 [] from V1 must clear stale V1 entries',
       );
-      expect(find.text('2 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay: 2 ca · 2 sắp tới'), findsOneWidget);
       expect(find.byTooltip('Thử lại'), findsNothing);
       expect(find.text('TEST Coach · Bình'), findsWidgets);
 
@@ -338,11 +351,11 @@ void main() {
         await _popTopPage(tester, CoachSessionsPage);
       }
 
-      // Case 5: V1 reloads (200), then V2 returns 200 [] while V1 fails 503 -> ONLY V2 cleared, V1 survives (1 buổi sắp tới)
+      // Case 5: V1 reloads (200), then V2 returns 200 [] while V1 fails 503 -> ONLY V2 cleared, V1 survives (1 ca)
       adapter.emptyTrainingSessions = false;
       await tester.drag(find.byType(ListView).first, const Offset(0, 500));
       await tester.pumpAndSettle();
-      expect(find.text('3 buổi sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay: 3 ca · 3 sắp tới'), findsOneWidget);
 
       adapter.failTrainingSessions = true;
       adapter.emptyBookings = true;
@@ -350,19 +363,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Review V1 ca'), findsWidgets);
       expect(
-        find.text('1 buổi sắp tới'),
+        find.text('Hôm nay: 1 ca · 1 sắp tới'),
         findsOneWidget,
         reason: '200 [] from V2 must clear only V2 entries while preserving V1 on 503',
       );
       expect(find.byTooltip('Thử lại'), findsOneWidget);
 
-      // Case 6: Both return 200 [] -> shows empty next-booking prompt
+      // Case 6: Both return 200 [] -> hides Ca dạy tiếp theo card completely
       adapter.failTrainingSessions = false;
       adapter.emptyTrainingSessions = true;
       await tester.tap(find.byTooltip('Thử lại'));
       await tester.pumpAndSettle();
-      expect(find.text('0 buổi sắp tới'), findsOneWidget);
-      expect(find.text('Chưa có ca dạy nào sắp tới'), findsOneWidget);
+      expect(find.text('Hôm nay trống · 0 sắp tới'), findsOneWidget);
+      expect(find.text('Ca dạy tiếp theo'), findsNothing);
+      expect(find.text('Chưa có ca dạy nào sắp tới'), findsNothing);
       expect(find.byTooltip('Thử lại'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -416,10 +430,41 @@ class _Capi04MockAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final nowUtc = DateTime.now().toUtc();
-    final v1StartUtc = nowUtc.add(const Duration(hours: 1));
+    final gymNow = nowUtc.add(const Duration(hours: 7));
+    final gymTodayV1Max = DateTime.utc(
+      gymNow.year,
+      gymNow.month,
+      gymNow.day,
+      23,
+      0,
+    );
+    final gymTodayV2Max = DateTime.utc(
+      gymNow.year,
+      gymNow.month,
+      gymNow.day,
+      23,
+      30,
+    );
+    final v1GymCandidate = gymNow.add(const Duration(minutes: 20));
+    final v1GymStart = v1GymCandidate.isAfter(gymTodayV1Max)
+        ? gymTodayV1Max
+        : v1GymCandidate;
+    final v1StartUtc = v1GymStart.subtract(const Duration(hours: 7));
     final v1EndUtc = v1StartUtc.add(const Duration(minutes: 90));
-    final startUtc = nowUtc.add(const Duration(hours: 3));
+
+    final v2GymCandidate = gymNow.add(const Duration(hours: 2));
+    final v2GymStart = v2GymCandidate.isAfter(gymTodayV2Max)
+        ? gymTodayV2Max
+        : v2GymCandidate;
+    final startUtc = v2GymStart.subtract(const Duration(hours: 7));
     final endUtc = startUtc.add(const Duration(minutes: 90));
+
+    final v2SecondGymStart = v2GymStart.add(const Duration(minutes: 15));
+    final v2SecondStartUtc = (v2SecondGymStart.day == gymNow.day
+            ? v2SecondGymStart
+            : gymTodayV2Max)
+        .subtract(const Duration(hours: 7));
+    final v2SecondEndUtc = v2SecondStartUtc.add(const Duration(minutes: 90));
 
     if (options.path == '/coach/training-sessions' && failTrainingSessions) {
       return _error(503, 'SERVICE_UNAVAILABLE', 'V1 unavailable');
@@ -525,8 +570,8 @@ class _Capi04MockAdapter implements HttpClientAdapter {
                   'entitlementId': 'ent-2',
                   'memberId': 'member-active-2',
                   'coachId': 'coach-a-id',
-                  'startsAt': startUtc.add(const Duration(hours: 2)).toIso8601String(),
-                  'endsAt': endUtc.add(const Duration(hours: 2)).toIso8601String(),
+                  'startsAt': v2SecondStartUtc.toIso8601String(),
+                  'endsAt': v2SecondEndUtc.toIso8601String(),
                   'status': 'BOOKED',
                   'memberName': 'TEST Coach · Mai Anh',
                   'coachName': 'Coach Demo',

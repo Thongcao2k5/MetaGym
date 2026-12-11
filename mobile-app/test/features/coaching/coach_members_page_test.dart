@@ -19,6 +19,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mục tiêu: Tăng sức bền'), findsOneWidget);
     expect(find.text('Bệnh nền: Hen nhẹ'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Xin ngừng phụ trách'), 200);
     await tester.tap(find.text('Xin ngừng phụ trách'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Gửi yêu cầu'));
@@ -34,6 +35,16 @@ void main() {
     expect(service.reason, 'Đổi lịch làm việc');
     expect(find.text('Chờ đối tác phản hồi (72h)'), findsOneWidget);
     await tester.tap(find.byTooltip('Quay lại'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('members-pending-termination-banner')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('members-termination-badge')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('members-termination-requests-btn')));
     await tester.pumpAndSettle();
     expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
     expect(find.text('Chờ đối tác phản hồi (72h)'), findsOneWidget);
@@ -67,6 +78,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Nguyễn An'));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Xin ngừng phụ trách'), 200);
       await tester.tap(find.text('Xin ngừng phụ trách'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -93,6 +105,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Chưa có hội viên đang phụ trách.'), findsOneWidget);
   });
+
+  testWidgets('filters members by search query on CoachMembersPage', (
+    tester,
+  ) async {
+    final service = _MembersFixture(includeSecondMember: true);
+    await tester.pumpWidget(
+      MaterialApp(home: CoachMembersPage(service: service)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nguyễn An'), findsOneWidget);
+    expect(find.text('Trần Bảo'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('members-search-input')),
+      'Bảo',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nguyễn An'), findsNothing);
+    expect(find.text('Trần Bảo'), findsOneWidget);
+  });
+
+  testWidgets('shows read-only Giáo án & Dinh dưỡng hub for PAUSED member', (
+    tester,
+  ) async {
+    final service = _MembersFixture(pausedMember: true);
+    await tester.pumpWidget(
+      MaterialApp(home: CoachMembersPage(service: service)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nguyễn An'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Giáo án & Dinh dưỡng'), findsOneWidget);
+    expect(find.text('Chỉ xem'), findsWidgets);
+    expect(find.text('Giáo án tập luyện'), findsOneWidget);
+    expect(find.text('Thực đơn dinh dưỡng'), findsOneWidget);
+  });
 }
 
 class _MembersFixture implements CoachMembersService {
@@ -100,11 +149,15 @@ class _MembersFixture implements CoachMembersService {
     this.empty = false,
     this.failFirst = false,
     this.revokedOnSubmit = false,
+    this.includeSecondMember = false,
+    this.pausedMember = false,
   });
 
   final bool empty;
   final bool failFirst;
   final bool revokedOnSubmit;
+  final bool includeSecondMember;
+  final bool pausedMember;
   bool revoked = false;
   int loads = 0;
   String? reason;
@@ -122,12 +175,19 @@ class _MembersFixture implements CoachMembersService {
     return empty
         ? const []
         : [
-            const CoachMemberSummary(
+            CoachMemberSummary(
               relationshipId: 'rel-1',
               memberId: 'member-1',
               memberFullName: 'Nguyễn An',
-              status: 'ACTIVE',
+              status: pausedMember ? 'PAUSED' : 'ACTIVE',
             ),
+            if (includeSecondMember)
+              const CoachMemberSummary(
+                relationshipId: 'rel-2',
+                memberId: 'member-2',
+                memberFullName: 'Trần Bảo',
+                status: 'ACTIVE',
+              ),
           ];
   }
 
@@ -141,11 +201,11 @@ class _MembersFixture implements CoachMembersService {
         message: 'Không tìm thấy Member đang phụ trách',
       );
     }
-    return const CoachMemberDetail(
+    return CoachMemberDetail(
       relationshipId: 'rel-1',
-      memberId: 'member-1',
+      memberId: memberId,
       memberFullName: 'Nguyễn An',
-      status: 'ACTIVE',
+      status: pausedMember ? 'PAUSED' : 'ACTIVE',
       email: 'an@example.com',
       fitnessGoal: 'Tăng sức bền',
       healthNotes: 'Hen nhẹ',

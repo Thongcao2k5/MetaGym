@@ -105,6 +105,13 @@ String _enrichRouteParams(String route, AppNotification item) {
       _extractEntityParam(item, const ['conversationId', 'conversation_id']),
     );
   }
+  if (uri.path == '/coach/features/members') {
+    final memberId =
+        (item.metadata['memberId'] ?? item.metadata['member_id'])
+            ?.toString()
+            .trim();
+    return _withQueryParam(route, 'memberId', memberId);
+  }
   return route;
 }
 
@@ -112,6 +119,14 @@ String? resolveNotificationRoute(AppNotification item, UserRole? role) {
   final isCoach = role == UserRole.coach;
   final rawRoute = item.actionRoute?.trim();
   if (rawRoute != null && rawRoute.isNotEmpty) {
+    final rawUri = Uri.tryParse(rawRoute);
+    if (isCoach &&
+        (rawUri?.path == '/coach/features/training' ||
+            rawUri?.path == '/coach/features/nutrition' ||
+            rawUri?.path == '/member/features/training' ||
+            rawUri?.path == '/member/features/nutrition')) {
+      return _enrichRouteParams('/coach/features/members', item);
+    }
     if (_isAllowedRouteForRole(rawRoute, isCoach)) {
       return _enrichRouteParams(rawRoute, item);
     }
@@ -150,10 +165,14 @@ String? resolveNotificationRoute(AppNotification item, UserRole? role) {
     );
   }
   if (kind == 'TRAINING_PLAN_UPDATED') {
-    return isCoach ? '/coach/features/training' : '/member/features/training';
+    return isCoach
+        ? _enrichRouteParams('/coach/features/members', item)
+        : '/member/features/training';
   }
   if (kind == 'NUTRITION_UPDATED' || kind == 'MEAL_PLAN_UPDATED') {
-    return isCoach ? '/coach/features/nutrition' : '/member/features/nutrition';
+    return isCoach
+        ? _enrichRouteParams('/coach/features/members', item)
+        : '/member/features/nutrition';
   }
   if (kind == 'NEW_MESSAGE') {
     return _enrichRouteParams(

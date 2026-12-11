@@ -9,6 +9,7 @@ import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_action_button.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:provider/provider.dart';
@@ -67,6 +68,41 @@ class CoachingProtectedImage extends StatefulWidget {
     super.key,
   });
 
+  static final ValueNotifier<int> _cacheVersion = ValueNotifier<int>(0);
+
+  /// Xóa cache ảnh bảo vệ (toàn bộ hoặc khớp URL) để ảnh vừa thay được nạp lại ngay.
+  static void evict([String? url]) {
+    final trimmed = url?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      _CoachingProtectedImageState._imageCache.clear();
+    } else {
+      _CoachingProtectedImageState._imageCache.removeWhere(
+        (key, _) =>
+            key == trimmed || key.endsWith(trimmed) || trimmed.endsWith(key),
+      );
+    }
+    _cacheVersion.value++;
+  }
+
+  /// Tải sẵn ảnh vào RAM cache ngay từ pha Splash để hiển thị tức thì.
+  static Future<void> prewarm(ApiClient client, String? url) async {
+    final trimmed = url?.trim();
+    if (trimmed == null || trimmed.isEmpty) return;
+    final resolved = trimmed.startsWith('/')
+        ? client.resolveServerPath(trimmed).toString()
+        : trimmed;
+    if (_CoachingProtectedImageState._imageCache.containsKey(resolved)) {
+      return;
+    }
+    try {
+      final bytes = await client.getBytes(resolved);
+      if (bytes == null || bytes.isEmpty) return;
+      _CoachingProtectedImageState._storeCachedBytes(resolved, bytes);
+    } catch (_) {
+      // Lỗi tải trước ảnh không chặn luồng chính.
+    }
+  }
+
   final String? url;
   final Widget fallback;
   final double? width;
@@ -85,6 +121,27 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
   Future<Uint8List?>? _bytesFuture;
 
   @override
+  void initState() {
+    super.initState();
+    CoachingProtectedImage._cacheVersion.addListener(_handleCacheInvalidated);
+  }
+
+  @override
+  void dispose() {
+    CoachingProtectedImage._cacheVersion.removeListener(
+      _handleCacheInvalidated,
+    );
+    super.dispose();
+  }
+
+  void _handleCacheInvalidated() {
+    if (!mounted) return;
+    _bytesFuture = null;
+    _syncFuture();
+    setState(() {});
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncFuture();
@@ -97,6 +154,15 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
       _bytesFuture = null;
       _syncFuture();
     }
+  }
+
+  static Uint8List _storeCachedBytes(String resolved, List<int> bytes) {
+    final data = Uint8List.fromList(bytes);
+    if (_imageCache.length >= _maxCachedImages) {
+      _imageCache.remove(_imageCache.keys.first);
+    }
+    _imageCache[resolved] = data;
+    return data;
   }
 
   void _syncFuture() {
@@ -116,12 +182,7 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
         .getBytes(resolved)
         .then((bytes) {
           if (bytes == null || bytes.isEmpty) return null;
-          final data = Uint8List.fromList(bytes);
-          if (_imageCache.length >= _maxCachedImages) {
-            _imageCache.remove(_imageCache.keys.first);
-          }
-          _imageCache[resolved] = data;
-          return data;
+          return _storeCachedBytes(resolved, bytes);
         })
         .catchError((_) => null);
   }
@@ -133,6 +194,17 @@ class _CoachingProtectedImageState extends State<CoachingProtectedImage> {
     return FutureBuilder<Uint8List?>(
       future: future,
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            widget.width != null &&
+            widget.height != null) {
+          return MetaGymSkeletonScope(
+            child: MetaGymSkeletonBox(
+              width: widget.width,
+              height: widget.height!,
+              borderRadius: widget.borderRadius ?? BorderRadius.zero,
+            ),
+          );
+        }
         final bytes = snapshot.data;
         if (bytes == null || bytes.isEmpty) return widget.fallback;
         final image = Image.memory(
@@ -307,6 +379,210 @@ class CoachingPill extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 height: 1.2,
                 fontFeatures: MetaGymTheme.tabularFigures,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lưới chuyên môn / quyền lợi 2 cột cân đối (3 cột trên tablet >= 560px),
+/// hỗ trợ cả chế độ hiển thị tĩnh lẫn chế độ chọn nhiều (tối thiểu 44dp touch target).
+class CoachSpecialtyGrid extends StatelessWidget {
+  const CoachSpecialtyGrid({
+    required this.items,
+    this.isSelected,
+    this.onToggle,
+    this.compact = true,
+    this.accentColor,
+    this.leadingIcon,
+    this.tileBackgroundColor,
+    this.tileBorderColor,
+    super.key,
+  });
+
+  final List<String> items;
+  final bool Function(String item)? isSelected;
+  final ValueChanged<String>? onToggle;
+  final bool compact;
+  final Color? accentColor;
+  final IconData? leadingIcon;
+  final Color? tileBackgroundColor;
+  final Color? tileBorderColor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 560 ? 3 : 2;
+        final rowCount = (items.length + columns - 1) ~/ columns;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var r = 0; r < rowCount; r++) ...[
+              if (r > 0) const SizedBox(height: 8),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var c = 0; c < columns; c++) ...[
+                      if (c > 0) const SizedBox(width: 8),
+                      if (r * columns + c < items.length)
+                        Expanded(
+                          child: _buildTile(
+                            context,
+                            colors,
+                            isLight,
+                            items[r * columns + c],
+                          ),
+                        )
+                      else
+                        const Expanded(child: SizedBox.shrink()),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTile(
+    BuildContext context,
+    MetaGymColors colors,
+    bool isLight,
+    String item,
+  ) {
+    if (onToggle != null) {
+      final selected = isSelected?.call(item) ?? false;
+      final borderColor = selected
+          ? MetaGymTheme.brandOrange
+          : colors.metricPanelBorder;
+
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: item,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => onToggle!(item),
+            borderRadius: BorderRadius.circular(12),
+            splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+            highlightColor: MetaGymTheme.brandOrange.withValues(alpha: 0.08),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: selected ? colors.chipActiveBg : colors.metricPanelBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: borderColor,
+                    width: selected ? 1.25 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (selected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 16,
+                        color: isLight
+                            ? colors.primaryText
+                            : MetaGymTheme.brandOrange,
+                      )
+                    else
+                      Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: colors.textSecondary.withValues(alpha: 0.45),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected
+                              ? colors.chipActiveText
+                              : colors.textWarmMuted,
+                          fontSize: 12,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final dotColor = accentColor ?? MetaGymTheme.brandOrange;
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: compact ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: tileBackgroundColor ?? colors.metricPanelBg,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: tileBorderColor ?? colors.metricPanelBorder),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (leadingIcon != null)
+            Icon(leadingIcon, size: 14, color: dotColor)
+          else
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dotColor.withValues(alpha: isLight ? 0.85 : 0.9),
+              ),
+            ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              item,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
               ),
             ),
           ),

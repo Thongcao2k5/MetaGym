@@ -1,7 +1,6 @@
 import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap/dist/js/bootstrap.bundle.min.js';
 import Chart from 'chart.js/auto';
-import QRCode from 'qrcode';
 import './style.css';
 
 import {
@@ -36,6 +35,7 @@ import { renderRelationshipsPage } from './pages/relationships.js';
 import { renderTerminationsPage } from './pages/terminations.js';
 import { renderNutritionFoodsPage } from './pages/nutrition-foods.js';
 import { renderGymPage } from './pages/gym.js';
+import { renderFaceCheckinPage } from './pages/face-checkin.js';
 import { renderEquipmentPage } from './pages/equipment.js';
 import { renderAuditLogsPage } from './pages/audit-logs.js';
 import { renderProfilePage } from './pages/profile.js';
@@ -54,7 +54,6 @@ import { renderNewsPage } from './pages/news.js';
 export function createApp({
   root = document.querySelector('#app'),
   ChartCtor = Chart,
-  QRCodeLib = QRCode,
 } = {}) {
   initTheme();
   let routingId = 0;
@@ -138,7 +137,7 @@ export function createApp({
       destroyDashboardChart();
       destroyAnalyticsCharts();
       const shell = makeShell();
-      const ctx = { root, params: parsed.params, shell, ChartCtor, QRCodeLib, onSignOut: () => signOut({ expired: false }) };
+      const ctx = { root, params: parsed.params, shell, ChartCtor, onSignOut: () => signOut({ expired: false }) };
 
       const roleFromAccounts = (parsed.params.get('role') || 'COACH').toUpperCase() === 'MEMBER' ? 'MEMBER' : 'COACH';
       const withTab = (baseParams, tabName) => {
@@ -153,8 +152,10 @@ export function createApp({
         members: () => renderAccountsPage({ ...ctx, role: 'MEMBER' }),
         coaches: () => renderAccountsPage({ ...ctx, role: 'COACH' }),
         accounts: () => renderAccountsPage({ ...ctx, role: roleFromAccounts }),
-        plans: () => renderPlansPage(ctx),
-        'plan-entitlements': () => renderPlansPage({ ...ctx, params: withTab(ctx.params, 'entitlements') }),
+        plans: () => (parsed.params.get('tab') === 'entitlements'
+          ? renderAccountsPage({ ...ctx, role: 'MEMBER', params: withTab(ctx.params, 'memberships') })
+          : renderPlansPage(ctx)),
+        'plan-entitlements': () => renderAccountsPage({ ...ctx, role: 'MEMBER', params: withTab(ctx.params, 'memberships') }),
         'coach-packages': () => renderCoachPackagesPage(ctx),
         'coach-entitlements': () => renderCoachPackagesPage({ ...ctx, params: withTab(ctx.params, 'entitlements') }),
         payments: () => renderPaymentsPage(ctx),
@@ -162,6 +163,7 @@ export function createApp({
         terminations: () => renderTerminationsPage(ctx),
         'coach-transfers': () => renderRelationshipsPage({ ...ctx, params: withTab(ctx.params, 'transfers') }),
         'nutrition-foods': () => renderNutritionFoodsPage(ctx),
+        'face-checkin': () => renderFaceCheckinPage(ctx),
         gym: () => renderGymPage(ctx),
         equipment: () => renderEquipmentPage(ctx),
         exercises: () => renderEquipmentPage({ ...ctx, params: withTab(ctx.params, 'exercises') }),

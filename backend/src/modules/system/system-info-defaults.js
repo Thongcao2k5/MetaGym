@@ -27,7 +27,7 @@ export const DEFAULT_SYSTEM_INFO = Object.freeze({
       {
         id: 'biometric',
         heading: '3. Bảo mật Sinh trắc học (Face ID / Vân tay)',
-        body: 'Dữ liệu khuôn mặt và vân tay chỉ được xử lý cục bộ trong vùng bảo mật phần cứng (Secure Enclave / Keystore) trên điện thoại của bạn. Meta Gym không bao giờ thu thập hay lưu trữ lên máy chủ.',
+        body: 'Nếu bạn chọn FaceID camera của MetaGym, ảnh quét được gửi đến máy chủ để đối chiếu; mẫu đặc trưng khuôn mặt được mã hóa và lưu theo tài khoản. Ảnh quét không được lưu vào cơ sở dữ liệu. Để cập nhật mẫu khuôn mặt, hãy liên hệ quản trị viên tại phòng gym. Bản thử nghiệm chưa có chống ảnh/video giả đáng tin cậy. Sinh trắc học do hệ điều hành quản lý là cơ chế riêng và không cung cấp mẫu khuôn mặt/vân tay cho MetaGym.',
       },
       {
         id: 'data-rights',

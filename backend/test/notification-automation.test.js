@@ -609,3 +609,28 @@ test('retry respects a notification category disabled after the original send', 
   assert.equal(sent, false);
   assert.equal(skipped, true);
 });
+
+test('dispatchNotification uses ON CONFLICT DO NOTHING so legacy uq_coach_expiry_reminder duplicates skip cleanly', async () => {
+  const queries = [];
+  const res = await dispatchNotification({
+    database: {
+      async query(sql) {
+        queries.push(sql);
+        if (sql.includes('INSERT INTO coach_notifications')) {
+          return { rows: [] };
+        }
+        return { rows: [] };
+      },
+    },
+    userId: 'u-member-1',
+    kind: 'PACKAGE_EXPIRING',
+    category: 'COACH',
+    subjectId: 'ent-1',
+    dedupeKey: 'package_expiring:ent-1:d3',
+  });
+  assert.equal(res, null);
+  const insertSql = queries.find((q) => q.includes('INSERT INTO coach_notifications'));
+  assert.ok(insertSql, 'expected INSERT into coach_notifications');
+  assert.match(insertSql, /ON CONFLICT DO NOTHING/);
+  assert.doesNotMatch(insertSql, /ON CONFLICT \(dedupe_key\)/);
+});

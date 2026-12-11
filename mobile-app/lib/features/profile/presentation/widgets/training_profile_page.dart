@@ -152,7 +152,6 @@ class _TrainingProfileDetailPageState extends State<TrainingProfileDetailPage> {
     final bmiColor = bmi.colorFor(colors);
 
     return ProfileSubPageScaffold(
-      eyebrow: 'Hồ sơ cá nhân',
       title: 'Thể trạng & Mục tiêu',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

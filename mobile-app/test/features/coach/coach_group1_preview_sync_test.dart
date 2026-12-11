@@ -93,10 +93,12 @@ void main() {
             label: '1.1 CoachHomePage',
             verifyPerViewport: (isDark) {
               expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
-              expect(find.text('META GYM · COACH'), findsOneWidget);
-              expect(find.text('Học viên'), findsOneWidget);
-              expect(find.text('Giáo trình'), findsOneWidget);
-              expect(find.text('Dinh dưỡng'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
+              expect(find.text('Học viên'), findsNWidgets(2));
+              expect(find.text('Giáo trình'), findsNothing);
+              expect(find.text('Dinh dưỡng'), findsNothing);
+              expect(find.text('Giờ làm'), findsOneWidget);
+              expect(find.text('Gói PT'), findsWidgets);
               expect(find.text('Lịch dạy'), findsNWidgets(2));
               expect(find.text('Tổng quan công việc'), findsOneWidget);
               expect(find.text('Ca dạy tiếp theo'), findsOneWidget);
@@ -104,7 +106,7 @@ void main() {
               expect(find.text('Đăng xuất'), findsNothing);
 
               // Layout order matches Member Home: QuickDock < Hero < NextSession < Bento
-              final dockY = tester.getTopLeft(find.text('Học viên')).dy;
+              final dockY = tester.getTopLeft(find.text('Giờ làm')).dy;
               final heroY = tester
                   .getTopLeft(find.text('Tổng quan công việc'))
                   .dy;
@@ -134,6 +136,32 @@ void main() {
       );
 
       testWidgets(
+        '1.1b CoachHomePage hides Ca dạy tiếp theo when today has only past/cancelled or tomorrow bookings',
+        (tester) async {
+          final adapter = _Group1NoTodayUpcomingAdapter();
+          final api = ApiClient.withAdapter(
+            config: ApiConfig.fromValues(environment: 'local'),
+            adapter: adapter,
+          );
+
+          await pumpViewportMatrix(
+            tester,
+            () => Provider<ApiClient>.value(
+              value: api,
+              child: const CoachHomePage(),
+            ),
+            label: '1.1b CoachHomePage empty today',
+            verifyPerViewport: (_) {
+              expect(find.text('Ca dạy tiếp theo'), findsNothing);
+              expect(find.text('Chưa có ca dạy nào sắp tới'), findsNothing);
+              expect(find.text('Chi tiết'), findsNothing);
+              expect(find.text('Lịch tuần'), findsOneWidget);
+            },
+          );
+        },
+      );
+
+      testWidgets(
         '1.2 CoachMembersPage syncs Preview 1.2 Hero, filters & Dark/Light without overflow',
         (tester) async {
           final service = _Group1MembersFixture();
@@ -142,16 +170,25 @@ void main() {
             () => CoachMembersPage(service: service),
             label: '1.2 CoachMembersPage',
             verifyPerViewport: (isDark) async {
-              expect(find.text('META GYM · COACH'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
               expect(find.text('Hội viên của tôi'), findsOneWidget);
               expect(find.text('Công suất phụ trách 1:1'), findsOneWidget);
-              expect(find.text('Hiệu lực'), findsOneWidget);
-              expect(find.text('Chờ xử lý'), findsOneWidget);
-              expect(find.text('Suất trống'), findsOneWidget);
+              expect(find.text('Đang dạy'), findsOneWidget);
+              expect(find.text('Còn trống'), findsOneWidget);
+              expect(
+                find.byKey(const Key('members-termination-requests-btn')),
+                findsOneWidget,
+              );
+              expect(
+                find.byKey(const Key('members-pending-termination-banner')),
+                findsOneWidget,
+              );
+              expect(find.text('Chờ xử lý'), findsNothing);
 
               await tester.scrollUntilVisible(
                 find.text('Nguyễn Minh Quân'),
                 120,
+                scrollable: find.byType(Scrollable).first,
               );
               await tester.pumpAndSettle();
               expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
@@ -169,13 +206,17 @@ void main() {
                 expect(decoration.color, MetaGymPalette.light.surfaceSolid);
               }
 
-              await tester.scrollUntilVisible(find.text('Phạm Quốc Bảo'), 120);
+              await tester.scrollUntilVisible(
+                find.text('Phạm Quốc Bảo'),
+                120,
+                scrollable: find.byType(Scrollable).first,
+              );
               await tester.pumpAndSettle();
               expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
             },
           );
 
-          // Filter interactions
+          // Filter interactions & dedicated CoachTerminationRequestsPage
           tester.view.physicalSize = const Size(390, 844);
           tester.view.devicePixelRatio = 1.0;
           addTearDown(tester.view.reset);
@@ -189,21 +230,99 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          final allFilterY = tester
+              .getTopLeft(find.byKey(const Key('members-filter-all')))
+              .dy;
+          expect(
+            tester
+                .getTopLeft(find.byKey(const Key('members-filter-active')))
+                .dy,
+            allFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('members-filter-missing-plans')),
+                )
+                .dy,
+            allFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(find.byKey(const Key('members-filter-paused')))
+                .dy,
+            allFilterY,
+          );
+
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-paused')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('members-filter-paused')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsNothing);
           expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
 
-          await tester.tap(find.byKey(const Key('members-filter-pending')));
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-active')),
+          );
           await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('members-filter-active')));
+          await tester.pumpAndSettle();
+          expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Phạm Quốc Bảo'), findsNothing);
-          expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
-          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
 
+          await tester.ensureVisible(
+            find.byKey(const Key('members-filter-all')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('members-filter-all')));
           await tester.pumpAndSettle();
           expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Phạm Quốc Bảo'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const Key('members-termination-requests-btn')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Yêu cầu ngừng phụ trách'), findsOneWidget);
+          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
+
+          final terminationFilterY = tester
+              .getTopLeft(find.byKey(const Key('termination-filter-all')))
+              .dy;
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('termination-filter-pending')),
+                )
+                .dy,
+            terminationFilterY,
+          );
+          expect(
+            tester
+                .getTopLeft(
+                  find.byKey(const Key('termination-filter-resolved')),
+                )
+                .dy,
+            terminationFilterY,
+          );
+
+          await tester.ensureVisible(
+            find.byKey(const Key('termination-filter-resolved')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('termination-filter-resolved')));
+          await tester.pumpAndSettle();
+          expect(find.text('Đỗ Khánh Linh'), findsNothing);
+
+          await tester.ensureVisible(
+            find.byKey(const Key('termination-filter-pending')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const Key('termination-filter-pending')));
+          await tester.pumpAndSettle();
+          expect(find.text('Đỗ Khánh Linh'), findsOneWidget);
         },
       );
 
@@ -215,19 +334,35 @@ void main() {
             tester,
             () => CoachMemberDetailPage(memberId: 'm-1', service: service),
             label: '1.3 CoachMemberDetailPage',
-            verifyPerViewport: (isDark) {
-              expect(find.text('HỒ SƠ HỘI VIÊN'), findsOneWidget);
+            verifyPerViewport: (isDark) async {
+              expect(find.text('HỒ SƠ HỘI VIÊN'), findsNothing);
+              expect(find.text('Hồ sơ hội viên'), findsOneWidget);
               expect(find.text('Nguyễn Minh Quân'), findsWidgets);
-              expect(find.text('Giáo trình'), findsOneWidget);
-              expect(find.text('Thực đơn'), findsOneWidget);
+              expect(find.byTooltip('Nhắn tin hội viên'), findsNothing);
+              expect(find.text('Lịch dạy'), findsOneWidget);
               expect(find.text('Nhắn tin'), findsOneWidget);
+              expect(find.text('Giáo án & Dinh dưỡng'), findsOneWidget);
+              expect(find.text('Giáo án tập luyện'), findsOneWidget);
+              expect(find.text('Thực đơn dinh dưỡng'), findsOneWidget);
+              expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.text('Khai báo thể trạng & Y tế'),
+                160,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await tester.pumpAndSettle();
               expect(find.text('Khai báo thể trạng & Y tế'), findsOneWidget);
               expect(find.text('BMI 23.9'), findsOneWidget);
               expect(find.text('174.0 cm'), findsOneWidget);
               expect(find.text('72.4 kg'), findsOneWidget);
               expect(find.text('16.8%'), findsOneWidget);
+              await tester.scrollUntilVisible(
+                find.text('Lưu ý chấn thương'),
+                160,
+                scrollable: find.byType(Scrollable).first,
+              );
+              await tester.pumpAndSettle();
               expect(find.text('Lưu ý chấn thương'), findsOneWidget);
-              expect(find.byType(MetaGymHeroGlassCard), findsOneWidget);
             },
           );
         },
@@ -250,7 +385,7 @@ void main() {
             ),
             label: '1.4 CoachNotificationsPage (Coach)',
             verifyPerViewport: (isDark) {
-              expect(find.text('META GYM · COACH'), findsOneWidget);
+              expect(find.text('META GYM · COACH'), findsNothing);
               expect(find.text('Thông báo'), findsOneWidget);
               expect(find.text('Lịch dạy'), findsOneWidget);
               expect(find.text('Học viên'), findsOneWidget);
@@ -428,6 +563,67 @@ class _CoachNotificationsAdapter implements HttpClientAdapter {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
   );
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Group1NoTodayUpcomingAdapter implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final nowUtc = DateTime.now().toUtc();
+    final gymNow = nowUtc.add(const Duration(hours: 7));
+    final pastStartUtc = nowUtc.subtract(const Duration(hours: 3));
+    final pastEndUtc = pastStartUtc.add(const Duration(minutes: 90));
+    final tomorrowGymStart = DateTime.utc(
+      gymNow.year,
+      gymNow.month,
+      gymNow.day,
+      9,
+      0,
+    ).add(const Duration(days: 1));
+    final tomorrowStartUtc = tomorrowGymStart.subtract(const Duration(hours: 7));
+    final tomorrowEndUtc = tomorrowStartUtc.add(const Duration(minutes: 90));
+
+    final Object data = switch (options.path) {
+      '/coach-bookings' => [
+        {
+          'id': 'bk-past-cancelled',
+          'memberId': 'm-1',
+          'memberName': 'Học viên Hủy Ca',
+          'startsAt': pastStartUtc.toIso8601String(),
+          'endsAt': pastEndUtc.toIso8601String(),
+          'status': 'CANCELLED',
+        },
+        {
+          'id': 'bk-tomorrow',
+          'memberId': 'm-2',
+          'memberName': 'Học viên Ngày Mai',
+          'startsAt': tomorrowStartUtc.toIso8601String(),
+          'endsAt': tomorrowEndUtc.toIso8601String(),
+          'status': 'BOOKED',
+        },
+      ],
+      '/coach/members' => <Object>[],
+      '/coach/training-sessions' => <Object>[],
+      '/coach-notifications' => <Object>[],
+      '/coach-packages' => <Object>[],
+      '/coach-bookings/blocks' => <Object>[],
+      _ => <Object>[],
+    };
+
+    return ResponseBody.fromString(
+      jsonEncode({'data': data}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
 
   @override
   void close({bool force = false}) {}

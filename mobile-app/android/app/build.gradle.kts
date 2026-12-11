@@ -4,6 +4,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val faceDemo = providers.environmentVariable("METAGYM_FACE_DEMO_BUILD").orNull == "true"
+
 android {
     namespace = "com.metagym.meta_gym_app"
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
@@ -17,7 +19,9 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.metagym.meta_gym_app"
+        applicationId = if (faceDemo) "com.metagym.meta_gym_app.facedemo" else "com.metagym.meta_gym_app"
+        manifestPlaceholders["metaGymAppLabel"] = if (faceDemo) "Meta Gym Face Demo" else "Meta Gym"
+        manifestPlaceholders["metaGymPaymentScheme"] = if (faceDemo) "metagym-facedemo" else "metagym"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -53,6 +57,6 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
-if (file("google-services.json").exists()) {
+if (!faceDemo && file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }

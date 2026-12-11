@@ -10,10 +10,12 @@ import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/calls/presentation/calls_page.dart';
+import 'package:meta_gym_app/features/coach/data/coach_home_preload_store.dart';
 import 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 export 'package:meta_gym_app/features/coach/presentation/coach_schedule_management_pages.dart'
@@ -36,8 +38,6 @@ import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart'
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 import 'package:provider/provider.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
@@ -64,6 +64,14 @@ String _formatSlotClock(DateTime time) =>
 T? _tryReadProvider<T>(BuildContext context) {
   try {
     return context.read<T>();
+  } catch (_) {
+    return null;
+  }
+}
+
+T? _tryWatchProvider<T>(BuildContext context) {
+  try {
+    return Provider.of<T>(context);
   } catch (_) {
     return null;
   }
@@ -101,7 +109,150 @@ class _CoachHomePageState extends State<CoachHomePage> {
     MetaGymBackground.precache(context);
     if (!_initialized) {
       _initialized = true;
+      if (widget.previewMode) {
+        _loadCoachData();
+        return;
+      }
+      final preloadStore = _tryReadProvider<CoachHomePreloadStore>(context);
+      final coachId =
+          _tryReadProvider<SessionController>(context)?.user?.id ?? '';
+      if (preloadStore != null && coachId.isNotEmpty) {
+        final ready = preloadStore.peek(coachId);
+        if (ready != null) {
+          _applyPreloadSnapshot(ready, updateState: false);
+          return;
+        }
+        final inFlight = preloadStore.inFlightFor(coachId);
+        if (inFlight != null) {
+          unawaited(_consumeInFlightPreload(inFlight));
+          return;
+        }
+      }
       _loadCoachData();
+    }
+  }
+
+  _CoachSnapshot _buildMergedSnapshot({
+    required CoachProfile? profile,
+    required List<CoachMemberSummary> members,
+    required List<TrainingSession> trainingSessions,
+    required bool hasSessionsUpdate,
+    required List<CoachRecord> v2Bookings,
+    required bool hasBookingsUpdate,
+    required List<CoachRecord> notifications,
+    required List<CoachRecord> offers,
+    required List<CoachRecord> workDays,
+    required List<CoachRecord> blocks,
+    required bool hasBlocksUpdate,
+    required bool useV2Api,
+  }) {
+    final memberNames = <String, String>{
+      for (final member in members) member.memberId: member.memberFullName,
+    };
+
+    final nextV2Entries = hasBookingsUpdate
+        ? _parseV2Bookings(v2Bookings)
+        : [
+            for (final entry in _snapshot.bookings)
+              if (entry.isV2Booking) entry,
+          ];
+    final nextV1Entries = hasSessionsUpdate
+        ? _parseV1Sessions(trainingSessions, memberNames)
+        : [
+            for (final entry in _snapshot.bookings)
+              if (!entry.isV2Booking) entry,
+          ];
+    final mergedBookings = <_CoachBookingEntry>[
+      ...nextV2Entries,
+      ...nextV1Entries,
+    ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+
+    final activeWorkWeekdays = <int>{
+      for (final day in workDays)
+        if ((day['weekday'] as num?) != null &&
+            ((day['starts'] as List?)?.isNotEmpty ?? false))
+          (day['weekday'] as num).toInt(),
+    };
+
+    final blockedKeys = hasBlocksUpdate
+        ? <String>{
+            for (final block in blocks)
+              if (block['startsAt'] is String) block['startsAt'] as String,
+          }
+        : _snapshot.blockedSlotKeys;
+
+    return _CoachSnapshot(
+      profile: profile,
+      members: members,
+      bookings: mergedBookings,
+      notifications: notifications,
+      offers: offers,
+      workDays: workDays,
+      activeWorkWeekdays: activeWorkWeekdays.isEmpty && !useV2Api
+          ? {1, 2, 3, 4, 5, 6}
+          : activeWorkWeekdays,
+      blocks: blocks,
+      blockedSlotKeys: blockedKeys,
+      hasLiveApi: useV2Api,
+    );
+  }
+
+  void _applyPreloadSnapshot(
+    CoachHomePreloadSnapshot preload, {
+    bool updateState = true,
+  }) {
+    final merged = _buildMergedSnapshot(
+      profile: preload.profile,
+      members: preload.members,
+      trainingSessions: preload.trainingSessions,
+      hasSessionsUpdate: preload.hasSessionsUpdate,
+      v2Bookings: preload.v2Bookings,
+      hasBookingsUpdate: preload.hasBookingsUpdate,
+      notifications: preload.notifications,
+      offers: preload.offers,
+      workDays: preload.workDays,
+      blocks: preload.blocks,
+      hasBlocksUpdate: preload.hasBlocksUpdate,
+      useV2Api: preload.hasLiveApi,
+    );
+    void apply() {
+      _snapshot = merged;
+      _isLoading = false;
+      _loadError = preload.loadError;
+    }
+
+    if (updateState) {
+      setState(apply);
+    } else {
+      apply();
+    }
+
+    if (preload.hasBookingsUpdate) {
+      final notificationsController = _tryReadProvider<NotificationsController>(
+        context,
+      );
+      if (notificationsController != null) {
+        Future.microtask(() {
+          if (!mounted) return;
+          unawaited(
+            notificationsController
+                .syncUpcomingBookings(preload.v2Bookings)
+                .catchError((_) {}),
+          );
+        });
+      }
+    }
+  }
+
+  Future<void> _consumeInFlightPreload(
+    Future<CoachHomePreloadSnapshot?> inFlight,
+  ) async {
+    final preloaded = await inFlight;
+    if (!mounted) return;
+    if (preloaded != null) {
+      _applyPreloadSnapshot(preloaded);
+    } else {
+      await _loadCoachData();
     }
   }
 
@@ -156,135 +307,143 @@ class _CoachHomePageState extends State<CoachHomePage> {
     var hasBlocksUpdate = false;
     Object? firstError;
 
-    if (requestsService != null && coachId.isNotEmpty) {
-      try {
-        profile = await requestsService.getCoach(coachId);
-      } catch (error) {
-        if (error is ApiException || useV2Api) {
-          firstError ??= error;
-        }
-      }
-    }
-
-    if (membersService != null) {
-      try {
-        members = await membersService.getMembers();
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
-
-    if (sessionsService != null) {
-      try {
-        trainingSessions = await sessionsService.getAll();
-        hasSessionsUpdate = true;
-      } catch (error) {
-        firstError ??= error;
-      }
-    }
+    final requests = <Future<void>>[
+      if (requestsService != null && coachId.isNotEmpty)
+        () async {
+          try {
+            profile = await requestsService.getCoach(coachId);
+          } catch (error) {
+            if (error is ApiException || useV2Api) {
+              firstError ??= error;
+            }
+          }
+        }(),
+      if (membersService != null)
+        () async {
+          try {
+            members = await membersService.getMembers();
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+      if (sessionsService != null)
+        () async {
+          try {
+            trainingSessions = await sessionsService.getAll();
+            hasSessionsUpdate = true;
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+    ];
 
     if (useV2Api) {
       final api = CoachV2Api(apiClient!);
-      try {
-        v2Bookings = await api.list('/coach-bookings');
-        hasBookingsUpdate = true;
-        if (mounted) {
-          final notificationsController =
-              _tryReadProvider<NotificationsController>(context);
-          if (notificationsController != null) {
-            unawaited(
-              notificationsController
-                  .syncUpcomingBookings(v2Bookings)
-                  .catchError((_) {}),
-            );
+      requests.addAll([
+        () async {
+          try {
+            v2Bookings = await api.list('/coach-bookings');
+            hasBookingsUpdate = true;
+          } catch (error) {
+            firstError ??= error;
           }
-        }
-      } catch (error) {
-        firstError ??= error;
-      }
-      try {
-        notifications = await api.list('/coach-notifications');
-      } catch (error) {
-        firstError ??= error;
-      }
-      try {
-        offers = await api.list('/coach-packages');
-      } catch (error) {
-        firstError ??= error;
-      }
-      if (coachId.isNotEmpty) {
-        try {
-          final schedule = await api.get('/coaches/$coachId/work-slots');
-          workDays = (schedule['days'] as List? ?? const [])
-              .map((row) => Map<String, dynamic>.from(row as Map))
-              .toList();
-        } catch (error) {
-          firstError ??= error;
-        }
-      }
-      try {
-        blocks = await api.list('/coach-bookings/blocks');
-        hasBlocksUpdate = true;
-      } catch (error) {
-        firstError ??= error;
+        }(),
+        () async {
+          try {
+            notifications = await api.list('/coach-notifications');
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        () async {
+          try {
+            offers = await api.list('/coach-packages');
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+        if (coachId.isNotEmpty)
+          () async {
+            try {
+              final schedule = await api.get('/coaches/$coachId/work-slots');
+              workDays = (schedule['days'] as List? ?? const [])
+                  .map((row) => Map<String, dynamic>.from(row as Map))
+                  .toList();
+            } catch (error) {
+              firstError ??= error;
+            }
+          }(),
+        () async {
+          try {
+            blocks = await api.list('/coach-bookings/blocks');
+            hasBlocksUpdate = true;
+          } catch (error) {
+            firstError ??= error;
+          }
+        }(),
+      ]);
+    }
+
+    await Future.wait<void>(requests);
+    if (hasBookingsUpdate && mounted) {
+      final notificationsController = _tryReadProvider<NotificationsController>(
+        context,
+      );
+      if (notificationsController != null) {
+        unawaited(
+          notificationsController
+              .syncUpcomingBookings(v2Bookings)
+              .catchError((_) {}),
+        );
       }
     }
 
-    final memberNames = <String, String>{
-      for (final member in members) member.memberId: member.memberFullName,
-    };
-
-    final nextV2Entries = hasBookingsUpdate
-        ? _parseV2Bookings(v2Bookings)
-        : [
-            for (final entry in _snapshot.bookings)
-              if (entry.isV2Booking) entry,
-          ];
-    final nextV1Entries = hasSessionsUpdate
-        ? _parseV1Sessions(trainingSessions, memberNames)
-        : [
-            for (final entry in _snapshot.bookings)
-              if (!entry.isV2Booking) entry,
-          ];
-    final mergedBookings = <_CoachBookingEntry>[
-      ...nextV2Entries,
-      ...nextV1Entries,
-    ]..sort((a, b) => a.startsAt.compareTo(b.startsAt));
-
-    final activeWorkWeekdays = <int>{
-      for (final day in workDays)
-        if ((day['weekday'] as num?) != null &&
-            ((day['starts'] as List?)?.isNotEmpty ?? false))
-          (day['weekday'] as num).toInt(),
-    };
-
-    final blockedKeys = hasBlocksUpdate
-        ? <String>{
-            for (final block in blocks)
-              if (block['startsAt'] is String) block['startsAt'] as String,
-          }
-        : _snapshot.blockedSlotKeys;
+    final nextSnapshot = _buildMergedSnapshot(
+      profile: profile,
+      members: members,
+      trainingSessions: trainingSessions,
+      hasSessionsUpdate: hasSessionsUpdate,
+      v2Bookings: v2Bookings,
+      hasBookingsUpdate: hasBookingsUpdate,
+      notifications: notifications,
+      offers: offers,
+      workDays: workDays,
+      blocks: blocks,
+      hasBlocksUpdate: hasBlocksUpdate,
+      useV2Api: useV2Api,
+    );
+    final nextLoadError = firstError == null
+        ? null
+        : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.';
 
     if (!mounted) return;
-    setState(() {
-      _snapshot = _CoachSnapshot(
-        profile: profile,
-        members: members,
-        bookings: mergedBookings,
-        notifications: notifications,
-        offers: offers,
-        workDays: workDays,
-        activeWorkWeekdays: activeWorkWeekdays.isEmpty && !useV2Api
-            ? {1, 2, 3, 4, 5, 6}
-            : activeWorkWeekdays,
-        blocks: blocks,
-        blockedSlotKeys: blockedKeys,
-        hasLiveApi: useV2Api,
+    final preloadStore = _tryReadProvider<CoachHomePreloadStore>(context);
+    if (preloadStore != null && coachId.isNotEmpty) {
+      preloadStore.save(
+        CoachHomePreloadSnapshot(
+          userId: coachId,
+          profile: profile,
+          members: members,
+          trainingSessions: trainingSessions,
+          hasSessionsUpdate: hasSessionsUpdate,
+          v2Bookings: v2Bookings,
+          hasBookingsUpdate: hasBookingsUpdate,
+          notifications: notifications,
+          offers: offers,
+          workDays: workDays,
+          blocks: blocks,
+          hasBlocksUpdate: hasBlocksUpdate,
+          hasLiveApi: useV2Api,
+          loadedAt: DateTime.now(),
+          loadError: nextLoadError,
+        ),
       );
+    }
+
+    setState(() {
+      _snapshot = nextSnapshot;
       _isLoading = false;
-      _loadError = firstError == null
-          ? null
-          : 'Không thể cập nhật toàn bộ dữ liệu. Kéo xuống để thử lại.';
+      _loadError = nextLoadError;
     });
   }
 
@@ -303,6 +462,10 @@ class _CoachHomePageState extends State<CoachHomePage> {
           (raw['memberName'] as String?)?.trim().isNotEmpty == true
           ? (raw['memberName'] as String).trim()
           : 'Hội viên';
+      final rawFocus = (raw['focusTitle'] as String?)?.trim();
+      final focusTitle = (rawFocus != null && rawFocus.isNotEmpty)
+          ? rawFocus
+          : 'Buổi tập 1:1 với Coach (90 phút)';
       entries.add(
         _CoachBookingEntry(
           id: raw['id'] as String? ?? startsRaw,
@@ -311,8 +474,8 @@ class _CoachHomePageState extends State<CoachHomePage> {
           startsAt: start,
           gymStart: gymStart,
           gymEnd: gymEnd,
-          focusTitle: 'Buổi tập 1:1 với Coach (90 phút)',
-          status: raw['status'] as String? ?? 'BOOKED',
+          focusTitle: focusTitle,
+          status: (raw['status'] as String? ?? 'BOOKED').trim().toUpperCase(),
           isV2Booking: true,
         ),
       );
@@ -346,7 +509,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
           gymStart: gymStart,
           gymEnd: gymEnd,
           focusTitle: session.title,
-          status: session.status,
+          status: session.status.trim().toUpperCase(),
           isV2Booking: false,
         ),
       );
@@ -378,10 +541,8 @@ class _CoachHomePageState extends State<CoachHomePage> {
           previewMode: widget.previewMode,
           useSolidGlassFallback: widget.useSolidGlassFallback,
         ),
-        '/coach/features/training' => const CoachTrainingPage(),
-        '/coach/features/nutrition' => const CoachNutritionPage(
-          structured: true,
-        ),
+        '/coach/features/training' ||
+        '/coach/features/nutrition' => const CoachMembersPage(),
         '/coach/features/messages' => ConversationsPage(
           currentUserId: userId.isNotEmpty ? userId : 'coach',
           coachMode: true,
@@ -471,8 +632,6 @@ class _CoachHomePageState extends State<CoachHomePage> {
           onChanged: () {
             if (_snapshot.hasLiveApi) {
               _loadCoachData();
-            } else {
-              _toggleBlockedSlot(slotKey: 'preview', blocked: false);
             }
           },
         ),
@@ -649,57 +808,6 @@ class _CoachHomePageState extends State<CoachHomePage> {
     } catch (_) {
       if (mounted) {
         showCoachingSnackBar(context, 'Không lưu được lịch làm việc.');
-      }
-    } finally {
-      if (mounted) setState(() => _isMutating = false);
-    }
-  }
-
-  Future<void> _toggleBlockedSlot({
-    required String slotKey,
-    required bool blocked,
-    String? reason,
-  }) async {
-    if (widget.previewMode || !_snapshot.hasLiveApi) {
-      final updated = Set<String>.from(_snapshot.blockedSlotKeys);
-      if (blocked) {
-        updated.add(slotKey);
-      } else {
-        updated.remove(slotKey);
-      }
-      setState(() {
-        _snapshot = _snapshot.copyWith(blockedSlotKeys: updated);
-      });
-      showCoachingSnackBar(
-        context,
-        blocked ? 'Đã chặn khung giờ bận.' : 'Đã mở lại khung giờ.',
-      );
-      return;
-    }
-
-    final apiClient = _tryReadProvider<ApiClient>(context);
-    if (apiClient == null) return;
-    setState(() => _isMutating = true);
-    try {
-      await CoachV2Api(apiClient).put('/coach-bookings/blocks', {
-        'startsAt': slotKey,
-        'blocked': blocked,
-        if (reason != null && reason.isNotEmpty) 'reason': reason,
-      });
-      if (mounted) {
-        await _loadCoachData();
-        if (mounted) {
-          showCoachingSnackBar(
-            context,
-            blocked ? 'Đã khóa khung giờ.' : 'Đã mở khóa khung giờ.',
-          );
-        }
-      }
-    } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
-    } catch (_) {
-      if (mounted) {
-        showCoachingSnackBar(context, 'Không cập nhật được khung giờ khóa.');
       }
     } finally {
       if (mounted) setState(() => _isMutating = false);
@@ -1176,8 +1284,14 @@ class _CoachSnapshot {
 
   int get blockedCount => math.max(blocks.length, blockedSlotKeys.length);
 
-  int get upcomingBookingsCount =>
-      bookings.where((entry) => entry.isUpcomingOrActive).length;
+  int get upcomingBookingsCount {
+    final gymNow = _toGymLocal(DateTime.now());
+    return bookings
+        .where(
+          (entry) => entry.isUpcomingOrActive && entry.gymEnd.isAfter(gymNow),
+        )
+        .length;
+  }
 
   List<_CoachBookingEntry> get todayBookings {
     final today = _toGymLocal(DateTime.now());
@@ -1188,16 +1302,60 @@ class _CoachSnapshot {
     }).toList();
   }
 
-  _CoachBookingEntry? get nextUpcomingBooking {
-    final now = DateTime.now();
+  List<_CoachBookingEntry> get todayValidBookings =>
+      todayBookings.where((entry) => !entry.isCancelled).toList();
+
+  _CoachBookingEntry? get nextTodayBooking {
+    final gymNow = _toGymLocal(DateTime.now());
     for (final entry in bookings) {
-      if (entry.isUpcomingOrActive &&
-          entry.startsAt.isAfter(now.subtract(const Duration(minutes: 90)))) {
+      final isToday =
+          entry.gymStart.year == gymNow.year &&
+          entry.gymStart.month == gymNow.month &&
+          entry.gymStart.day == gymNow.day;
+      if (isToday && entry.isUpcomingOrActive && entry.gymEnd.isAfter(gymNow)) {
         return entry;
       }
     }
-    return todayBookings.isNotEmpty ? todayBookings.first : null;
+    return null;
   }
+
+  List<_CoachBookingEntry> get thisWeekValidBookings {
+    final gymToday = _toGymLocal(DateTime.now());
+    final todayStart = DateTime.utc(
+      gymToday.year,
+      gymToday.month,
+      gymToday.day,
+    );
+    final weekStart = todayStart.subtract(
+      Duration(days: gymToday.weekday - DateTime.monday),
+    );
+    final weekEndExclusive = weekStart.add(const Duration(days: 7));
+    return bookings.where((entry) {
+      if (entry.isCancelled) return false;
+      return !entry.gymStart.isBefore(weekStart) &&
+          entry.gymStart.isBefore(weekEndExclusive);
+    }).toList();
+  }
+
+  Set<int> get bookedWeekdaysThisWeek => {
+    for (final entry in thisWeekValidBookings) entry.gymStart.weekday,
+  };
+
+  Set<int> get completedWeekdaysThisWeek {
+    final byWeekday = <int, List<_CoachBookingEntry>>{};
+    for (final entry in thisWeekValidBookings) {
+      byWeekday.putIfAbsent(entry.gymStart.weekday, () => []).add(entry);
+    }
+    return {
+      for (final mapEntry in byWeekday.entries)
+        if (mapEntry.value.isNotEmpty &&
+            mapEntry.value.every((entry) => entry.isCompleted))
+          mapEntry.key,
+    };
+  }
+
+  int get completedWeekSessionsCount =>
+      thisWeekValidBookings.where((entry) => entry.isCompleted).length;
 
   _CoachSnapshot copyWith({
     Set<int>? activeWorkWeekdays,
@@ -1289,10 +1447,16 @@ class _CoachDashboardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
-    final user = _tryReadProvider<SessionController>(context)?.user;
+    final user = _tryWatchProvider<SessionController>(context)?.user;
     final coachName = (user?.fullName.trim().isNotEmpty ?? false)
         ? user!.fullName.trim()
         : (snapshot.profile?.fullName ?? 'Huấn luyện viên');
+    final avatarUrl = user?.avatarUrl ?? snapshot.profile?.avatarUrl;
+    final nextToday = snapshot.nextTodayBooking;
+    final showTodaySection =
+        snapshot.todayBookings.length != 1 ||
+        nextToday == null ||
+        snapshot.todayBookings.first.id != nextToday.id;
 
     return Material(
       color: colors.canvas,
@@ -1316,34 +1480,55 @@ class _CoachDashboardView extends StatelessWidget {
                 ),
                 children: [
                   const SizedBox(height: 6),
-                  _buildHeader(context, colors, coachName),
+                  _buildHeader(context, colors, coachName, avatarUrl),
                   const SizedBox(height: 8),
                   _buildQuickActionDock(context, colors),
                   const SizedBox(height: 10),
-                  if (loadError != null) ...[
+                  if (!isLoading && loadError != null) ...[
                     _buildLoadErrorBanner(context, colors),
                     const SizedBox(height: 10),
                   ],
-                  // 3. Hero Tóm tắt công việc (Warm Smoked Glass / Daylight White)
-                  _buildHeroSummaryCard(context, colors, coachName),
-                  const SizedBox(height: 10),
-                  // 4. Ca dạy tiếp theo (Featured Liquid Glass đồng bộ Hôm nay của Member)
-                  _buildNextSessionCard(context, colors),
-                  const SizedBox(height: 10),
-                  // 5. Bento 2 cột cân đối (Lịch tuần & Gói PT)
-                  _buildBentoSection(context, colors),
-                  const SizedBox(height: 14),
-                  // 6. Quản lý & Thiết lập lịch
-                  const _CoachSectionHeader(
-                    title: 'Quản lý & Thiết lập lịch',
-                    svgAsset: MetaGymIcons.actionCoachWorkweek,
-                    fallbackIcon: Icons.tune_rounded,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildManagementCard(context, colors),
-                  const SizedBox(height: 14),
-                  // 7. Lịch dạy hôm nay
-                  _buildTodayBookingsSection(context, colors),
+                  if (isLoading)
+                    MetaGymSkeletonScope(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeroSummarySkeleton(colors),
+                          const SizedBox(height: 10),
+                          _buildBentoSkeleton(colors),
+                          const SizedBox(height: 14),
+                          _buildTodayBookingsSkeleton(colors),
+                          const SizedBox(height: 14),
+                          _buildManagementSkeleton(colors),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    // 3. Hero Tổng quan công việc (Warm Smoked Glass / Daylight White)
+                    _buildHeroSummaryCard(context, colors),
+                    const SizedBox(height: 10),
+                    if (nextToday != null) ...[
+                      // 4. Ca dạy tiếp theo (chỉ hiện khi hôm nay còn ca dạy)
+                      _buildNextSessionCard(context, colors, nextToday),
+                      const SizedBox(height: 10),
+                    ],
+                    // 5. Bento 2 cột cân đối (Lịch tuần & Gói PT)
+                    _buildBentoSection(context, colors),
+                    const SizedBox(height: 14),
+                    if (showTodaySection) ...[
+                      // 6. Lịch dạy hôm nay
+                      _buildTodayBookingsSection(context, colors),
+                      const SizedBox(height: 14),
+                    ],
+                    // 7. Thiết lập lịch & Lịch sử
+                    const _CoachSectionHeader(
+                      title: 'Thiết lập lịch & Lịch sử',
+                      svgAsset: MetaGymIcons.actionCoachWorkweek,
+                      fallbackIcon: Icons.tune_rounded,
+                    ),
+                    const SizedBox(height: 8),
+                    _buildManagementCard(context, colors),
+                  ],
                 ],
               ),
             ),
@@ -1357,51 +1542,49 @@ class _CoachDashboardView extends StatelessWidget {
     BuildContext context,
     MetaGymColors colors,
     String coachName,
+    String? avatarUrl,
   ) {
-    return MetaGymBrandHeader(
-      eyebrow: 'META GYM · COACH',
-      title: 'Xin chào, $coachName',
-      subtitle: 'Không gian dành cho huấn luyện viên',
-      inlineSubtitle: true,
-      actionSpacing: 6,
-      actions: [
-        _CoachNotificationIconButton(
-          unreadCount: snapshot.unreadNotificationsCount,
-          onTap: onOpenNotifications,
-        ),
-        Semantics(
-          button: true,
-          label: 'Hồ sơ Coach',
-          child: Tooltip(
-            message: 'Hồ sơ Coach',
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: MetaGymTap(
-                onTap: () => onNavigateTab(4),
-                customBorder: const CircleBorder(),
-                splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
-                child: Center(
-                  child: Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: MetaGymTheme.coachAvatarBackground,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: colors.warmGlassHighlight.withValues(
-                          alpha: 0.55,
+    final palette = MetaGymTheme.paletteOf(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Semantics(
+            button: true,
+            label: 'Hồ sơ Coach',
+            child: Tooltip(
+              message: 'Hồ sơ Coach',
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: MetaGymTap(
+                  key: const Key('coach-home-avatar-btn'),
+                  onTap: () => onNavigateTab(4),
+                  customBorder: const CircleBorder(),
+                  splashColor: MetaGymTheme.brandOrange.withValues(alpha: 0.16),
+                  child: Center(
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isLight
+                              ? palette.borderSolid
+                              : colors.warmGlassHighlight.withValues(
+                                  alpha: 0.55,
+                                ),
+                          width: 1.2,
                         ),
-                        width: 1.1,
                       ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      coachInitials(coachName),
-                      style: const TextStyle(
-                        color: MetaGymTheme.coachAvatarForeground,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
+                      alignment: Alignment.center,
+                      child: CoachingAvatar(
+                        fullName: coachName,
+                        avatarUrl: avatarUrl,
+                        size: 40,
+                        round: true,
+                        paletteIndex: 0,
                       ),
                     ),
                   ),
@@ -1409,8 +1592,27 @@ class _CoachDashboardView extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Chào, $coachName',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _CoachNotificationIconButton(
+            unreadCount: snapshot.unreadNotificationsCount,
+            onTap: onOpenNotifications,
+          ),
+        ],
+      ),
     );
   }
 
@@ -1429,31 +1631,31 @@ class _CoachDashboardView extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: _CoachQuickActionTile(
-            svgAsset: MetaGymIcons.actionCoachPlans,
-            icon: Icons.description_outlined,
-            label: 'Giáo trình',
-            useSolidFallback: useSolidGlassFallback,
-            onTap: () => onPushRoute('/coach/features/training'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _CoachQuickActionTile(
-            svgAsset: MetaGymIcons.actionNutrition,
-            icon: Icons.spa_outlined,
-            label: 'Dinh dưỡng',
-            useSolidFallback: useSolidGlassFallback,
-            onTap: () => onPushRoute('/coach/features/nutrition'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _CoachQuickActionTile(
             svgAsset: MetaGymIcons.actionCoachSessions,
             icon: Icons.calendar_today_rounded,
             label: 'Lịch dạy',
             useSolidFallback: useSolidGlassFallback,
-            onTap: () => onPushRoute('/coach/features/sessions'),
+            onTap: () => onNavigateTab(1),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _CoachQuickActionTile(
+            svgAsset: MetaGymIcons.actionCoachWorkweek,
+            icon: Icons.schedule_rounded,
+            label: 'Giờ làm',
+            useSolidFallback: useSolidGlassFallback,
+            onTap: onOpenWorkWeek,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _CoachQuickActionTile(
+            svgAsset: MetaGymIcons.coachPkg1on1,
+            icon: Icons.workspace_premium_outlined,
+            label: 'Gói PT',
+            useSolidFallback: useSolidGlassFallback,
+            onTap: onOpenOffers,
           ),
         ),
       ],
@@ -1505,39 +1707,339 @@ class _CoachDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildHeroSummaryCard(
-    BuildContext context,
-    MetaGymColors colors,
-    String coachName,
-  ) {
-    if (isLoading) {
-      return MetaGymHeroGlassCard(
-        useSolidFallback: useSolidGlassFallback,
-        padding: const EdgeInsets.all(16),
-        child: SizedBox(
-          height: 98,
-          child: Center(
-            child: MetaGymTheme.isFlutterTestEnvironment
-                ? const CircularProgressIndicator(
-                    value: 0.5,
-                    color: MetaGymTheme.brandOrange,
-                    strokeWidth: 2,
-                  )
-                : const CircularProgressIndicator(
-                    color: MetaGymTheme.brandOrange,
-                    strokeWidth: 2,
+  Widget _buildHeroSummarySkeleton(MetaGymColors colors) {
+    Widget metricSkeleton() {
+      return const MetaGymMetricPanel(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            MetaGymSkeletonBox(width: 72, height: 12),
+            SizedBox(height: 8),
+            MetaGymSkeletonBox(width: 64, height: 26),
+            SizedBox(height: 8),
+            MetaGymSkeletonBox(width: 112, height: 12),
+          ],
+        ),
+      );
+    }
+
+    return MetaGymHeroGlassCard(
+      key: const Key('coach-home-hero-skeleton'),
+      useSolidFallback: useSolidGlassFallback,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                MetaGymSkeletonCircle(size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: MetaGymSkeletonBox(width: 148, height: 16),
                   ),
+                ),
+                SizedBox(width: 12),
+                MetaGymSkeletonBox(
+                  width: 78,
+                  height: 22,
+                  borderRadius: BorderRadius.all(Radius.circular(999)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: metricSkeleton()),
+                const SizedBox(width: 8),
+                Expanded(child: metricSkeleton()),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBentoSkeleton(MetaGymColors colors) {
+    return IntrinsicHeight(
+      key: const Key('coach-home-bento-skeleton'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: MetaGymGlassCard(
+              solid: useSolidGlassFallback,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 126),
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          MetaGymSkeletonCircle(size: 16),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: MetaGymSkeletonBox(width: 56, height: 13),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          MetaGymSkeletonBox(
+                            width: 54,
+                            height: 18,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          for (var i = 0; i < _weekdayShortLabels.length; i++)
+                            const Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  MetaGymSkeletonCircle(size: 18),
+                                  SizedBox(height: 4),
+                                  MetaGymSkeletonBox(width: 14, height: 10),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const Spacer(),
+                      const SizedBox(height: 10),
+                      const Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: MetaGymSkeletonBox(width: 72, height: 12),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          MetaGymSkeletonBox(
+                            width: 46,
+                            height: 18,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const MetaGymSkeletonBox(
+                        height: 3,
+                        borderRadius: BorderRadius.all(Radius.circular(3)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: MetaGymGlassCard(
+              solid: useSolidGlassFallback,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 126),
+                child: const Padding(
+                  padding: EdgeInsets.all(11),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          MetaGymSkeletonCircle(size: 16),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: MetaGymSkeletonBox(width: 46, height: 13),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          MetaGymSkeletonBox(
+                            width: 40,
+                            height: 18,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 10),
+                      MetaGymSkeletonBox(width: 104, height: 14),
+                      SizedBox(height: 6),
+                      MetaGymSkeletonBox(width: 88, height: 11),
+                      Spacer(),
+                      SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: MetaGymSkeletonBox(width: 74, height: 12),
+                            ),
+                          ),
+                          SizedBox(width: 6),
+                          MetaGymSkeletonBox(
+                            width: 34,
+                            height: 18,
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTodayBookingsSkeleton(MetaGymColors colors) {
+    Widget tileSkeleton() {
+      return MetaGymGlassCard(
+        solid: useSolidGlassFallback,
+        margin: const EdgeInsets.only(bottom: 8),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              MetaGymSkeletonCircle(size: 38),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MetaGymSkeletonBox(width: 128, height: 14),
+                    SizedBox(height: 6),
+                    MetaGymSkeletonBox(width: 164, height: 12),
+                  ],
+                ),
+              ),
+              SizedBox(width: 8),
+              MetaGymSkeletonBox(
+                width: 66,
+                height: 22,
+                borderRadius: BorderRadius.all(Radius.circular(999)),
+              ),
+            ],
           ),
         ),
       );
     }
 
+    return Column(
+      key: const Key('coach-home-today-skeleton'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              MetaGymSkeletonCircle(size: 16),
+              SizedBox(width: 6),
+              MetaGymSkeletonBox(width: 124, height: 14),
+              Spacer(),
+              MetaGymSkeletonBox(width: 70, height: 13),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        tileSkeleton(),
+        tileSkeleton(),
+      ],
+    );
+  }
+
+  Widget _buildManagementSkeleton(MetaGymColors colors) {
+    final dividerColor = colors.metricPanelBorder.withValues(alpha: 0.45);
+    Widget rowSkeleton() {
+      return ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              MetaGymSkeletonBox(
+                width: 38,
+                height: 38,
+                borderRadius: BorderRadius.all(Radius.circular(11)),
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    MetaGymSkeletonBox(width: 156, height: 14),
+                    SizedBox(height: 5),
+                    MetaGymSkeletonBox(width: 188, height: 12),
+                  ],
+                ),
+              ),
+              SizedBox(width: 8),
+              MetaGymSkeletonBox(
+                width: 14,
+                height: 14,
+                borderRadius: BorderRadius.all(Radius.circular(4)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      key: const Key('coach-home-management-skeleton'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Row(
+          children: [
+            MetaGymSkeletonCircle(size: 16),
+            SizedBox(width: 6),
+            MetaGymSkeletonBox(width: 148, height: 14),
+          ],
+        ),
+        const SizedBox(height: 8),
+        MetaGymGlassCard(
+          solid: useSolidGlassFallback,
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              rowSkeleton(),
+              Divider(height: 1, color: dividerColor),
+              rowSkeleton(),
+              Divider(height: 1, color: dividerColor),
+              rowSkeleton(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeroSummaryCard(BuildContext context, MetaGymColors colors) {
+
     final profile = snapshot.profile;
     final activeMembers = snapshot.activeMembersCount;
-    final unreadNotifications = snapshot.unreadNotificationsCount;
-    final upcomingCount = snapshot.bookings
-        .where((b) => b.isUpcomingOrActive)
-        .length;
+    final upcomingCount = snapshot.upcomingBookingsCount;
+    final weekTotal = snapshot.thisWeekValidBookings.length;
+    final todayValidCount = snapshot.todayValidBookings.length;
     final hasCapacityData = profile != null;
     final effectiveLimit = hasCapacityData
         ? math.min(profile.memberLimit, _coachHardMemberCap)
@@ -1557,47 +2059,33 @@ class _CoachDashboardView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkWell(
-          onTap: () => onNavigateTab(1),
-          borderRadius: BorderRadius.circular(8),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  const MetaGymIcon(
-                    MetaGymIcons.coachAchievement,
-                    size: MetaGymIconSize.xs,
-                    excludeFromSemantics: true,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Tổng quan công việc',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  CoachingPill(label: statusLabel, tone: statusTone),
-                  const SizedBox(width: 4),
-                  MetaGymSvgIcon(
-                    MetaGymIcons.commonChevronRight,
-                    size: 20,
-                    color: colors.textWarmMuted,
-                    fallbackIcon: Icons.chevron_right_rounded,
-                  ),
-                ],
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              const MetaGymIcon(
+                MetaGymIcons.coachAchievement,
+                size: MetaGymIconSize.xs,
+                excludeFromSemantics: true,
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Tổng quan công việc',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              CoachingPill(label: statusLabel, tone: statusTone),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1607,11 +2095,23 @@ class _CoachDashboardView extends StatelessWidget {
                   onTap: () => onPushRoute('/coach/features/members'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 9,
+                    vertical: 10,
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      Text(
+                        'Học viên',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       Text(
                         hasCapacityData
                             ? '${profile.usedSlots}/$effectiveLimit'
@@ -1620,57 +2120,28 @@ class _CoachDashboardView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontSize: 22,
+                          fontSize: 24,
                           fontWeight: FontWeight.w800,
                           height: 1.15,
                           fontFeatures: MetaGymTheme.tabularFigures,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 4),
                       Text(
                         hasCapacityData
-                            ? 'suất học viên'
+                            ? (isFull
+                                  ? 'Đã đủ suất'
+                                  : 'Còn $effectiveAvailableSlots suất trống')
                             : 'học viên đang theo',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      InkWell(
-                        onTap: () => onPushRoute('/coach/features/sessions'),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const MetaGymIcon(
-                                MetaGymIcons.actionCoachSessions,
-                                size: 13.5,
-                                excludeFromSemantics: true,
-                              ),
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  '$upcomingCount buổi sắp tới',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.textWarmMuted,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: MetaGymTheme.tabularFigures,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                          color: isFull
+                              ? colors.warning
+                              : colors.textWarmMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: MetaGymTheme.tabularFigures,
                         ),
                       ),
                     ],
@@ -1680,76 +2151,48 @@ class _CoachDashboardView extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: MetaGymMetricPanel(
-                  onTap: onOpenNotifications,
+                  onTap: () => onNavigateTab(1),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 9,
+                    vertical: 10,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: const BoxDecoration(
-                              color: MetaGymTheme.coachAvatarBackground,
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              coachInitials(coachName),
-                              style: const TextStyle(
-                                color: MetaGymTheme.coachAvatarForeground,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  coachName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.textPrimary,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.15,
-                                  ),
-                                ),
-                                Text(
-                                  'Thông báo Coach',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: 10.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
                       Text(
-                        unreadNotifications > 0
-                            ? '$unreadNotifications thông báo chưa đọc'
-                            : 'Chưa có thông báo mới',
+                        'Ca dạy tuần này',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: unreadNotifications > 0
-                              ? colors.warning
-                              : colors.textWarmMuted,
-                          fontSize: 11,
+                          color: colors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$weekTotal ca',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          height: 1.15,
+                          fontFeatures: MetaGymTheme.tabularFigures,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        todayValidCount > 0
+                            ? 'Hôm nay: $todayValidCount ca · $upcomingCount sắp tới'
+                            : 'Hôm nay trống · $upcomingCount sắp tới',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textWarmMuted,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           fontFeatures: MetaGymTheme.tabularFigures,
                         ),
@@ -1771,15 +2214,17 @@ class _CoachDashboardView extends StatelessWidget {
     );
   }
 
-  Widget _buildNextSessionCard(BuildContext context, MetaGymColors colors) {
-    final next = snapshot.nextUpcomingBooking;
+  Widget _buildNextSessionCard(
+    BuildContext context,
+    MetaGymColors colors,
+    _CoachBookingEntry next,
+  ) {
     return MetaGymGlassCard(
       solid: useSolidGlassFallback,
-      featured: !useSolidGlassFallback,
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-      onTap: next == null
-          ? () => onPushRoute('/coach/features/sessions')
-          : () => _openBookingDetailSheet(context, next),
+      featured: false,
+      borderColor: MetaGymTheme.brandOrange.withValues(alpha: 0.34),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+      onTap: () => _openBookingDetailSheet(context, next),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1798,160 +2243,101 @@ class _CoachDashboardView extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               CoachingPill(
-                label: next == null
-                    ? 'Chưa có lịch'
-                    : (next.isCompleted ? 'Hoàn thành' : next.timeRange),
-                tone: next == null
-                    ? CoachingPillTone.neutral
-                    : (next.isCompleted
-                          ? CoachingPillTone.green
-                          : CoachingPillTone.coral),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: colors.textSecondary,
-                size: 18,
+                label: next.timeRange,
+                tone: CoachingPillTone.coral,
               ),
             ],
           ),
-          const SizedBox(height: 9),
-          if (next == null)
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Chưa có ca dạy nào sắp tới',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              CoachingAvatar(
+                fullName: next.memberName,
+                size: 40,
+                round: true,
+                paletteIndex: 1,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      next.memberName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Thiết lập lịch tuần hoặc xem toàn bộ lịch đặt ca 90 phút.',
-                        style: TextStyle(
-                          color: colors.textWarmMuted,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 82,
-                    minHeight: 38,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: MetaGymTheme.brandOrange,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'Lịch dạy',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
                     ),
-                  ),
-                ),
-              ],
-            )
-          else
-            Row(
-              children: [
-                CoachingAvatar(
-                  fullName: next.memberName,
-                  size: 40,
-                  round: true,
-                  paletteIndex: 1,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        next.memberName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
+                    const SizedBox(height: 2),
+                    Text(
+                      next.focusTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textWarmMuted,
+                        fontSize: 12,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${next.timeRange} · ${next.focusTitle}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textWarmMuted,
-                          fontSize: 11.5,
-                          fontFeatures: MetaGymTheme.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  constraints: const BoxConstraints(
-                    minWidth: 84,
-                    minHeight: 38,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: MetaGymTheme.brandOrange,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    next.isUpcomingOrActive ? 'Điểm danh' : 'Chi tiết',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              MetaGymSvgIcon(
+                MetaGymIcons.commonChevronRight,
+                size: 20,
+                color: colors.textWarmMuted,
+                fallbackIcon: Icons.chevron_right_rounded,
+              ),
+            ],
+          ),
         ],
       ),
     );
   }
 
   Widget _buildBentoSection(BuildContext context, MetaGymColors colors) {
-    final activeWeekdays = snapshot.activeWorkWeekdays;
-    final configuredDays = snapshot.configuredDaysCount;
+    final weekBookings = snapshot.thisWeekValidBookings;
+    final weekTotal = weekBookings.length;
+    final completedWeek = snapshot.completedWeekSessionsCount;
+    final bookedWeekdays = snapshot.bookedWeekdaysThisWeek;
+    final completedWeekdays = snapshot.completedWeekdaysThisWeek;
+    final todayWeekday = _toGymLocal(DateTime.now()).weekday;
     final offers = snapshot.offers;
     final firstOffer = offers.isNotEmpty ? offers.first : null;
     final offerTitle = firstOffer?['name'] as String? ?? 'Gói tập PT 1:1';
     final offerPrice = firstOffer?['price'] as num?;
     final offerSessions = (firstOffer?['sessionCount'] as num?)?.toInt();
+    final durationDays = (firstOffer?['durationDays'] as num?)?.toInt();
     final profile = snapshot.profile;
     final effectiveLimit = profile != null
         ? math.min(profile.memberLimit, _coachHardMemberCap)
         : _coachHardMemberCap;
-    final usedRatio = (profile != null && effectiveLimit > 0)
-        ? (profile.usedSlots / effectiveLimit).clamp(0.0, 1.0)
-        : 0.0;
+    final isFull =
+        profile != null &&
+        math.max(0, effectiveLimit - profile.usedSlots) <= 0;
+
+    final String offerSubtitle;
+    if (offerPrice == null) {
+      offerSubtitle = 'Xem bảng giá gói 1:1';
+    } else if (durationDays != null && durationDays > 0) {
+      offerSubtitle = '${formatVnd(offerPrice)} · $durationDays ngày';
+    } else if (offerSessions != null &&
+        offerSessions > 0 &&
+        !offerTitle.toLowerCase().contains('$offerSessions buổi')) {
+      offerSubtitle = '${formatVnd(offerPrice)} · $offerSessions buổi';
+    } else {
+      offerSubtitle = formatVnd(offerPrice);
+    }
 
     return IntrinsicHeight(
       child: Row(
@@ -1960,9 +2346,9 @@ class _CoachDashboardView extends StatelessWidget {
           Expanded(
             child: MetaGymGlassCard(
               solid: useSolidGlassFallback,
-              onTap: onOpenWorkWeek,
+              onTap: () => onNavigateTab(1),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 122),
+                constraints: const BoxConstraints(minHeight: 126),
                 child: Padding(
                   padding: const EdgeInsets.all(11),
                   child: Column(
@@ -1971,7 +2357,7 @@ class _CoachDashboardView extends StatelessWidget {
                       Row(
                         children: [
                           const MetaGymIcon(
-                            MetaGymIcons.actionCoachWorkweek,
+                            MetaGymIcons.actionCoachSessions,
                             size: 16,
                             excludeFromSemantics: true,
                           ),
@@ -1990,37 +2376,39 @@ class _CoachDashboardView extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           _CompactBentoBadge(
-                            label: '$configuredDays/7 ngày',
-                            color: configuredDays >= 6
-                                ? colors.success
-                                : colors.warning,
+                            label: '${bookedWeekdays.length} ngày dạy',
+                            color: bookedWeekdays.isNotEmpty
+                                ? MetaGymTheme.brandOrange
+                                : colors.textWarmMuted,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           for (var i = 0; i < _weekdayShortLabels.length; i++)
                             Expanded(
                               child: _CoachWeekBubble(
                                 label: _weekdayShortLabels[i],
-                                active: activeWeekdays.contains(i + 1),
+                                hasSession: bookedWeekdays.contains(i + 1),
+                                isCompleted: completedWeekdays.contains(i + 1),
+                                isToday: todayWeekday == i + 1,
                               ),
                             ),
                         ],
                       ),
                       const Spacer(),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
                             child: Text(
-                              'Khóa: ${snapshot.blockedCount} giờ',
+                              'Tuần này: $weekTotal ca',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.textPrimary,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
@@ -2028,26 +2416,26 @@ class _CoachDashboardView extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           _CompactBentoBadge(
-                            label: configuredDays >= 6
-                                ? 'Đủ chuẩn'
-                                : 'Cập nhật',
-                            color: configuredDays >= 6
+                            label: weekTotal > 0
+                                ? '$completedWeek/$weekTotal xong'
+                                : 'Chưa có',
+                            color: completedWeek > 0
                                 ? colors.success
-                                : colors.warning,
+                                : colors.textWarmMuted,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(3),
                         child: LinearProgressIndicator(
-                          value: (configuredDays / 7).clamp(0.0, 1.0),
+                          value: weekTotal > 0
+                              ? (completedWeek / weekTotal).clamp(0.0, 1.0)
+                              : 0.0,
                           minHeight: 3,
                           backgroundColor: colors.metricPanelBg,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            configuredDays >= 6
-                                ? colors.success
-                                : colors.warning,
+                            colors.success,
                           ),
                         ),
                       ),
@@ -2063,7 +2451,7 @@ class _CoachDashboardView extends StatelessWidget {
               solid: useSolidGlassFallback,
               onTap: onOpenOffers,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 122),
+                constraints: const BoxConstraints(minHeight: 126),
                 child: Padding(
                   padding: const EdgeInsets.all(11),
                   child: Column(
@@ -2092,48 +2480,48 @@ class _CoachDashboardView extends StatelessWidget {
                           const SizedBox(width: 4),
                           _CompactBentoBadge(
                             label: '${offers.length} gói',
-                            color: colors.success,
+                            color: offers.isNotEmpty
+                                ? colors.success
+                                : colors.textWarmMuted,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 8),
                       Text(
                         offerTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textPrimary,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
-                        offerPrice != null
-                            ? '${formatVnd(offerPrice)} · ${offerSessions ?? 0} buổi'
-                            : 'Xem bảng giá gói 1:1',
+                        offerSubtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.textWarmMuted,
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontFeatures: MetaGymTheme.tabularFigures,
                         ),
                       ),
                       const Spacer(),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
                             child: Text(
-                              profile != null
-                                  ? 'Suất: ${profile.usedSlots}/$effectiveLimit'
-                                  : 'HV: ${snapshot.activeMembersCount}',
+                              offers.isEmpty
+                                  ? 'Chưa mở gói PT'
+                                  : '${offers.length} gói đang mở',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: colors.textPrimary,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 fontFeatures: MetaGymTheme.tabularFigures,
                               ),
@@ -2141,22 +2529,16 @@ class _CoachDashboardView extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           _CompactBentoBadge(
-                            label: 'Mở',
-                            color: colors.success,
+                            label: isFull
+                                ? 'Đủ suất'
+                                : (offers.isNotEmpty ? 'Mở' : 'Trống'),
+                            color: isFull
+                                ? colors.warning
+                                : (offers.isNotEmpty
+                                      ? colors.success
+                                      : colors.textWarmMuted),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 5),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: profile != null ? usedRatio : 0.25,
-                          minHeight: 3,
-                          backgroundColor: colors.metricPanelBg,
-                          valueColor: AlwaysStoppedAnimation<Color>(
-                            colors.success,
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -2170,11 +2552,8 @@ class _CoachDashboardView extends StatelessWidget {
   }
 
   Widget _buildManagementCard(BuildContext context, MetaGymColors colors) {
-    final activeMembers = snapshot.activeMembersCount;
     final configuredDays = snapshot.configuredDaysCount;
     final blockedCount = snapshot.blockedCount;
-    final unreadCount = snapshot.unreadNotificationsCount;
-    final upcomingCount = snapshot.upcomingBookingsCount;
     final dividerColor = colors.metricPanelBorder.withValues(alpha: 0.45);
 
     return MetaGymGlassCard(
@@ -2182,26 +2561,6 @@ class _CoachDashboardView extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(
         children: [
-          _CoachMenuRow(
-            svgAsset: MetaGymIcons.actionMembers,
-            accent: colors.success,
-            title: 'Hội viên của tôi',
-            subtitle: activeMembers > 0
-                ? 'Đang phụ trách $activeMembers học viên'
-                : 'Danh sách học viên đang phụ trách',
-            onTap: () => onPushRoute('/coach/features/members'),
-          ),
-          Divider(height: 1, color: dividerColor),
-          _CoachMenuRow(
-            svgAsset: MetaGymIcons.actionCoachSessions,
-            accent: MetaGymTheme.brandOrange,
-            title: 'Lịch dạy & Buổi hẹn',
-            subtitle: upcomingCount > 0
-                ? '$upcomingCount buổi sắp tới · Quản lý đặt ca 90p'
-                : 'Xem toàn bộ ca dạy & buổi hẹn 90p',
-            onTap: () => onPushRoute('/coach/features/sessions'),
-          ),
-          Divider(height: 1, color: dividerColor),
           _CoachMenuRow(
             svgAsset: MetaGymIcons.actionCoachWorkweek,
             accent: colors.reflection,
@@ -2227,34 +2586,6 @@ class _CoachDashboardView extends StatelessWidget {
             subtitle: 'Thống kê ca hoàn thành, vắng & hủy',
             onTap: onOpenHistory,
           ),
-          Divider(height: 1, color: dividerColor),
-          _CoachMenuRow(
-            svgAsset: MetaGymIcons.actionCoachPlans,
-            accent: colors.info,
-            title: 'Giáo án tập & Thực đơn',
-            subtitle: 'Soạn giáo trình tập & thực đơn 7 ngày',
-            onTap: () => onPushRoute('/coach/features/training'),
-          ),
-          Divider(height: 1, color: dividerColor),
-          _CoachMenuRow(
-            svgAsset: MetaGymIcons.actionOffers,
-            accent: MetaGymTheme.brandOrange,
-            title: 'Gói PT & Bảng giá',
-            subtitle: snapshot.offers.isEmpty
-                ? 'Xem các gói huấn luyện 1:1'
-                : '${snapshot.offers.length} gói đang mở bán',
-            onTap: onOpenOffers,
-          ),
-          Divider(height: 1, color: dividerColor),
-          _CoachMenuRow(
-            svgAsset: MetaGymIcons.settingNotificationsBell,
-            accent: colors.info,
-            title: 'Thông báo Coach',
-            subtitle: unreadCount > 0
-                ? '$unreadCount thông báo chưa đọc'
-                : 'Lịch đặt ca, hủy buổi & gói học viên',
-            onTap: onOpenNotifications,
-          ),
         ],
       ),
     );
@@ -2278,7 +2609,7 @@ class _CoachDashboardView extends StatelessWidget {
               ),
             ),
             InkWell(
-              onTap: () => onPushRoute('/coach/features/sessions'),
+              onTap: () => onNavigateTab(1),
               borderRadius: BorderRadius.circular(10),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
@@ -2361,7 +2692,7 @@ class _CoachDashboardView extends StatelessWidget {
             children: [
               Text(
                 'Nội dung: ${entry.focusTitle}',
-                style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
               ),
               const SizedBox(height: 16),
                 Row(
@@ -2505,32 +2836,56 @@ class _CoachQuickActionTile extends StatelessWidget {
 }
 
 class _CoachWeekBubble extends StatelessWidget {
-  const _CoachWeekBubble({required this.label, required this.active});
+  const _CoachWeekBubble({
+    required this.label,
+    required this.hasSession,
+    required this.isCompleted,
+    required this.isToday,
+  });
 
   final String label;
-  final bool active;
+  final bool hasSession;
+  final bool isCompleted;
+  final bool isToday;
 
   @override
   Widget build(BuildContext context) {
     final colors = MetaGymColors.of(context);
+    final palette = MetaGymTheme.paletteOf(context);
+    final isLight = MetaGymTheme.isLightPalette(context);
+    final Color fillColor;
+    final Color borderColor;
+    final double borderWidth;
+
+    if (hasSession) {
+      fillColor = isCompleted ? colors.success : MetaGymTheme.brandOrange;
+      borderColor = isToday
+          ? (isLight ? palette.textPrimary : Colors.white)
+          : fillColor;
+      borderWidth = isToday ? 1.5 : 1.0;
+    } else if (isToday) {
+      fillColor = MetaGymTheme.brandOrange.withValues(alpha: 0.14);
+      borderColor = MetaGymTheme.brandOrange;
+      borderWidth = 1.5;
+    } else {
+      fillColor = colors.metricPanelBg;
+      borderColor = colors.metricPanelBorder;
+      borderWidth = 1.0;
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 17,
-          height: 17,
+          width: 18,
+          height: 18,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: active ? MetaGymTheme.brandOrange : colors.metricPanelBg,
-            border: Border.all(
-              color: active
-                  ? MetaGymTheme.brandOrange
-                  : colors.metricPanelBorder,
-              width: 0.9,
-            ),
+            color: fillColor,
+            border: Border.all(color: borderColor, width: borderWidth),
           ),
           alignment: Alignment.center,
-          child: active
+          child: hasSession
               ? const Icon(Icons.check_rounded, size: 11, color: Colors.white)
               : null,
         ),
@@ -2541,9 +2896,13 @@ class _CoachWeekBubble extends StatelessWidget {
             label,
             maxLines: 1,
             style: TextStyle(
-              color: active ? colors.textPrimary : colors.textWarmMuted,
-              fontSize: 9.5,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: isToday
+                  ? palette.primaryText
+                  : (hasSession ? colors.textPrimary : colors.textWarmMuted),
+              fontSize: 11,
+              fontWeight: (isToday || hasSession)
+                  ? FontWeight.w700
+                  : FontWeight.w500,
             ),
           ),
         ),
@@ -2561,9 +2920,9 @@ class _CompactBentoBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 88),
+      constraints: const BoxConstraints(maxWidth: 104),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(6),
@@ -2574,7 +2933,7 @@ class _CompactBentoBadge extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: color,
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: FontWeight.w700,
             fontFeatures: MetaGymTheme.tabularFigures,
           ),
@@ -2609,7 +2968,7 @@ class _CoachSectionHeader extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: colors.textPrimary,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -2683,7 +3042,7 @@ class _CoachMenuRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.textWarmMuted,
-                        fontSize: 11.5,
+                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -2763,7 +3122,7 @@ class _CoachBookingTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: colors.textWarmMuted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontFeatures: MetaGymTheme.tabularFigures,
                     ),
                   ),
@@ -2832,7 +3191,7 @@ class _CoachModalSheet extends StatelessWidget {
             const SizedBox(height: 3),
             Text(
               subtitle,
-              style: TextStyle(color: colors.textWarmMuted, fontSize: 12.5),
+              style: TextStyle(color: colors.textWarmMuted, fontSize: 12),
             ),
             const SizedBox(height: 14),
             child,
@@ -2873,8 +3232,8 @@ class _CoachNotificationIconButton extends StatelessWidget {
         ),
         if (effectiveUnread > 0)
           Positioned(
-            right: -1,
-            top: -1,
+            right: 1,
+            top: 1,
             child: IgnorePointer(
               child: Container(
                 constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
@@ -2889,7 +3248,7 @@ class _CoachNotificationIconButton extends StatelessWidget {
                   effectiveUnread > 9 ? '9+' : '$effectiveUnread',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 9.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     height: 1.0,
                     fontFeatures: MetaGymTheme.tabularFigures,

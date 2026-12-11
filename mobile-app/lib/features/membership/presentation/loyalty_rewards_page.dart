@@ -88,7 +88,6 @@ class _LoyaltyRewardsPageState extends State<LoyaltyRewardsPage> {
             child: Column(
               children: [
                 MembershipTopBar(
-                  eyebrow: 'META POINTS · ĐỔI QUÀ',
                   title: 'Danh mục ưu đãi',
                   actions: [
                     ConstrainedBox(

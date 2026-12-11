@@ -7,12 +7,14 @@ class ApiConfig {
   final Uri baseUrl;
 
   factory ApiConfig.fromEnvironment() {
+    const env = String.fromEnvironment('APP_ENV', defaultValue: 'production');
+    const override = String.fromEnvironment('API_BASE_URL');
     return ApiConfig.fromValues(
-      environment: const String.fromEnvironment(
-        'APP_ENV',
-        defaultValue: 'emulator',
-      ),
-      baseUrlOverride: const String.fromEnvironment('API_BASE_URL'),
+      environment: env,
+      baseUrlOverride:
+          override.isEmpty && env.trim().toLowerCase() == 'production'
+          ? 'https://metagym-api.onrender.com/api/v1'
+          : override,
     );
   }
 

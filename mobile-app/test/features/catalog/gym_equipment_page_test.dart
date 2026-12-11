@@ -193,7 +193,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('HƯỚNG DẪN THIẾT BỊ'), findsOneWidget);
+      expect(find.text('HƯỚNG DẪN THIẾT BỊ'), findsNothing);
       expect(find.text('Cable Crossover Dual'), findsAtLeastNWidgets(1));
       expect(find.text('● Sẵn sàng sử dụng'), findsOneWidget);
       expect(find.text('Ngực giữa'), findsOneWidget);

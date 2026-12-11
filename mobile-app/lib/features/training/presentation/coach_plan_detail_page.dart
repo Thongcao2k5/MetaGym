@@ -5,6 +5,9 @@ import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
@@ -13,16 +16,19 @@ import 'package:meta_gym_app/features/training/presentation/training_plan_conten
 
 class CoachPlanDetailPage extends StatefulWidget {
   const CoachPlanDetailPage({
-    required this.id,
     required this.service,
+    this.id,
     this.memberId,
     this.memberName,
     this.readOnly = false,
     this.useSolidGlassFallback = false,
     super.key,
-  });
+  }) : assert(
+         id != null || memberId != null,
+         'Either id or memberId must be provided.',
+       );
 
-  final String id;
+  final String? id;
   final CoachTrainingService service;
   final String? memberId;
   final String? memberName;
@@ -35,6 +41,9 @@ class CoachPlanDetailPage extends StatefulWidget {
 
 class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   TrainingPlan? _plan;
+  List<TrainingPlan> _archivedPlans = const [];
+  Map<String, CatalogItem> _catalogById = const {};
+  bool _loading = true;
   String? _error;
   String? _actionError;
   bool _busy = false;
@@ -45,22 +54,95 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     _load();
   }
 
+  Future<void> _loadCatalog() async {
+    try {
+      final catalog = await widget.service.getExercises();
+      if (!mounted) return;
+      setState(() {
+        _catalogById = {for (final item in catalog) item.id: item};
+      });
+    } catch (_) {
+      // Catalog lookup enriches anatomy & guide links without blocking the plan.
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
-      _plan = null;
+      _loading = true;
       _error = null;
+      _actionError = null;
     });
     try {
-      final plan = await widget.service.getPlan(widget.id);
-      if (mounted) setState(() => _plan = plan);
+      if (widget.id != null) {
+        final plan = await widget.service.getPlan(widget.id!);
+        if (mounted) {
+          setState(() {
+            _plan = plan;
+            _archivedPlans = const [];
+          });
+          await _loadCatalog();
+        }
+        return;
+      }
+
+      final plans = await widget.service.getPlans(widget.memberId!);
+      final visible = plans
+          .where(
+            (p) => widget.service is! CoachTrainingApi || p.status != 'DRAFT',
+          )
+          .toList();
+      final archived = visible.where((p) => p.status == 'ARCHIVED').toList();
+      TrainingPlan? current =
+          visible.where((p) => p.status == 'ACTIVE').firstOrNull ??
+          (widget.service is! CoachTrainingApi
+              ? visible.where((p) => p.status == 'DRAFT').firstOrNull
+              : null);
+      if (current != null) {
+        final baseCurrent = current;
+        try {
+          current = await widget.service.getPlan(baseCurrent.id);
+        } catch (_) {
+          if (baseCurrent.days.isEmpty) rethrow;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _plan = current;
+          _archivedPlans = archived;
+        });
+        if (current != null) {
+          await _loadCatalog();
+        }
+      }
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
       if (mounted) setState(() => _error = 'Không tải được giáo trình.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _edit() async {
+  Future<void> _create() async {
+    if (widget.readOnly || _plan != null || widget.memberId == null) return;
+    final saved = await MetaGymNavigation.pushOnce<String>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachPlanFormPage(
+          memberId: widget.memberId!,
+          memberName: widget.memberName,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+          service: widget.service,
+        ),
+      ),
+    );
+    if (saved != null && mounted) await _load();
+  }
+
+  Future<void> _edit({
+    int? initialWeekday,
+    TrainingSessionPeriod? addSessionWithPeriod,
+  }) async {
     final plan = _plan;
     if (widget.readOnly ||
         plan == null ||
@@ -78,6 +160,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
           useSolidGlassFallback: widget.useSolidGlassFallback,
           plan: plan,
           service: widget.service,
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
         ),
       ),
     );
@@ -85,7 +169,13 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   }
 
   Future<void> _publish() async {
-    if (widget.readOnly || _busy || _plan?.status != 'DRAFT') return;
+    final planId = _plan?.id ?? widget.id;
+    if (widget.readOnly ||
+        _busy ||
+        planId == null ||
+        _plan?.status != 'DRAFT') {
+      return;
+    }
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
@@ -144,7 +234,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
       _actionError = null;
     });
     try {
-      await widget.service.publish(widget.id);
+      await widget.service.publish(planId);
       if (mounted) await _load();
     } on ApiException catch (error) {
       if (mounted) {
@@ -163,19 +253,173 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     }
   }
 
+  String _formatIsoShort(String raw) {
+    final parts = raw.trim().split('T').first.split('-');
+    if (parts.length == 3) return '${parts[2]}/${parts[1]}/${parts[0]}';
+    return raw;
+  }
+
+  String _formatPlanRange(TrainingPlan plan) {
+    if (plan.startDate != null && plan.endDate != null) {
+      return '${_formatIsoShort(plan.startDate!)} – ${_formatIsoShort(plan.endDate!)}';
+    }
+    if (plan.startDate != null) {
+      return 'Bắt đầu: ${_formatIsoShort(plan.startDate!)}';
+    }
+    return '';
+  }
+
+  Future<void> _openArchivedSheet() async {
+    if (_archivedPlans.isEmpty) return;
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final selected = await MetaGymNavigation.showSheetOnce<TrainingPlan>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        decoration: BoxDecoration(
+          color: isLight ? colors.surface : colors.overlayGlass,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(MetaGymTheme.radiusGlassDock),
+          ),
+          border: Border(
+            top: BorderSide(color: colors.overlayGlassBorder, width: 1.1),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 10),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.borderStrong,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Lịch sử giáo trình',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Chọn bản lưu trữ để xem lại (chỉ đọc)',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+                    itemCount: _archivedPlans.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (_, index) {
+                      final archived = _archivedPlans[index];
+                      final range = _formatPlanRange(archived);
+                      return MetaGymGlassCard(
+                        solid: widget.useSolidGlassFallback,
+                        padding: const EdgeInsets.all(14),
+                        onTap: () => Navigator.of(sheetContext).pop(archived),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    archived.title.trim().isNotEmpty
+                                        ? archived.title.trim()
+                                        : 'Giáo trình phiên bản ${archived.version}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    range.isNotEmpty
+                                        ? 'Lưu trữ · Phiên bản ${archived.version} · $range'
+                                        : 'Lưu trữ · Phiên bản ${archived.version}',
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 12,
+                                      fontFeatures: MetaGymTheme.tabularFigures,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 20,
+                              color: colors.textSecondary,
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await MetaGymNavigation.pushOnce<void>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachPlanDetailPage(
+          id: selected.id,
+          service: widget.service,
+          memberId: widget.memberId,
+          memberName: widget.memberName,
+          readOnly: true,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeader(
     BuildContext context,
     MetaGymColors colors, {
-    required bool canEdit,
+    required bool showHistory,
   }) {
     final canPop = Navigator.of(context).canPop();
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final memberTag = widget.memberName?.trim();
-    final eyebrow = memberTag != null && memberTag.isNotEmpty
-        ? 'GIÁO ÁN TẬP · ${memberTag.toUpperCase()}'
-        : 'GIÁO ÁN TẬP LUYỆN';
 
     return Padding(
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
@@ -191,45 +435,27 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eyebrow,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.primaryText,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Chi tiết giáo trình',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    height: 1.2,
-                  ),
-                ),
-              ],
+            child: Text(
+              'Giáo án tập luyện',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+                height: 1.2,
+              ),
             ),
           ),
-          if (canEdit) ...[
+          if (showHistory) ...[
             const SizedBox(width: 8),
             MetaGymCircleIconButton(
-              key: const Key('plan-detail-header-edit'),
-              svgAsset: MetaGymIcons.commonEdit,
-              icon: Icons.edit_outlined,
-              tooltip: 'Chỉnh sửa',
-              onTap: _busy ? null : _edit,
+              key: const Key('plan-detail-header-history'),
+              svgAsset: MetaGymIcons.workoutHistory,
+              icon: Icons.history_rounded,
+              tooltip: 'Lịch sử giáo trình (${_archivedPlans.length})',
+              onTap: _busy ? null : _openArchivedSheet,
             ),
           ],
         ],
@@ -242,6 +468,13 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
     final plan = _plan;
+    final showHistory = widget.id == null && _archivedPlans.isNotEmpty;
+    final canCreate =
+        !_loading &&
+        !widget.readOnly &&
+        _error == null &&
+        plan == null &&
+        widget.memberId != null;
     final canEditActive =
         !widget.readOnly &&
         plan != null &&
@@ -252,8 +485,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
         plan != null &&
         widget.service is! CoachTrainingApi &&
         plan.status == 'DRAFT';
-    final canEdit = canEditActive || canEditOrPublishDraft;
-    final showBottomBar = canEdit || _actionError != null;
+    final showBottomBar =
+        canCreate || canEditActive || canEditOrPublishDraft || _actionError != null;
     final media = MediaQuery.paddingOf(context);
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
@@ -271,13 +504,21 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
               bottom: false,
               child: Column(
                 children: [
-                  _buildHeader(context, colors, canEdit: canEdit),
+                  _buildHeader(context, colors, showHistory: showHistory),
                   Expanded(
-                    child: plan == null && _error == null
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
+                    child: _loading && plan == null && _error == null
+                        ? ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              4,
+                              gutter,
+                              media.bottom + 36,
                             ),
+                            children: [
+                              MetaGymCalendarPageSkeleton(
+                                solid: widget.useSolidGlassFallback,
+                              ),
+                            ],
                           )
                         : Column(
                             children: [
@@ -303,12 +544,75 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                           onPressed: _load,
                                           expand: true,
                                         ),
+                                        if (plan != null)
+                                          const SizedBox(height: 12),
                                       ],
                                       if (plan != null)
                                         TrainingPlanContent(
                                           plan: plan,
+                                          memberName: widget.memberName,
+                                          catalogById: _catalogById,
                                           useSolidGlassFallback:
                                               widget.useSolidGlassFallback,
+                                          onAddSessionForDate:
+                                              (canEditActive ||
+                                                  canEditOrPublishDraft)
+                                              ? (date, suggestedPeriod) => _edit(
+                                                  initialWeekday: date.weekday,
+                                                  addSessionWithPeriod:
+                                                      suggestedPeriod,
+                                                )
+                                              : null,
+                                        )
+                                      else if (_error == null)
+                                        MetaGymGlassCard(
+                                          solid: widget.useSolidGlassFallback,
+                                          padding: const EdgeInsets.all(22),
+                                          child: Column(
+                                            children: [
+                                              Container(
+                                                width: 52,
+                                                height: 52,
+                                                decoration: BoxDecoration(
+                                                  color: colors.metricPanelBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(14),
+                                                  border: Border.all(
+                                                    color:
+                                                        colors.metricPanelBorder,
+                                                  ),
+                                                ),
+                                                alignment: Alignment.center,
+                                                child: MetaGymIcon(
+                                                  MetaGymIcons.emptyWorkout,
+                                                  size: 26,
+                                                  color: colors.textSecondary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 12),
+                                              Text(
+                                                'Chưa có giáo trình tập luyện',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color: colors.textPrimary,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                widget.readOnly
+                                                    ? 'Hội viên này hiện chưa có giáo trình đang áp dụng.'
+                                                    : 'Nhấn "Tạo giáo trình" bên dưới để thiết lập lịch tập và bài tập chi tiết cho hội viên.',
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  color: colors.textSecondary,
+                                                  fontSize: 13,
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                     ],
                                   ),
@@ -316,16 +620,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                               ),
                               if (showBottomBar)
                                 Container(
-                                  decoration: BoxDecoration(
-                                    color: isLight
-                                        ? colors.surface
-                                        : colors.overlayGlass,
-                                    border: Border(
-                                      top: BorderSide(
-                                        color: colors.overlayGlassBorder,
-                                      ),
-                                    ),
-                                  ),
+                                  width: double.infinity,
+                                  color: Colors.transparent,
                                   child: SafeArea(
                                     top: false,
                                     child: Padding(
@@ -341,6 +637,15 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                           if (_actionError != null)
                                             CoachingErrorBanner(
                                               message: _actionError!,
+                                            ),
+                                          if (canCreate)
+                                            CoachingPrimaryButton(
+                                              key: const Key(
+                                                'plan-detail-create-btn',
+                                              ),
+                                              label: 'Tạo giáo trình',
+                                              icon: Icons.add_rounded,
+                                              onPressed: _busy ? null : _create,
                                             ),
                                           if (canEditActive)
                                             CoachingPrimaryButton(

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_motion.dart';
 
 /// Prevents rapid repeated taps from pushing the same declarative route twice.
-/// The in-flight route remains locked until it is popped from the stack.
+/// The source route must be current, with a short lock while the push is queued.
 abstract final class MetaGymNavigation {
   static final Expando<Set<String>> _pendingPaths = Expando('MetaGym routes');
   static final Expando<bool> _openingRoutes = Expando('MetaGym detail routes');
@@ -101,13 +102,18 @@ abstract final class MetaGymNavigation {
 
   static Future<T?> pushPathOnce<T>(BuildContext context, String path) async {
     final router = GoRouter.of(context);
-    if (router.state.uri.toString() == path) return null;
+    final source = ModalRoute.of(context);
+    if (source != null && !source.isCurrent) return null;
 
     final paths = _pendingPaths[router] ??= <String>{};
     if (!paths.add(path)) return null;
 
     try {
-      return await router.push<T>(path);
+      final result = router.push<T>(path);
+      // A route may be removed by redirect/go rather than popped. Do not retain
+      // a lock for the lifetime of its result Future (or a stale router state).
+      WidgetsBinding.instance.addPostFrameCallback((_) => paths.remove(path));
+      return await result;
     } finally {
       paths.remove(path);
     }
@@ -135,13 +141,10 @@ class MetaGymPageRoute<T> extends MaterialPageRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    return super.buildTransitions(
-      context,
-      animation,
-      secondaryAnimation,
-      child,
-    );
-  }
+  ) => MetaGymPageTransitionsBuilder.buildTransition(
+    context,
+    animation,
+    secondaryAnimation,
+    child,
+  );
 }

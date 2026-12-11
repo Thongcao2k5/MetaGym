@@ -75,7 +75,6 @@ void main() {
             );
 
             // Preview header & sections
-            expect(find.text('META GYM'), findsOneWidget);
             expect(find.text('Thông báo'), findsOneWidget);
             expect(find.text('Đọc tất cả'), findsOneWidget);
             expect(find.text('Hôm nay'), findsOneWidget);

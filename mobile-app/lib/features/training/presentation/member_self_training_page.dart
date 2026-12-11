@@ -496,6 +496,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
     final palette = _palette;
     return Scaffold(
       backgroundColor: palette.canvas,
+      extendBody: true,
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
@@ -848,18 +849,10 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
 
   Widget? _bottomActionDock() {
     if (_loading || _error != null || !_canEdit || _editing) return null;
-    final palette = _palette;
-    final colors = MetaGymColors.of(context);
     final hasPlans = _dayPlans.isNotEmpty;
     return Container(
-      decoration: BoxDecoration(
-        color: _isLight
-            ? colors.surface.withValues(alpha: 0.96)
-            : const Color(0xEC161920),
-        border: Border(
-          top: BorderSide(color: palette.borderSolid, width: 1),
-        ),
-      ),
+      width: double.infinity,
+      color: Colors.transparent,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: SafeArea(
         top: false,

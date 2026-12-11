@@ -162,7 +162,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CoachPlanDetailPage), findsOneWidget);
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
-      expect(find.byKey(const Key('plan-detail-header-edit')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
       expect(find.text('Chỉnh sửa giáo trình'), findsOneWidget);
 
       // 3. Fresh ACTIVE member -> open ARCHIVED plan -> detail is read-only
@@ -193,6 +193,75 @@ void main() {
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
       expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'CoachPlanDetailPage(memberId) loads ACTIVE plan directly, opens ARCHIVED history sheet read-only, and renders empty state + Create CTA when no plans exist',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final adapter = _Capi06MockAdapter();
+      final api = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      final service = CoachTrainingApi(api);
+
+      // 1. Direct memberId mode: loads ACTIVE plan directly, hides Bữa ăn/Lịch ăn, shows History icon
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: MetaGymTheme.dark,
+          home: CoachPlanDetailPage(
+            memberId: 'member-1',
+            memberName: 'Nguyễn Thanh Bình',
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Giáo án V2 Active'), findsNothing);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.text('Bữa ăn'), findsNothing);
+      expect(find.text('Lịch ăn'), findsNothing);
+      expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
+      expect(find.byKey(const Key('plan-detail-edit-active-btn')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-history')), findsOneWidget);
+
+      // Open ARCHIVED history sheet and open read-only archived plan
+      await tester.tap(find.byKey(const Key('plan-detail-header-history')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lịch sử giáo trình'), findsOneWidget);
+      expect(find.text('Giáo án V1 Archived'), findsOneWidget);
+
+      await tester.tap(find.text('Giáo án V1 Archived'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ngày 1'), findsOneWidget);
+      expect(find.textContaining('Barbell Squat'), findsOneWidget);
+      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+      expect(find.byKey(const Key('plan-detail-create-btn')), findsNothing);
+
+      // 2. Empty plans -> renders empty state + Tạo giáo trình CTA, hides history button
+      adapter.emptyPlans = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: MetaGymTheme.dark,
+          home: CoachPlanDetailPage(
+            memberId: 'member-empty',
+            memberName: 'Trần Minh Anh',
+            service: service,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chưa có giáo trình tập luyện'), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-create-btn')), findsOneWidget);
+      expect(find.byKey(const Key('plan-detail-header-history')), findsNothing);
     },
   );
 
@@ -229,25 +298,16 @@ void main() {
           )
           .first;
 
-      await tester.enterText(
-        find.byKey(const Key('plan-title')),
-        'Giáo án V2 Chân & Mông',
-      );
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('day-date-0')),
-        200,
-        scrollable: listFinder,
-      );
-      await tester.tap(find.byKey(const Key('day-date-0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
+      expect(find.text('Thông tin giáo trình'), findsNothing);
+      expect(find.byKey(const Key('plan-title')), findsNothing);
+      expect(find.byKey(const Key('plan-goal')), findsNothing);
+
       await tester.scrollUntilVisible(
         find.byKey(const Key('day-title-0')),
         200,
         scrollable: listFinder,
       );
-      await tester.enterText(find.byKey(const Key('day-title-0')), 'Ngày 1 Chân');
+      await tester.enterText(find.byKey(const Key('day-title-0')), 'Chân & Mông');
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('exercise-choice-0-0')),
@@ -259,20 +319,6 @@ void main() {
       await tester.tap(find.text('Barbell Squat').last);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('exercise-reps-0-0')), '10');
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('day-meal-0-0')),
-        200,
-        scrollable: listFinder,
-      );
-      await tester.enterText(
-        find
-            .descendant(
-              of: find.byKey(const Key('day-meal-0-0')),
-              matching: find.byType(TextField),
-            )
-            .at(1),
-        'Ức gà và cơm',
-      );
 
       await tester.scrollUntilVisible(
         find.text('Lưu giáo trình'),
@@ -285,15 +331,22 @@ void main() {
       expect(adapter.legacyWriteHits, isEmpty);
       expect(adapter.savedCurrentPayloads.length, 1);
       final sent = adapter.savedCurrentPayloads.first;
-      expect(sent['title'], 'Giáo án V2 Chân & Mông');
+      expect(sent['title'], 'Giáo trình Nguyễn Thanh Bình');
+      expect(sent['startDate'], isNull);
+      expect(sent['endDate'], isNull);
       final days = sent['days'] as List;
-      expect((days.first as Map)['exercises'][0]['exerciseId'], 'ex-squat');
+      final firstDay = days.first as Map;
+      expect(firstDay['dayNumber'], 1);
+      expect(firstDay['scheduledDate'], isNull);
+      expect(firstDay['meals'], isNull);
+      expect(firstDay['exercises'][0]['exerciseId'], 'ex-squat');
     },
   );
 }
 
 class _Capi06MockAdapter implements HttpClientAdapter {
   bool failGetPlans = false;
+  bool emptyPlans = false;
   final List<Map<String, dynamic>> savedCurrentPayloads = [];
   final List<String> legacyWriteHits = [];
 
@@ -328,6 +381,9 @@ class _Capi06MockAdapter implements HttpClientAdapter {
           503,
           headers: {Headers.contentTypeHeader: ['application/json']},
         );
+      }
+      if (emptyPlans) {
+        return _ok(<Object>[]);
       }
       return _ok([
         {

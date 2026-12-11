@@ -585,9 +585,18 @@ function buildEntitlementSummaryHtml({ summary, rows, statusFilter, expiringWith
   </div>`;
 }
 
-export async function renderPlansPage({ root, params, shell }) {
+export async function renderPlansPage({
+  root,
+  params,
+  shell,
+  hostSection = null,
+  topTabsHtml = '',
+  topbarActionsOverride = null,
+  onTopbarMount = null,
+  urlTabValue = 'entitlements',
+}) {
   const tab = params?.get('tab') === 'entitlements' ? 'entitlements' : 'catalog';
-  const section = tab === 'entitlements' ? 'plan-entitlements' : 'plans';
+  const section = hostSection || (tab === 'entitlements' ? 'plan-entitlements' : 'plans');
   const search = params?.get('search') || '';
   const statusFilter = params?.get('status') || '';
   const rawExpiring = params?.get('expiringWithinDays');
@@ -649,9 +658,11 @@ export async function renderPlansPage({ root, params, shell }) {
       </button>
     </form>`);
 
-  const topbarActionsHtml = tab === 'catalog'
-    ? `<button type="button" class="btn btn-primary" id="create-plan">${icon('plus', 16)} Tạo gói Gym</button>`
-    : '';
+  const topbarActionsHtml = topbarActionsOverride !== null
+    ? topbarActionsOverride
+    : (tab === 'catalog'
+      ? `<button type="button" class="btn btn-primary" id="create-plan">${icon('plus', 16)} Tạo gói Gym</button>`
+      : '');
 
   const loadingTopHtml = tab === 'catalog'
     ? snapshotBannerHtml
@@ -660,7 +671,7 @@ export async function renderPlansPage({ root, params, shell }) {
   shell({
     section,
     topbarActionsHtml,
-    contentHtml: `<div class="stack-20">${loadingTopHtml}${buildFilterHtml(false)}${renderTableSkeleton(5)}</div>`,
+    contentHtml: `<div class="stack-20">${topTabsHtml}${loadingTopHtml}${buildFilterHtml(false)}${renderTableSkeleton(5)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {
@@ -686,7 +697,7 @@ export async function renderPlansPage({ root, params, shell }) {
     if (nextPageSize !== 10) nextParams.set('pageSize', String(nextPageSize));
 
     updateQuery({
-      tab: nextTab !== 'catalog' ? nextTab : null,
+      tab: nextTab !== 'catalog' ? urlTabValue : null,
       search: nextSearch || null,
       status: nextStatus || null,
       expiringWithinDays: nextTab === 'entitlements' && nextExpiring !== '' ? String(nextExpiring) : null,
@@ -695,7 +706,16 @@ export async function renderPlansPage({ root, params, shell }) {
       pageSize: nextPageSize !== 10 ? nextPageSize : null,
     }, { replace: true });
 
-    return renderPlansPage({ root, params: nextParams, shell });
+    return renderPlansPage({
+      root,
+      params: nextParams,
+      shell,
+      hostSection,
+      topTabsHtml,
+      topbarActionsOverride,
+      onTopbarMount,
+      urlTabValue,
+    });
   };
 
   try {
@@ -887,6 +907,7 @@ export async function renderPlansPage({ root, params, shell }) {
       : '';
 
     const contentHtml = `<div class="stack-20">
+      ${topTabsHtml}
       ${tab === 'catalog' ? snapshotBannerHtml : summaryStripHtml}
       ${buildFilterHtml(rows.length > 0)}
       ${tableHtml}
@@ -897,6 +918,9 @@ export async function renderPlansPage({ root, params, shell }) {
       contentHtml,
       topbarActionsHtml,
     });
+    if (typeof onTopbarMount === 'function') {
+      onTopbarMount(root);
+    }
 
     const debouncedSearch = debounce(() => reloadWith({ page: 1 }), 280);
     const searchInput = root.querySelector('#plans-search');
