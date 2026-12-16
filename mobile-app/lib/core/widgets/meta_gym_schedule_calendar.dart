@@ -104,7 +104,7 @@ class MetaGymScheduleCalendar extends StatelessWidget {
     this.footer,
     this.wrapInHeroCard = true,
     this.selectorKey,
-    this.weekEyebrow = 'TUẦN HIỆN TẠI',
+    this.weekEyebrow,
     this.monthEyebrow = 'THEO THÁNG',
     super.key,
   });
@@ -123,8 +123,19 @@ class MetaGymScheduleCalendar extends StatelessWidget {
   final Widget? footer;
   final bool wrapInHeroCard;
   final Key? selectorKey;
-  final String weekEyebrow;
+  final String? weekEyebrow;
   final String monthEyebrow;
+
+  String _resolvedWeekEyebrow(DateTime selected, DateTime todayOnly) {
+    if (weekEyebrow != null) return weekEyebrow!;
+    final selectedMon = selected.subtract(Duration(days: selected.weekday - 1));
+    final currentMon = todayOnly.subtract(Duration(days: todayOnly.weekday - 1));
+    final diffDays = selectedMon.difference(currentMon).inDays;
+    if (diffDays == 0) return 'TUẦN HIỆN TẠI';
+    if (diffDays == 7) return 'TUẦN SAU';
+    if (diffDays == -7) return 'TUẦN TRƯỚC';
+    return 'THEO TUẦN';
+  }
 
   String _periodLabel(List<DateTime> days, DateTime selected) {
     if (mode == MetaGymCalendarMode.month) {
@@ -200,7 +211,9 @@ class MetaGymScheduleCalendar extends StatelessWidget {
                   : CrossAxisAlignment.center,
               children: [
                 Text(
-                  mode == MetaGymCalendarMode.week ? weekEyebrow : monthEyebrow,
+                  mode == MetaGymCalendarMode.week
+                      ? _resolvedWeekEyebrow(selected, todayOnly)
+                      : monthEyebrow,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -481,7 +494,9 @@ class MetaGymScheduleCalendar extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: expand ? 6 : 10, vertical: 4),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? MetaGymTheme.brandOrange : Colors.transparent,
+            color: active
+                ? MetaGymTheme.brandOrangeAccessible
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
@@ -544,27 +559,24 @@ class MetaGymScheduleCalendar extends StatelessWidget {
           margin: const EdgeInsets.all(1.5),
           padding: EdgeInsets.symmetric(vertical: showNumber ? 3 : 4),
           decoration: BoxDecoration(
-            gradient: isSelected
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFFFF6E48), MetaGymTheme.brandOrange],
-                  )
-                : null,
-            color: isSelected ? null : palette.metricPanelBg,
+            color: isSelected
+                ? MetaGymTheme.brandOrangeAccessible
+                : palette.metricPanelBg,
             borderRadius: BorderRadius.circular(11),
             border: Border.all(
               width: isToday && !isSelected ? 1.25 : 1,
               color: isSelected
-                  ? MetaGymTheme.brandOrange
+                  ? MetaGymTheme.brandOrangeAccessible
                   : isToday
-                  ? MetaGymTheme.brandOrange.withValues(alpha: 0.65)
+                  ? palette.primaryText.withValues(alpha: 0.7)
                   : palette.metricPanelBorder,
             ),
             boxShadow: isSelected
                 ? [
                     BoxShadow(
-                      color: MetaGymTheme.brandOrange.withValues(alpha: 0.25),
+                      color: MetaGymTheme.brandOrangeAccessible.withValues(
+                        alpha: 0.25,
+                      ),
                       blurRadius: 8,
                       offset: const Offset(0, 2),
                     ),

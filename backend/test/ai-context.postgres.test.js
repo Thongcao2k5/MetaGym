@@ -18,11 +18,15 @@ for (const provider of ['openai', 'gemini']) {
         Array.from({ length: 9 }, () => randomUUID());
       const users = [member, other, coach];
       const plans = [plan, otherPlan, draft];
+      const [mealGuide, otherMealGuide, draftMealGuide, archivedMealGuide, food] =
+        Array.from({ length: 5 }, () => randomUUID());
       const secret = 'ai-context-local-integration-test-secret';
       const requests = [];
       let providerFails = false;
       let quotaExceeded = false;
       let scope = 'GYM';
+      const webCalls = [];
+      let webFails = false;
       const responder = createAiResponderFromEnv({ AI_PROVIDER: provider,
         OPENAI_API_KEY: 'fake-key', OPENAI_MODEL: 'fixture',
         GEMINI_API_KEY: 'fake-gemini-key', GEMINI_MODEL: 'gemini-3.8-flash' },
@@ -33,7 +37,7 @@ for (const provider of ['openai', 'gemini']) {
           if (providerFails) throw new Error('Simulated provider outage');
           if (quotaExceeded) return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 });
           const scopedAnswer = JSON.stringify({ scope, answer: scope === 'OUT_OF_SCOPE'
-            ? 'OFF_TOPIC_ANSWER_MUST_NOT_BE_SAVED' : `Tư vấn ${requests.length}` });
+            ? 'OFF_TOPIC_ANSWER_MUST_NOT_BE_SAVED' : `Tư vấn ${requests.length}${requests.at(-1).input[0].content.includes('"status":"FOUND"') ? ' [S1]' : ''}` });
           const payload = provider === 'gemini' ? {
             responseId: `response-${requests.length}`,
             candidates: [{ finishReason: 'STOP', content: { role: 'model',
@@ -45,7 +49,13 @@ for (const provider of ['openai', 'gemini']) {
           };
           return new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } });
         });
-      const server = createApp({ database, jwtSecret: secret, aiResponder: responder }).listen(0, '127.0.0.1');
+      const server = createApp({ database, jwtSecret: secret, aiResponder: responder, aiWebSearcher: async (query) => {
+        webCalls.push(query);
+        if (webFails) throw new Error('PRIVATE_SEARCH_FAILURE');
+        return { status: 'FOUND', searchedAt: '2026-12-11T03:00:00Z', sources: [
+          { id: 'S1', title: 'Public protein review', url: 'https://example.org/protein-review', excerpt: 'Public training evidence' },
+        ] };
+      } }).listen(0, '127.0.0.1');
       await new Promise((resolve) => server.once('listening', resolve));
       t.after(async () => {
         await new Promise((resolve) => server.close(resolve));
@@ -62,6 +72,11 @@ for (const provider of ['openai', 'gemini']) {
           await database.query('DELETE FROM training_plans WHERE member_id = ANY($1::uuid[])', [users]);
           await database.query('DELETE FROM training_sessions WHERE member_id = ANY($1::uuid[])', [users]);
           await database.query('DELETE FROM member_self_training_days WHERE member_id = ANY($1::uuid[])', [users]);
+          await database.query('DELETE FROM meal_logs WHERE member_id = ANY($1::uuid[])', [users]);
+          await database.query('DELETE FROM member_nutrition_days WHERE member_id = ANY($1::uuid[])', [users]);
+          await database.query('DELETE FROM nutrition_guide_revisions WHERE member_id = ANY($1::uuid[])', [users]);
+          await database.query('DELETE FROM nutrition_guides WHERE member_id = ANY($1::uuid[])', [users]);
+          await database.query('DELETE FROM nutrition_foods WHERE id=$1', [food]);
           await database.query('DELETE FROM coach_relationships WHERE member_id = ANY($1::uuid[])', [users]);
           await database.query('DELETE FROM exercises WHERE id = $1', [exercise]);
           await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [users]);
@@ -124,6 +139,38 @@ for (const provider of ['openai', 'gemini']) {
       }
       await database.query(`INSERT INTO workout_logs(id,member_id,performed_at,duration_minutes,completion_level,notes)
         VALUES($1,$2,now() - interval '1 day',45,80,'Buổi đã hoàn thành')`, [randomUUID(), member]);
+      await database.query("INSERT INTO nutrition_foods(id,name,kcal_per_100g) VALUES($1,'APP_CATALOG_RICE',130)", [food]);
+      for (const [id, owner, relation, title, status, version] of [
+        [mealGuide, member, relationship, 'APP_CURRENT_MENU', 'ACTIVE', 1],
+        [otherMealGuide, other, otherRelationship, 'OTHER_PRIVATE_MENU', 'ACTIVE', 1],
+        [draftMealGuide, member, relationship, 'UNPUBLISHED_MENU', 'DRAFT', 2],
+        [archivedMealGuide, member, relationship, 'ARCHIVED_MENU', 'ARCHIVED', 3],
+      ]) await database.query(`INSERT INTO nutrition_guides
+        (id,member_id,relationship_id,coach_id,title,content,status,version,published_at,archived_at,meal_items)
+        VALUES($1,$2,$3,$4,$5,'APP_MENU_NOTES',$6::varchar,$7,
+          CASE WHEN $6::varchar <> 'DRAFT' THEN now() END,
+          CASE WHEN $6::varchar = 'ARCHIVED' THEN now() END,$8::jsonb)`,
+      [id, owner, relation, coach, title, status, version, JSON.stringify([
+        { day: 1, meal: 'LUNCH', foodId: food, foodName: 'OLD_FOOD_LABEL', grams: 150, kcalPer100g: 99 },
+      ])]);
+      for (const [owner, offset, label, catalog] of [
+        [member, 0, 'APP_EATEN_RICE', true], [member, -1, 'APP_UNKNOWN_CALORIES', false],
+        [member, -6, 'APP_SEVEN_DAY_BOUNDARY', false],
+        [member, -7, 'OUT_OF_RANGE_MEAL', false], [member, 1, 'FUTURE_MEAL', false],
+        [other, 0, 'OTHER_PRIVATE_MEAL', false],
+      ]) await database.query(`INSERT INTO meal_logs
+        (id,member_id,eaten_at,meal_type,meal_name,food_id,quantity,unit,kcal_per_100g,notes)
+        VALUES($1,$2,(($3::int + (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)::timestamp
+          AT TIME ZONE 'Asia/Ho_Chi_Minh'),'LUNCH',$4,$5,200,'g',50,'APP_MEAL_NOTE')`,
+      [randomUUID(), owner, offset, label, catalog ? food : null]);
+      for (const [owner, label] of [[member, 'APP_DAY_SNAPSHOT'], [other, 'OTHER_PRIVATE_SNAPSHOT']]) {
+        await database.query(`INSERT INTO member_nutrition_days(member_id,log_date,plan_snapshot)
+          VALUES($1,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1,
+            jsonb_build_object('revisionId','PRIVATE_REVISION','title',$2::text,'items',
+              jsonb_build_array(jsonb_build_object('foodId',$3::text,'foodName','APP_HISTORICAL_FOOD',
+                'day',extract(isodow FROM (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1),
+                'meal','LUNCH','grams',100,'kcalPer100g',80))))`, [owner, label, food]);
+      }
       const tokens = Object.fromEntries(users.map((id) => [id, jwt.sign(
         { role: id === coach ? 'COACH' : 'MEMBER', sessionVersion: 0 }, secret,
         { subject: id, audience: 'meta-gym-clients', issuer: 'meta-gym-api', expiresIn: 3600 },
@@ -145,6 +192,21 @@ for (const provider of ['openai', 'gemini']) {
       const firstAnswer = await call(`${conversation}/messages`, { method: 'POST', body: firstQuestion });
       assert.equal(firstAnswer.status, 201);
       assert.equal(firstAnswer.body.data.reply.provider, provider.toUpperCase());
+      const nutrition = JSON.parse(requests[0].input[0].content.split('\n')[1]).nutrition;
+      assert.equal(nutrition.activePlan.title, 'APP_CURRENT_MENU');
+      assert.equal(nutrition.activePlan.items[0].foodName, 'APP_CATALOG_RICE');
+      assert.equal(nutrition.activePlan.items[0].kcalPer100g, 130, 'Current plan uses the app catalog');
+      assert.equal(nutrition.entries.length, 3);
+      assert.ok(nutrition.entries.some((entry) => entry.mealName === 'APP_SEVEN_DAY_BOUNDARY'));
+      assert.equal(nutrition.entries.find((entry) => entry.mealName === 'APP_EATEN_RICE').calories, 100,
+        'Recorded energy uses frozen kcal, not the current food catalog');
+      assert.equal(nutrition.entries.find((entry) => entry.mealName === 'APP_UNKNOWN_CALORIES').calories, null);
+      assert.equal(nutrition.days[0].plan.title, 'APP_DAY_SNAPSHOT');
+      assert.equal(nutrition.days[0].plan.items[0].kcalPer100g, 80, 'Historical menu keeps its saved values');
+      assert.doesNotMatch(JSON.stringify(nutrition), /OTHER_PRIVATE|UNPUBLISHED|ARCHIVED_MENU|OUT_OF_RANGE|FUTURE_MEAL|PRIVATE_REVISION|foodId|revisionId/);
+      assert.equal(nutrition.entries[0].date, new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date()), 'UTC evening entries belong to the correct VN day');
       if (provider === 'gemini') {
         const metadata = await database.query(`SELECT provider, model_name, input_tokens, output_tokens
           FROM ai_messages WHERE id=$1`, [firstAnswer.body.data.reply.id]);
@@ -191,7 +253,63 @@ for (const provider of ['openai', 'gemini']) {
         body: { clientRequestId: randomUUID(), content: 'Hỗ trợ coach' } })).status, 201);
       assert.match(requests.at(-1).input[0].content, /Strength/);
       assert.doesNotMatch(requests.at(-1).input[0].content, /Giảm mỡ|OTHER_PRIVATE|activePlan|Hạn chế đầu gối/);
+      // New chats must see current app data, even for identical first-turn questions.
+      const askFresh = async () => {
+        const freshConversation = await create();
+        return call(`${freshConversation}/messages`, { method: 'POST',
+          body: { clientRequestId: randomUUID(), content: 'Đánh giá giáo án hiện tại của tôi' } });
+      };
+      const initialCachedAnswer = await askFresh();
+      assert.equal(initialCachedAnswer.status, 201);
+      const beforeCacheHit = requests.length;
+      const repeated = await askFresh();
+      assert.equal(repeated.status, 201);
+      assert.equal(requests.length, beforeCacheHit, 'Unchanged context can reuse its answer');
+      assert.equal(repeated.body.data.reply.content, initialCachedAnswer.body.data.reply.content);
+      for (const [sql, parameters, expected] of [
+        ["UPDATE member_profiles SET health_notes='Đau đầu gối mới cập nhật' WHERE user_id=$1", [member], /Đau đầu gối mới cập nhật/],
+        ["UPDATE member_profiles SET dietary_preferences='Dị ứng sữa' WHERE user_id=$1", [member], /Dị ứng sữa/],
+        ["UPDATE training_plans SET title='Giáo án mới cập nhật' WHERE id=$1", [plan], /Giáo án mới cập nhật/],
+        ["UPDATE member_self_training_days SET title='Lịch cá nhân mới nhất' WHERE member_id=$1", [member], /Lịch cá nhân mới nhất/],
+        ["UPDATE nutrition_guides SET title='APP_MENU_UPDATED' WHERE id=$1", [mealGuide], /APP_MENU_UPDATED/],
+        ["UPDATE meal_logs SET meal_name='APP_MEAL_UPDATED' WHERE member_id=$1", [member], /APP_MEAL_UPDATED/],
+        ["UPDATE member_nutrition_days SET plan_snapshot=jsonb_set(plan_snapshot,'{title}','\"APP_SNAPSHOT_UPDATED\"') WHERE member_id=$1", [member], /APP_SNAPSHOT_UPDATED/],
+      ]) {
+        await database.query(sql, parameters);
+        const callsBefore = requests.length;
+        const freshAnswer = await askFresh();
+        assert.equal(freshAnswer.status, 201);
+        assert.equal(requests.length, callsBefore + 1, 'Changed context must reach the provider');
+        assert.match(requests.at(-1).input[0].content, expected);
+        assert.notEqual(freshAnswer.body.data.reply.content, initialCachedAnswer.body.data.reply.content);
+      }
       // Provider failures are excluded from memory and the same request can recover.
+      const webConversation = await create();
+      const webQuestion = { clientRequestId: randomUUID(), content: 'Tra cứu web và trích nguồn về protein, đối chiếu hồ sơ của tôi' };
+      const webAnswer = await call(`${webConversation}/messages`, { method: 'POST', body: webQuestion });
+      assert.equal(webAnswer.status, 201, JSON.stringify(webAnswer.body));
+      assert.match(webAnswer.body.data.reply.content, /\[1\]\(https:\/\/example.org\/protein-review\)/);
+      assert.equal(webCalls.length, 1);
+      assert.doesNotMatch(webCalls[0], /private|đầu gối|Dị ứng|72/);
+      assert.match(requests.at(-1).input[0].content, /APP_MEAL_UPDATED|Dị ứng sữa/);
+      const callsBeforeRetry = requests.length;
+      const repeatedWeb = await call(`${webConversation}/messages`, { method: 'POST', body: webQuestion });
+      assert.equal(repeatedWeb.body.data.reply.content, webAnswer.body.data.reply.content);
+      assert.equal(webCalls.length, 1);
+      assert.equal(requests.length, callsBeforeRetry);
+      const webHistory = await call(`${webConversation}/messages`);
+      assert.ok(webHistory.body.data.some((message) => message.content === webAnswer.body.data.reply.content));
+      assert.equal((await call(`${webConversation}/messages`, { actor: other, method: 'POST', body: webQuestion })).status, 404);
+      assert.equal(webCalls.length, 1);
+      const freshWeb = await create();
+      assert.equal((await call(`${freshWeb}/messages`, { method: 'POST', body: { ...webQuestion, clientRequestId: randomUUID() } })).status, 201);
+      assert.equal(webCalls.length, 2, 'A new web question must not reuse the chat cache');
+      webFails = true;
+      const unavailable = await call(`${freshWeb}/messages`, { method: 'POST', body: { ...webQuestion, clientRequestId: randomUUID() } });
+      assert.equal(unavailable.status, 201);
+      assert.match(unavailable.body.data.reply.content, /chưa tra cứu được web/);
+      assert.doesNotMatch(unavailable.body.data.reply.content, /https:\/\/|PRIVATE_SEARCH_FAILURE/);
+      webFails = false;
       providerFails = true;
       const retry = { clientRequestId: randomUUID(), content: 'Câu hỏi cần thử lại' };
       assert.equal((await call(`${conversation}/messages`, { method: 'POST', body: retry })).status, 502);

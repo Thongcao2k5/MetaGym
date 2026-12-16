@@ -52,12 +52,14 @@ class MemberSelfTrainingPage extends StatefulWidget {
     this.api,
     this.catalog,
     this.iconStore,
+    this.initialDate,
     super.key,
   });
 
   final MemberSelfTrainingApi? api;
   final CatalogService? catalog;
   final SelfTrainingIconStore? iconStore;
+  final DateTime? initialDate;
 
   @override
   State<MemberSelfTrainingPage> createState() => _MemberSelfTrainingPageState();
@@ -68,7 +70,13 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
   late final MemberSelfTrainingApi _api;
   late final SelfTrainingIconStore _iconStore;
   SyncRevisionBinding? _syncBinding;
-  late DateTime _selected = _today;
+  late DateTime _selected = widget.initialDate == null
+      ? _today
+      : DateTime(
+          widget.initialDate!.year,
+          widget.initialDate!.month,
+          widget.initialDate!.day,
+        );
   final _title = TextEditingController();
   final _notes = TextEditingController();
   final Map<String, List<MemberSelfTrainingDay>> _plans = {};

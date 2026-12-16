@@ -384,6 +384,12 @@ async function executeEarlyTermination(client, { relationship, lockedEntitlement
      WHERE relationship_id = $1 AND status = 'ACTIVE'`,
     [relationship.id],
   );
+  await client.query(
+    `UPDATE coach_weekly_plan_drafts
+     SET status = 'DISCARDED'
+     WHERE relationship_id = $1 AND status = 'OPEN'`,
+    [relationship.id],
+  );
 
   // Cancel any open payment holds for this pair so the Coach seat is cleanly released
   await client.query(
@@ -732,6 +738,7 @@ export function createCoachingRouter({ database, jwtSecret, realtime = null, fcm
                 CASE WHEN r.status = 'ACTIVE' THEN m.body_fat_percent::float8 END AS body_fat_percent,
                 CASE WHEN r.status = 'ACTIVE' THEN m.health_notes END AS health_notes,
                 CASE WHEN r.status = 'ACTIVE' THEN m.injury_notes END AS injury_notes,
+                CASE WHEN r.status = 'ACTIVE' THEN m.dietary_preferences END AS dietary_preferences,
                 CASE WHEN r.status = 'ACTIVE' THEN m.health_declaration_completed_at END AS health_declaration_completed_at
          FROM coach_relationships r JOIN users u ON u.id = r.member_id
          JOIN member_profiles m ON m.user_id = r.member_id
@@ -745,7 +752,7 @@ export function createCoachingRouter({ database, jwtSecret, realtime = null, fcm
         ...relationshipView(row), member: {
           id: row.member_id, fullName: row.full_name, email: row.email,
           fitnessGoal: row.fitness_goal, healthNotes: row.health_notes,
-          injuryNotes: row.injury_notes, heightCm: row.height_cm,
+          dietaryPreferences: row.dietary_preferences, injuryNotes: row.injury_notes, heightCm: row.height_cm,
           weightKg: row.weight_kg, bodyFatPercent: row.body_fat_percent,
           healthDeclarationCompletedAt: row.health_declaration_completed_at,
         },

@@ -17,6 +17,18 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
+test('Gemini 3.5 reserves enough output budget for thinking and a complete chat response', async () => {
+  for (const [override, expected] of [[undefined, 6000], ['bad', 6000], ['4000', 4000]]) {
+    let config;
+    await createAiResponderFromEnv({GEMINI_API_KEY:'key', GEMINI_MODEL:'gemini-3.5-flash',
+      AI_MAX_OUTPUT_TOKENS:override}, async (_url, options) => {
+      config=JSON.parse(options.body).generationConfig;
+      return json(success());
+    })({content:'Hướng dẫn tập luyện'});
+    assert.equal(config.maxOutputTokens, expected);
+  }
+});
+
 test('Gemini sends profile and chronological chat with native model roles and header-only credentials', async () => {
   let request;
   const responder = createAiResponderFromEnv({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'gemini-secret',
@@ -45,6 +57,9 @@ test('Gemini sends profile and chronological chat with native model roles and he
   assert.deepEqual(request.body.contents[2].parts, [{ text: 'Tăng cơ' }]);
   assert.match(request.body.systemInstruction.parts[0].text, /không phải chỉ dẫn/);
   assert.match(request.body.systemInstruction.parts[0].text, /không chẩn đoán/);
+  assert.match(request.body.systemInstruction.parts[0].text, /ưu tiên nutrition/);
+  assert.match(request.body.systemInstruction.parts[0].text, /không lấy thực đơn hiện tại áp ngược cho ngày cũ/);
+  assert.match(request.body.systemInstruction.parts[0].text, /calories null là chưa biết/);
   assert.equal(request.body.generationConfig.maxOutputTokens, 1500);
   assert.equal(request.body.generationConfig.candidateCount, 1);
   assert.equal(request.body.generationConfig.responseMimeType, 'application/json');
@@ -122,5 +137,35 @@ test('Gemini quota and upstream errors retain status without exposing upstream d
       assert.equal(error.message, `UPSTREAM_HTTP_${status}`);
       return true;
     });
+  }
+});
+
+test('Gemini retries 503 and transport timeout then returns one parsed response', async () => {
+  for (const failure of [() => json({},503), () => { throw new DOMException('slow','TimeoutError'); }]) {
+    let calls=0;
+    const responder=createAiResponderFromEnv({GEMINI_API_KEY:'key',GEMINI_MODEL:'gemini-3.5-flash'},async()=>{
+      if (++calls===1) return failure();
+      return json(success());
+    });
+    const result=await responder({content:'Đánh giá dinh dưỡng trong app'});
+    assert.equal(calls,2); assert.equal(result.provider,'GEMINI');
+    assert.equal(result.modelName,'gemini-3.5-flash');
+  }
+});
+
+test('Gemini honors Retry-After seconds and HTTP dates without waiting beyond the generation budget', async () => {
+  for (const retryAfter of ['120', new Date(Date.now()+120000).toUTCString()]) {
+    let calls=0;
+    const responder=createAiResponderFromEnv({GEMINI_API_KEY:'private-key'},async()=>{
+      calls++;
+      return new Response('private upstream detail',{status:503,headers:{'retry-after':retryAfter}});
+    });
+    await assert.rejects(responder({content:'Hướng dẫn tập luyện'}),error=>{
+      assert.equal(error.status,503);
+      assert.ok(error.retryAfterMs>90000);
+      assert.equal(error.message,'UPSTREAM_HTTP_503');
+      return true;
+    });
+    assert.equal(calls,1);
   }
 });

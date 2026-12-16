@@ -10,6 +10,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/plan_exercise_detail_page.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -37,10 +38,16 @@ class TrainingPlanContent extends StatefulWidget {
     this.showMeals = false,
     this.useSolidGlassFallback = false,
     this.onAddSessionForDate,
+    this.onSelectDate,
+    this.weekStart,
+    this.afterCalendar = const [],
     super.key,
   });
 
   final TrainingPlan plan;
+  final ValueChanged<DateTime>? onSelectDate;
+  final String? weekStart;
+  final List<Widget> afterCalendar;
   final String? memberName;
   final Map<String, CatalogItem> catalogById;
   final bool showMeals;
@@ -59,7 +66,8 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
   @override
   void didUpdateWidget(covariant TrainingPlanContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.plan.id != widget.plan.id ||
+    if (oldWidget.weekStart != widget.weekStart ||
+        oldWidget.plan.id != widget.plan.id ||
         oldWidget.plan.days.length != widget.plan.days.length) {
       _selectedDate = _resolveInitialSelectedDate(widget.plan);
     }
@@ -67,6 +75,10 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
 
   DateTime _resolveInitialSelectedDate(TrainingPlan plan) {
     final today = metaGymDateOnly(DateTime.now());
+    if (widget.weekStart != null &&
+        WeeklyPlanDates.weekStartForDate(today) != widget.weekStart) {
+      return DateTime.parse(widget.weekStart!);
+    }
     final activeToday = plan
         .daysForDate(today)
         .any((day) => day.hasWorkoutExercises);
@@ -188,7 +200,13 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
         MetaGymScheduleCalendar(
           selectedDate: _selectedDate,
           mode: _calendarMode,
-          onSelectDate: (date) => setState(() => _selectedDate = date),
+          onSelectDate: (date) {
+            widget.onSelectDate?.call(date);
+            if (widget.weekStart == null ||
+                WeeklyPlanDates.weekStartForDate(date) == widget.weekStart) {
+              setState(() => _selectedDate = date);
+            }
+          },
           onModeChanged: (mode) => setState(() => _calendarMode = mode),
           badgeCountForDay: (day) => plan
               .daysForDate(day)
@@ -197,9 +215,10 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           badgeColorForDay: (_) => colors.success,
           stats: [
             MetaGymCalendarStat(
-              label: _calendarMode == MetaGymCalendarMode.week
-                  ? 'Tuần này'
-                  : 'Tháng này',
+              label: WeeklyPlanDates.statPeriodLabelVi(
+                _selectedDate,
+                isWeekMode: _calendarMode == MetaGymCalendarMode.week,
+              ),
               value: '$activeDaysInPeriod ngày',
               accent: colors.primaryText,
             ),
@@ -216,6 +235,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           ],
         ),
         const SizedBox(height: 12),
+        ...widget.afterCalendar,
         if (selectedDays.isEmpty) ...[
           _buildRestDayCard(colors, plan),
           if (widget.onAddSessionForDate != null) ...[
@@ -257,7 +277,8 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
         );
     return OutlinedButton.icon(
       key: const Key('plan-detail-add-session-btn'),
-      onPressed: () => widget.onAddSessionForDate?.call(_selectedDate, suggested),
+      onPressed: () =>
+          widget.onAddSessionForDate?.call(_selectedDate, suggested),
       style: OutlinedButton.styleFrom(
         foregroundColor: colors.primaryText,
         backgroundColor: colors.metricPanelBg,
@@ -265,9 +286,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
           color: MetaGymTheme.brandOrange.withValues(alpha: 0.48),
         ),
         minimumSize: const Size(double.infinity, 46),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(13),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
       ),
       icon: MetaGymIcon(
         MetaGymIcons.commonAdd,
@@ -919,11 +938,7 @@ class _TrainingPlanContentState extends State<TrainingPlanContent> {
     ),
     child: Text(
       value,
-      style: TextStyle(
-        color: colors.textSecondary,
-        fontSize: 12,
-        height: 1.45,
-      ),
+      style: TextStyle(color: colors.textSecondary, fontSize: 12, height: 1.45),
     ),
   );
 

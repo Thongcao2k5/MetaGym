@@ -324,18 +324,21 @@ class TrainingExercise {
   factory TrainingExercise.fromJson(Object? value) {
     final json = Map<String, dynamic>.from(value as Map);
     return TrainingExercise(
-      exerciseId: json['exerciseId'] as String,
-      exerciseName: json['exerciseName'] as String,
-      displayOrder: json['displayOrder'] as int,
-      sets: json['sets'] as int?,
-      reps: json['reps'] as String?,
-      durationSeconds: json['durationSeconds'] as int?,
-      restSeconds: json['restSeconds'] as int?,
-      weightGuidance: json['weightGuidance'] as String?,
-      notes: json['notes'] as String?,
-      instructions: json['instructions'] as String?,
-      safetyNotes: json['safetyNotes'] as String?,
-      videoUrl: json['videoUrl'] as String?,
+      exerciseId: json['exerciseId']?.toString() ?? '',
+      exerciseName:
+          json['exerciseName']?.toString() ??
+          json['name']?.toString() ??
+          '',
+      displayOrder: (json['displayOrder'] as num?)?.toInt() ?? 1,
+      sets: (json['sets'] as num?)?.toInt(),
+      reps: json['reps']?.toString(),
+      durationSeconds: (json['durationSeconds'] as num?)?.toInt(),
+      restSeconds: (json['restSeconds'] as num?)?.toInt(),
+      weightGuidance: json['weightGuidance']?.toString(),
+      notes: json['notes']?.toString(),
+      instructions: json['instructions']?.toString(),
+      safetyNotes: json['safetyNotes']?.toString(),
+      videoUrl: json['videoUrl']?.toString(),
     );
   }
 
@@ -496,6 +499,8 @@ class TrainingPlan {
     this.relationshipId,
     this.coachId,
     this.goal,
+    this.aiReviewNotes,
+    this.weekStart,
     this.startDate,
     this.endDate,
     this.publishedAt,
@@ -512,6 +517,8 @@ class TrainingPlan {
       relationshipId: json['relationshipId'] as String?,
       coachId: json['coachId'] as String?,
       goal: json['goal'] as String?,
+      aiReviewNotes: json['aiReviewNotes'] as String?,
+      weekStart: json['weekStart'] as String?,
       startDate: json['startDate'] as String?,
       endDate: json['endDate'] as String?,
       publishedAt: json['publishedAt'] as String?,
@@ -528,6 +535,8 @@ class TrainingPlan {
   final String? relationshipId;
   final String? coachId;
   final String? goal;
+  final String? aiReviewNotes;
+  final String? weekStart;
   final String? startDate;
   final String? endDate;
   final String? publishedAt;
@@ -560,6 +569,22 @@ class TrainingPlan {
     if (explicitMatches.isNotEmpty) {
       explicitMatches.sort(compareSessionsChronologically);
       return explicitMatches;
+    }
+    // If plan is scoped to a specific weekStart (Mon..Sun), never leak its days into other weeks.
+    final scopedStart = weekStart != null && weekStart!.length >= 10
+        ? DateTime.tryParse(weekStart!.substring(0, 10))
+        : null;
+    if (scopedStart != null) {
+      final dateOnly = DateTime(date.year, date.month, date.day);
+      final startOnly = DateTime(
+        scopedStart.year,
+        scopedStart.month,
+        scopedStart.day,
+      );
+      final endOnly = startOnly.add(const Duration(days: 6));
+      if (dateOnly.isBefore(startOnly) || dateOnly.isAfter(endOnly)) {
+        return const [];
+      }
     }
     final weeklyMatches = <TrainingDay>[
       for (final day in days)

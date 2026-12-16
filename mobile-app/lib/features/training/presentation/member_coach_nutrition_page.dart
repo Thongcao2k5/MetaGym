@@ -12,7 +12,11 @@ import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart';
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
+import 'package:meta_gym_app/features/training/data/member_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
+import 'package:meta_gym_app/features/training/presentation/member_curriculum_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/nutrition_tracking_page.dart';
 import 'package:provider/provider.dart';
 
@@ -24,6 +28,8 @@ class MemberCoachNutritionPage extends StatefulWidget {
     this.coachingService,
     this.nutritionService,
     this.relationshipId,
+    this.initialWeekStart,
+    this.initialPlanId,
     super.key,
   });
 
@@ -31,6 +37,8 @@ class MemberCoachNutritionPage extends StatefulWidget {
   final MemberCoachingService? coachingService;
   final MemberNutritionService? nutritionService;
   final String? relationshipId;
+  final String? initialWeekStart;
+  final String? initialPlanId;
 
   @override
   State<MemberCoachNutritionPage> createState() =>
@@ -56,9 +64,59 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
 
   DateTime _selectedDate = metaGymDateOnly(DateTime.now());
   MetaGymCalendarMode _calendarMode = MetaGymCalendarMode.week;
+  late String _weekStart;
+  int _loadSeq = 0;
 
   MetaGymPalette get _palette => MetaGymTheme.paletteOf(context);
   MetaGymColors get _colors => MetaGymColors.of(context);
+
+  String? _normalizeWeekParam(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final parsed = WeeklyPlanDates.parseIsoDate(trimmed);
+    if (parsed == null) return null;
+    return WeeklyPlanDates.weekStartForDate(parsed);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _weekStart =
+        _normalizeWeekParam(widget.initialWeekStart) ??
+        WeeklyPlanDates.resolveCurrentWeekStart();
+    _selectedDate = DateTime.parse('${_weekStart}T00:00:00');
+  }
+
+  @override
+  void didUpdateWidget(covariant MemberCoachNutritionPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextWeek = _normalizeWeekParam(widget.initialWeekStart);
+    if (nextWeek != null && nextWeek != _weekStart) {
+      _onWeekChanged(nextWeek);
+    } else if (widget.initialPlanId != oldWidget.initialPlanId) {
+      _load();
+    }
+  }
+
+  void _onWeekChanged(String nextWeekStart, {DateTime? selectedDate}) {
+    if (nextWeekStart == _weekStart) {
+      if (selectedDate != null) {
+        setState(() => _selectedDate = metaGymDateOnly(selectedDate));
+      }
+      return;
+    }
+    setState(() {
+      _weekStart = nextWeekStart;
+      _mealPlan = null;
+      _fallbackGuide = null;
+      _archivedPlans = const [];
+      _error = null;
+      _selectedDate = selectedDate != null
+          ? metaGymDateOnly(selectedDate)
+          : DateTime.parse('${nextWeekStart}T00:00:00');
+    });
+    _load();
+  }
 
   @override
   void didChangeDependencies() {
@@ -78,6 +136,8 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    final requestSeq = ++_loadSeq;
+    final targetWeek = _weekStart;
     setState(() {
       _loading = true;
       _error = null;
@@ -112,8 +172,11 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
 
       List<CoachRecord> plans = const [];
       if (apiClient != null) {
-        plans = await CoachV2Api(apiClient).list('/meal-plans/me');
+        plans = await WeeklyPlanApi(
+          apiClient,
+        ).getMemberMealPlans(weekStart: targetWeek);
       }
+      if (!mounted || requestSeq != _loadSeq) return;
 
       CoachRecord? selectedPlan;
       if (plans.isNotEmpty) {
@@ -128,14 +191,16 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
       }
 
       NutritionGuide? fallbackGuide;
-      if (selectedPlan == null && nutritionService != null) {
+      final isCurrentWeek =
+          targetWeek == WeeklyPlanDates.resolveCurrentWeekStart();
+      if (selectedPlan == null && isCurrentWeek && nutritionService != null) {
         try {
           final active = await nutritionService.getActive();
           if (active?.status == 'ACTIVE') fallbackGuide = active;
         } catch (_) {}
       }
 
-      if (!mounted) return;
+      if (!mounted || requestSeq != _loadSeq) return;
       final archived = plans
           .where(
             (p) =>
@@ -143,21 +208,28 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
           )
           .toList();
 
+      final monday = DateTime.parse('${targetWeek}T00:00:00');
+      final today = metaGymDateOnly(DateTime.now());
+      final insideTarget =
+          today.isAtSameMomentAs(monday) ||
+          (today.isAfter(monday) &&
+              today.isBefore(monday.add(const Duration(days: 7))));
       setState(() {
         _coachName = coachName;
         _paused = paused;
         _mealPlan = selectedPlan;
         _archivedPlans = archived;
         _fallbackGuide = fallbackGuide;
+        _selectedDate = insideTarget ? today : monday;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted && requestSeq == _loadSeq) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) {
+      if (mounted && requestSeq == _loadSeq) {
         setState(() => _error = 'Không tải được thực đơn.');
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && requestSeq == _loadSeq) setState(() => _loading = false);
     }
   }
 
@@ -243,6 +315,8 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
                   ),
                   children: [
                     _buildHeader(context),
+                    const SizedBox(height: 12),
+                    _buildCalendar(plan ?? const {}, allItems),
                     const SizedBox(height: 14),
                     if (_loading && plan == null && _fallbackGuide == null)
                       const Padding(
@@ -265,7 +339,6 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
                       if (plan != null) ...[
                         _buildHeroCard(plan),
                         const SizedBox(height: 12),
-                        _buildCalendar(plan, allItems),
                         const SizedBox(height: 16),
                         if (!_paused) ...[
                           _buildSelectedDaySection(plan),
@@ -320,6 +393,28 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
           ),
         ),
         const SizedBox(width: 8),
+        if (widget.relationshipId == null &&
+            _optional<MemberTrainingService>() != null) ...[
+          MetaGymCircleIconButton(
+            svgAsset: MetaGymIcons.navTrainingOutline,
+            icon: Icons.fitness_center_rounded,
+            tooltip: 'Giáo trình Coach',
+            onTap: () {
+              final trainingService = _optional<MemberTrainingService>();
+              if (trainingService == null) return;
+              MetaGymNavigation.pushOnce<void>(
+                context,
+                MetaGymPageRoute(
+                  builder: (_) => MemberCurriculumDetailPage(
+                    service: trainingService,
+                    initialWeekStart: _weekStart,
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 8),
+        ],
         MetaGymCircleIconButton(
           svgAsset: MetaGymIcons.foodLogAdd,
           icon: Icons.edit_note_rounded,
@@ -332,15 +427,20 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
 
   Widget _buildHeroCard(CoachRecord plan) {
     final palette = _palette;
+    final isFuture = WeeklyPlanDates.isFutureWeek(_weekStart);
     final status = _paused
         ? 'Tạm khóa'
         : plan['status'] == 'ARCHIVED'
         ? 'Đã lưu trữ'
+        : isFuture
+        ? 'Đã gửi · từ ${WeeklyPlanDates.formatDateVi(_weekStart)}'
         : 'Đang áp dụng';
     final statusColor = _paused
         ? palette.warning
         : plan['status'] == 'ARCHIVED'
         ? palette.reflection
+        : isFuture
+        ? palette.info
         : palette.success;
     final note = (plan['content'] as String? ?? '').trim();
 
@@ -422,11 +522,11 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
                         ],
                       ),
                     ],
+                    const SizedBox(height: 8),
+                    _statusPill(status, statusColor),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              _statusPill(status, statusColor),
             ],
           ),
           if (note.isNotEmpty) ...[
@@ -467,7 +567,15 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
     return MetaGymScheduleCalendar(
       selectedDate: _selectedDate,
       mode: _calendarMode,
-      onSelectDate: (date) => setState(() => _selectedDate = date),
+      onSelectDate: (date) {
+        final clean = metaGymDateOnly(date);
+        final targetWeek = WeeklyPlanDates.weekStartForDate(clean);
+        if (targetWeek != _weekStart) {
+          _onWeekChanged(targetWeek, selectedDate: clean);
+        } else {
+          setState(() => _selectedDate = clean);
+        }
+      },
       onModeChanged: (mode) => setState(() => _calendarMode = mode),
       badgeCountForDay: (day) {
         final items = _itemsForWeekday(plan, day.weekday);
@@ -500,23 +608,24 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Expanded(
-              child: Text(
-                _weekdayLabel(_selectedDate),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
+            Text(
+              _weekdayLabel(_selectedDate),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(width: 8),
             _statusPill(
-              '${dayItems.length} món · Lặp hằng tuần',
+              '${dayItems.length} món · ${WeeklyPlanDates.formatRangeVi(_weekStart)}',
               palette.success,
             ),
           ],
@@ -993,8 +1102,8 @@ class _MemberCoachNutritionPageState extends State<MemberCoachNutritionPage> {
           FilledButton.icon(
             onPressed: _load,
             style: FilledButton.styleFrom(
-              backgroundColor: MetaGymTheme.brandOrange,
-              foregroundColor: Colors.white,
+              backgroundColor: MetaGymTheme.brandOrangeAccessible,
+              foregroundColor: MetaGymTheme.onPrimary,
               minimumSize: const Size.fromHeight(48),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),

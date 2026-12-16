@@ -24,12 +24,8 @@ class AiWorkoutExercise {
     );
   }
 
-  SelfTrainingExercise toSelfTrainingExercise() => SelfTrainingExercise(
-    id: '',
-    name: name,
-    sets: sets,
-    reps: reps,
-  );
+  SelfTrainingExercise toSelfTrainingExercise() =>
+      SelfTrainingExercise(id: '', name: name, sets: sets, reps: reps);
 }
 
 class AiWorkoutSuggestion {
@@ -134,6 +130,7 @@ class AiMessage {
     required this.createdAt,
     this.workoutSuggestion,
     this.mealSuggestion,
+    this.coachAction,
   });
   final String id;
   final String role;
@@ -142,6 +139,7 @@ class AiMessage {
   final String createdAt;
   final AiWorkoutSuggestion? workoutSuggestion;
   final AiMealSuggestion? mealSuggestion;
+  final Map<String, dynamic>? coachAction;
 
   factory AiMessage.fromJson(dynamic value) {
     final json = Map<String, dynamic>.from(value as Map);
@@ -159,6 +157,9 @@ class AiMessage {
       content: json['content'] as String,
       status: json['status'] as String,
       createdAt: json['createdAt'] as String,
+      coachAction: json['coachAction'] is Map
+          ? Map<String, dynamic>.from(json['coachAction'] as Map)
+          : null,
       workoutSuggestion:
           parsedWorkout != null && parsedWorkout.exercises.isNotEmpty
           ? parsedWorkout
@@ -177,12 +178,14 @@ class AiReply {
     required this.createdAt,
     this.workoutSuggestion,
     this.mealSuggestion,
+    this.coachAction,
   });
   final String id;
   final String content;
   final String createdAt;
   final AiWorkoutSuggestion? workoutSuggestion;
   final AiMealSuggestion? mealSuggestion;
+  final Map<String, dynamic>? coachAction;
 
   factory AiReply.fromJson(dynamic value) {
     final json = Map<String, dynamic>.from(value as Map);
@@ -198,6 +201,9 @@ class AiReply {
       id: json['id'] as String,
       content: json['content'] as String,
       createdAt: json['createdAt'] as String,
+      coachAction: json['coachAction'] is Map
+          ? Map<String, dynamic>.from(json['coachAction'] as Map)
+          : null,
       workoutSuggestion:
           parsedWorkout != null && parsedWorkout.exercises.isNotEmpty
           ? parsedWorkout

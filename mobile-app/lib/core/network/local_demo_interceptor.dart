@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 
 /// Chế độ mô phỏng trạng thái UI toàn app khi chạy Demo Offline.
 enum DemoUiStateMode {
@@ -1067,6 +1068,73 @@ class LocalDemoInterceptor extends Interceptor {
     if (path == '/coach/members' && method == 'GET') {
       return (store.coachMembers, 200);
     }
+    if (path.startsWith('/coach/members/') && path.contains('/weekly-plans')) {
+      final memberId = Uri.decodeComponent(path.split('/')[3]);
+      if (path.endsWith('/weekly-plans') && method == 'GET') {
+        final kind =
+            (options.queryParameters['kind']?.toString() ?? 'TRAINING')
+                .toUpperCase();
+        final weekStart =
+            options.queryParameters['weekStart']?.toString() ??
+            WeeklyPlanDates.resolveCurrentWeekStart();
+        return (store.weeklyBundleFor(memberId, kind, weekStart), 200);
+      }
+      if (method == 'POST' &&
+          (path.endsWith('/weekly-plans/current/preview') ||
+              path.endsWith('/weekly-plans/current/update'))) {
+        final kind = body['kind'] as String;
+        final week = body['weekStart'] as String;
+        final bundle = store.weeklyBundleFor(memberId, kind, week);
+        final current = bundle['published'];
+        if (current is! Map ||
+            current['id'] != body['baselinePublishedId'] ||
+            bundle['draft'] != null) {
+          return (
+            const {
+              'error': {
+                'code': 'STALE_WEEK_STATE',
+                'message': 'Giáo án vừa thay đổi. Hãy tải lại tuần này.',
+              },
+            },
+            409,
+          );
+        }
+        final staged = store.saveWeeklyDraft(memberId, body);
+        final id = staged['draft']['id'] as String;
+        try {
+          if (path.endsWith('/preview')) {
+            return (store.previewWeeklyDraft(id), 200);
+          }
+          return (store.publishWeeklyDraft(id, body), 200);
+        } finally {
+          store.weeklyDrafts.remove('$memberId:$kind:$week');
+        }
+      }
+      if (path.endsWith('/weekly-plans/draft') && method == 'PUT') {
+        return (store.saveWeeklyDraft(memberId, body), 200);
+      }
+      if (path.endsWith('/weekly-plans/draft/copy-previous') &&
+          method == 'POST') {
+        return (store.copyPreviousWeeklyDraft(memberId, body), 200);
+      }
+      if (path.endsWith('/weekly-plans/draft/from-published') &&
+          method == 'POST') {
+        return (store.ensureWeeklyDraftFromPublished(memberId, body), 200);
+      }
+    }
+    if (path.startsWith('/coach/weekly-plan-drafts/')) {
+      final parts = path.split('/').where((s) => s.isNotEmpty).toList();
+      final draftId = parts.length >= 3 ? Uri.decodeComponent(parts[2]) : '';
+      if (path.endsWith('/preview') && method == 'GET') {
+        return (store.previewWeeklyDraft(draftId), 200);
+      }
+      if (path.endsWith('/publish') && method == 'POST') {
+        return (store.publishWeeklyDraft(draftId, body), 200);
+      }
+      if (method == 'GET') {
+        return (store.getWeeklyDraftDetail(draftId), 200);
+      }
+    }
     if (path.startsWith('/coach/members/') && method == 'GET') {
       final memberId = Uri.decodeComponent(path.split('/')[3]);
       if (path.endsWith('/training-plans/current')) {
@@ -1155,13 +1223,13 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Training Plans & Self-Training ---
     if (path == '/training-plans/me/active' && method == 'GET') {
-      return (store.activeTrainingPlan.isEmpty ? null : store.activeTrainingPlan, 200);
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      return (store.memberActiveTrainingForWeek(weekStart), 200);
     }
     if (path == '/training-plans/me/history' && method == 'GET') {
-      return (
-        <Object?>[if (store.activeTrainingPlan.isNotEmpty) store.activeTrainingPlan],
-        200,
-      );
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      final items = store.memberHistoryTrainingForWeek(weekStart);
+      return (items, 200);
     }
     if (path.startsWith('/training-plans/') && method == 'GET') {
       final id = Uri.decodeComponent(path.split('/').last);
@@ -1229,11 +1297,8 @@ class LocalDemoInterceptor extends Interceptor {
     }
     if (path == '/meal-plans/me' && method == 'GET') {
       final memberId = currentUser['id'] as String?;
-      final existing = memberId == null ? null : store.coachMealPlans[memberId];
-      if (existing != null && existing['id'] != null) {
-        return (<Object?>[existing], 200);
-      }
-      return (<Object?>[store.coachMealPlan()], 200);
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      return (store.memberMealPlansForWeek(memberId, weekStart), 200);
     }
     if (path.startsWith('/coach/nutrition-guides/') &&
         (method == 'PATCH' || method == 'PUT')) {
@@ -1801,6 +1866,9 @@ class _LocalDemoStore {
   final List<Map<String, dynamic>> adminBroadcasts;
   final Map<String, List<Map<String, dynamic>>> coachTrainingPlans;
   final Map<String, Map<String, dynamic>> coachMealPlans;
+  final Map<String, Map<String, dynamic>> weeklyDrafts = {};
+  final Map<String, Map<String, dynamic>> weeklyPublishedTraining = {};
+  final Map<String, Map<String, dynamic>> weeklyPublishedNutrition = {};
   final List<Map<String, dynamic>> calls;
   final List<Map<String, dynamic>> newsArticles = _createDemoNewsArticles();
   final Map<String, dynamic> loyaltyAccount;
@@ -5126,6 +5194,365 @@ class _LocalDemoStore {
     };
     coachMealPlans[memberId] = saved;
     return saved;
+  }
+
+  String _currentWeek() => WeeklyPlanDates.resolveCurrentWeekStart();
+
+  Map<String, dynamic>? _publishedTrainingForWeek(
+    String memberId,
+    String weekStart,
+  ) {
+    final key = '$memberId:$weekStart';
+    if (weeklyPublishedTraining.containsKey(key)) {
+      return weeklyPublishedTraining[key];
+    }
+    if (weekStart == _currentWeek()) {
+      final active = trainingPlansFor(
+        memberId,
+      ).where((p) => p['status'] == 'ACTIVE').firstOrNull;
+      if (active != null && active.isNotEmpty) {
+        return {
+          ...active,
+          'weekStart': weekStart,
+        };
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? _publishedNutritionForWeek(
+    String memberId,
+    String weekStart,
+  ) {
+    final key = '$memberId:$weekStart';
+    if (weeklyPublishedNutrition.containsKey(key)) {
+      return weeklyPublishedNutrition[key];
+    }
+    if (weekStart == _currentWeek()) {
+      final existing = coachMealPlans[memberId];
+      if (existing != null && existing['id'] != null) {
+        return {
+          ...existing,
+          'weekStart': weekStart,
+          'notes': existing['notes'] ?? '',
+          'items': existing['items'] ?? const <Object?>[],
+        };
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> weeklyBundleFor(
+    String memberId,
+    String kind,
+    String weekStart,
+  ) {
+    final normalizedKind = kind.toUpperCase();
+    final draft = weeklyDrafts['$memberId:$normalizedKind:$weekStart'];
+    final published = normalizedKind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    final prevWeek = WeeklyPlanDates.adjacentWeekStart(weekStart, -1);
+    final prevPub = normalizedKind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, prevWeek)
+        : _publishedTrainingForWeek(memberId, prevWeek);
+    final member = coachMembers
+        .where((m) => m['memberId'] == memberId || m['id'] == memberId)
+        .firstOrNull;
+    final hasPrev = prevPub != null;
+    final memberName =
+        member?['memberFullName']?.toString() ?? 'Học viên';
+    return {
+      'member': {
+        'memberId': memberId,
+        'fullName': memberName,
+        'healthNotes': member?['healthNotes'],
+        'injuryNotes': member?['injuryNotes'],
+        'dietaryPreferences': member?['dietaryPreferences'],
+      },
+      'relationshipId': member?['relationshipId'] ?? 'rel-demo-1',
+      'relationshipStatus': member?['status'] ?? 'ACTIVE',
+      'kind': normalizedKind,
+      'weekStart': weekStart,
+      'weekEnd': WeeklyPlanDates.weekEndFor(weekStart),
+      'isCurrentWeek': weekStart == _currentWeek(),
+      'isFutureWeek': WeeklyPlanDates.isFutureWeek(weekStart),
+      'draft': draft,
+      'published': published,
+      'canCopyPreviousWeek': hasPrev,
+      'previousWeekStart': prevWeek,
+      if (!hasPrev)
+        'copyDisabledReason': 'Tuần trước chưa có dữ liệu để sao chép.',
+      'healthWarnings': const <Object?>[],
+      'hasBlockingDanger': false,
+      'legacyUnmappedCount': 0,
+    };
+  }
+
+  Map<String, dynamic> saveWeeklyDraft(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final rawPayload = body['payload'] is Map
+        ? Map<String, dynamic>.from(body['payload'] as Map)
+        : <String, dynamic>{};
+    final normalizedPayload = kind == 'NUTRITION'
+        ? {
+            'title': rawPayload['title'] ?? 'Thực đơn tuần',
+            'notes': rawPayload['notes'] ?? '',
+            'items': _enrichDemoNutritionItems(rawPayload['items']),
+          }
+        : {
+            ...rawPayload,
+            'title': rawPayload['title'] ?? 'Giáo án tuần',
+            'days': _normalizeDays(rawPayload['days']),
+          };
+    final key = '$memberId:$kind:$weekStart';
+    final existing = weeklyDrafts[key];
+    final nextRev = ((existing?['revision'] as num?)?.toInt() ?? 0) + 1;
+    final draft = <String, dynamic>{
+      'id': existing?['id'] ?? 'wd-$kind-$weekStart-${DateTime.now().millisecondsSinceEpoch}',
+      'relationshipId': 'rel-demo-1',
+      'memberId': memberId,
+      'coachId': 'coach-demo-1',
+      'kind': kind,
+      'weekStart': weekStart,
+      'status': 'OPEN',
+      'source': existing?['source'] ?? 'MANUAL',
+      'title': normalizedPayload['title'] ?? 'Bản nháp tuần',
+      'payload': normalizedPayload,
+      'revision': nextRev,
+      'baselinePublishedId':
+          body['baselinePublishedId'] ?? existing?['baselinePublishedId'],
+      'healthCheckStatus': 'CLEAR',
+      'healthWarnings': const <Object?>[],
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    weeklyDrafts[key] = draft;
+    return {
+      'draft': draft,
+      'healthCheck': {'status': 'CLEAR', 'warnings': const <Object?>[]},
+    };
+  }
+
+  List<Map<String, dynamic>> _enrichDemoNutritionItems(Object? rawItems) {
+    final foodMap = <String, Map<String, dynamic>>{
+      for (final f in nutritionFoods) f['id'].toString(): f,
+    };
+    return (rawItems as List? ?? const []).whereType<Map>().map((raw) {
+      final item = Map<String, dynamic>.from(raw);
+      final food = foodMap[item['foodId']?.toString() ?? ''];
+      final grams = (item['grams'] as num?)?.toDouble() ?? 100;
+      final kcalPer100 =
+          (item['kcalPer100g'] as num?)?.toDouble() ??
+          (food?['kcalPer100g'] as num?)?.toDouble() ??
+          100;
+      return {
+        ...item,
+        'foodName': item['foodName'] ?? food?['name'] ?? 'Thực phẩm',
+        'kcalPer100g': kcalPer100,
+        'kcal': item['kcal'] ?? (grams * kcalPer100 / 100),
+      };
+    }).toList();
+  }
+
+  Map<String, dynamic> copyPreviousWeeklyDraft(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final prevWeek = WeeklyPlanDates.adjacentWeekStart(weekStart, -1);
+    final prev = kind == 'NUTRITION'
+        ? (_publishedNutritionForWeek(memberId, prevWeek) ??
+              _publishedNutritionForWeek(memberId, _currentWeek()))
+        : (_publishedTrainingForWeek(memberId, prevWeek) ??
+              _publishedTrainingForWeek(memberId, _currentWeek()));
+    final payload = prev == null
+        ? (kind == 'NUTRITION'
+              ? {'title': 'Thực đơn tuần', 'notes': '', 'items': <Object?>[]}
+              : {'title': 'Giáo án tuần', 'days': <Object?>[]})
+        : (kind == 'NUTRITION'
+              ? {
+                  'title': prev['title'] ?? 'Thực đơn sao chép',
+                  'notes': prev['notes'] ?? '',
+                  'items': prev['items'] ?? const <Object?>[],
+                }
+              : {
+                  'title': prev['title'] ?? 'Giáo án sao chép',
+                  'goal': prev['goal'],
+                  'days': prev['days'] ?? const <Object?>[],
+                });
+    return saveWeeklyDraft(memberId, {
+      'kind': kind,
+      'weekStart': weekStart,
+      'payload': payload,
+      if (body.containsKey('expectedDraftId'))
+        'expectedDraftId': body['expectedDraftId'],
+      if (body.containsKey('expectedRevision'))
+        'expectedRevision': body['expectedRevision'],
+      if (body.containsKey('baselinePublishedId'))
+        'baselinePublishedId': body['baselinePublishedId'],
+      if (body.containsKey('replaceExisting'))
+        'replaceExisting': body['replaceExisting'],
+    });
+  }
+
+  Map<String, dynamic> ensureWeeklyDraftFromPublished(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final key = '$memberId:$kind:$weekStart';
+    if (weeklyDrafts.containsKey(key)) {
+      return {
+        'draft': weeklyDrafts[key],
+        'healthCheck': {'status': 'CLEAR', 'warnings': const <Object?>[]},
+      };
+    }
+    final pub = kind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    final payload = pub == null
+        ? <String, dynamic>{}
+        : (kind == 'NUTRITION'
+              ? {
+                  'title': pub['title'] ?? 'Thực đơn tuần',
+                  'notes': pub['notes'] ?? '',
+                  'items': pub['items'] ?? const <Object?>[],
+                }
+              : {
+                  'title': pub['title'] ?? 'Giáo án tuần',
+                  'goal': pub['goal'],
+                  'days': pub['days'] ?? const <Object?>[],
+                });
+    return saveWeeklyDraft(memberId, {
+      'kind': kind,
+      'weekStart': weekStart,
+      'baselinePublishedId': pub?['id'],
+      'payload': payload,
+    });
+  }
+
+  Map<String, dynamic>? _findDraftRecord(String draftId) {
+    for (final draft in weeklyDrafts.values) {
+      if (draft['id'] == draftId) return draft;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> getWeeklyDraftDetail(String draftId) {
+    final draft = _findDraftRecord(draftId) ?? weeklyDrafts.values.firstOrNull;
+    if (draft == null) return const {};
+    final memberId = draft['memberId'] as String;
+    final kind = draft['kind'] as String;
+    final weekStart = draft['weekStart'] as String;
+    final pub = kind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    return {
+      'draft': draft,
+      'published': pub,
+      'memberName': coachMembers
+          .where((m) => m['memberId'] == memberId)
+          .firstOrNull?['memberFullName'] ?? 'Học viên',
+      'relationshipStatus': 'ACTIVE',
+      'healthDeclaration': const <String, dynamic>{},
+    };
+  }
+
+  Map<String, dynamic> previewWeeklyDraft(String draftId) {
+    final detail = getWeeklyDraftDetail(draftId);
+    final draft = detail['draft'] as Map<String, dynamic>? ?? const {};
+    final weekStart = draft['weekStart']?.toString() ?? _currentWeek();
+    final memberId = draft['memberId']?.toString() ?? 'member-demo-1';
+    final kind = draft['kind']?.toString() ?? 'TRAINING';
+    return {
+      'draft': draft,
+      'member': {
+        'memberId': memberId,
+        'fullName': detail['memberName'] ?? 'Học viên',
+      },
+      'kind': kind,
+      'weekStart': weekStart,
+      'weekEnd': WeeklyPlanDates.weekEndFor(weekStart),
+      'weekLabel': WeeklyPlanDates.formatRangeVi(weekStart),
+      'currentPublished': detail['published'],
+      'healthWarnings': const <Object?>[],
+      'hasBlockingDanger': false,
+      'isEmpty': false,
+      'canPublish': true,
+    };
+  }
+
+  Map<String, dynamic> publishWeeklyDraft(
+    String draftId,
+    Map<String, dynamic> body,
+  ) {
+    final draft = _findDraftRecord(draftId) ?? weeklyDrafts.values.firstOrNull;
+    if (draft == null) return const {};
+    final memberId = draft['memberId'] as String;
+    final kind = (draft['kind'] as String).toUpperCase();
+    final weekStart = draft['weekStart'] as String;
+    final payload = Map<String, dynamic>.from(draft['payload'] as Map);
+    final pubId = 'pub-$kind-$weekStart-${DateTime.now().millisecondsSinceEpoch}';
+    final published = <String, dynamic>{
+      ...payload,
+      'id': pubId,
+      'memberId': memberId,
+      'weekStart': weekStart,
+      'status': 'ACTIVE',
+      'version': 1,
+      'publishedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (kind == 'NUTRITION') {
+      weeklyPublishedNutrition['$memberId:$weekStart'] = published;
+      if (weekStart == _currentWeek()) {
+        coachMealPlans[memberId] = published;
+      }
+    } else {
+      weeklyPublishedTraining['$memberId:$weekStart'] = published;
+      if (weekStart == _currentWeek() &&
+          (coachMembers.isEmpty ||
+              coachMembers.first['memberId'] == memberId)) {
+        activeTrainingPlan
+          ..clear()
+          ..addAll(published);
+      }
+    }
+    weeklyDrafts.remove('$memberId:$kind:$weekStart');
+    return {
+      'published': published,
+      'draft': {...draft, 'status': 'PUBLISHED'},
+      'notificationCreated': true,
+    };
+  }
+
+  Map<String, dynamic>? memberActiveTrainingForWeek(String? weekStart) {
+    final targetWeek = weekStart ?? _currentWeek();
+    final memberId = coachMembers.isEmpty
+        ? 'member-demo-1'
+        : coachMembers.first['memberId'] as String;
+    return _publishedTrainingForWeek(memberId, targetWeek);
+  }
+
+  List<Object?> memberHistoryTrainingForWeek(String? weekStart) {
+    final active = memberActiveTrainingForWeek(weekStart);
+    return <Object?>[if (active != null && active.isNotEmpty) active];
+  }
+
+  List<Object?> memberMealPlansForWeek(String? memberId, String? weekStart) {
+    final resolvedId =
+        memberId ??
+        (coachMembers.isEmpty
+            ? 'member-demo-1'
+            : coachMembers.first['memberId'] as String);
+    final targetWeek = weekStart ?? _currentWeek();
+    final plan = _publishedNutritionForWeek(resolvedId, targetWeek);
+    return <Object?>[if (plan != null && plan.isNotEmpty) plan];
   }
 
   Map<String, dynamic> gymVisitMonth() => {

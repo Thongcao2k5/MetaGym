@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
+import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
 import 'package:meta_gym_app/features/training/presentation/training_plan_content.dart';
+import 'package:meta_gym_app/features/training/presentation/widgets/weekly_plan_widgets.dart';
 
 class CoachPlanDetailPage extends StatefulWidget {
   const CoachPlanDetailPage({
@@ -22,6 +29,8 @@ class CoachPlanDetailPage extends StatefulWidget {
     this.memberName,
     this.readOnly = false,
     this.useSolidGlassFallback = false,
+    this.initialWeekStart,
+    this.apiClient,
     super.key,
   }) : assert(
          id != null || memberId != null,
@@ -34,6 +43,8 @@ class CoachPlanDetailPage extends StatefulWidget {
   final String? memberName;
   final bool readOnly;
   final bool useSolidGlassFallback;
+  final String? initialWeekStart;
+  final ApiClient? apiClient;
 
   @override
   State<CoachPlanDetailPage> createState() => _CoachPlanDetailPageState();
@@ -41,16 +52,45 @@ class CoachPlanDetailPage extends StatefulWidget {
 
 class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
   TrainingPlan? _plan;
+  WeeklyPlanBundle? _weeklyBundle;
+  late String _weekStart;
+  MetaGymCalendarMode _emptyMode = MetaGymCalendarMode.week;
+  DateTime? _emptySelectedDate;
+  bool _viewingPublished = false;
   List<TrainingPlan> _archivedPlans = const [];
   Map<String, CatalogItem> _catalogById = const {};
   bool _loading = true;
   String? _error;
   String? _actionError;
   bool _busy = false;
+  String? _publishKeyDraftToken;
+  String? _publishIdempotencyKey;
+
+  ApiClient? get _resolvedApiClient {
+    if (widget.apiClient != null) return widget.apiClient;
+    final service = widget.service;
+    if (service is CoachTrainingApi) return service.client;
+    return null;
+  }
+
+  bool get _isWeeklyMode =>
+      widget.id == null &&
+      widget.memberId != null &&
+      _resolvedApiClient != null;
+
+  WeeklyPlanApi? get _weeklyApi {
+    final client = _resolvedApiClient;
+    return client == null ? null : WeeklyPlanApi(client);
+  }
+
+  String get _cacheUserId =>
+      optionalProvider<SessionController>(context)?.user?.id ?? 'coach';
 
   @override
   void initState() {
     super.initState();
+    _weekStart =
+        widget.initialWeekStart ?? WeeklyPlanDates.resolveCurrentWeekStart();
     _load();
   }
 
@@ -66,13 +106,17 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool forceRefresh = false}) async {
     setState(() {
       _loading = true;
       _error = null;
       _actionError = null;
     });
     try {
+      if (_isWeeklyMode) {
+        await _loadWeekly(forceRefresh: forceRefresh);
+        return;
+      }
       if (widget.id != null) {
         final plan = await widget.service.getPlan(widget.id!);
         if (mounted) {
@@ -86,11 +130,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
       }
 
       final plans = await widget.service.getPlans(widget.memberId!);
-      final visible = plans
-          .where(
-            (p) => widget.service is! CoachTrainingApi || p.status != 'DRAFT',
-          )
-          .toList();
+      final visible = plans;
       final archived = visible.where((p) => p.status == 'ARCHIVED').toList();
       TrainingPlan? current =
           visible.where((p) => p.status == 'ACTIVE').firstOrNull ??
@@ -123,7 +163,355 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     }
   }
 
+  Future<void> _loadWeekly({bool forceRefresh = false}) async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (weeklyApi == null || memberId == null) return;
+    final userId = _cacheUserId;
+    final cacheKey = WeeklyPlanCacheKey(
+      userId: userId,
+      memberId: memberId,
+      kind: WeeklyPlanKind.training,
+      weekStart: _weekStart,
+    );
+    final requestToken = WeeklyPlanCache.instance.beginRequest(
+      cacheKey.scopeKey,
+    );
+    if (!forceRefresh) {
+      final cached = WeeklyPlanCache.instance.getBundle(cacheKey);
+      if (cached != null && mounted) {
+        setState(() {
+          _weeklyBundle = cached;
+          _plan = _pickPlanFromBundle(cached);
+        });
+      }
+    }
+    final bundle = await weeklyApi.getBundle(
+      memberId: memberId,
+      kind: WeeklyPlanKind.training,
+      weekStart: _weekStart,
+    );
+    if (!WeeklyPlanCache.instance.isLatestRequest(
+      cacheKey.scopeKey,
+      requestToken,
+    )) {
+      return;
+    }
+    WeeklyPlanCache.instance.putBundleIfLatest(cacheKey, requestToken, bundle);
+    List<TrainingPlan> archived = _archivedPlans;
+    try {
+      final allPlans = await widget.service.getPlans(memberId);
+      archived = allPlans.where((p) => p.status == 'ARCHIVED').toList();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _weeklyBundle = bundle;
+      if (bundle.draft == null || bundle.publishedTrainingPlan == null)
+        _viewingPublished = false;
+      _plan = _pickPlanFromBundle(bundle);
+      _archivedPlans = archived;
+    });
+    if (_plan != null) {
+      await _loadCatalog();
+    }
+  }
+
+  TrainingPlan? _pickPlanFromBundle(WeeklyPlanBundle bundle) {
+    if (_viewingPublished && bundle.publishedTrainingPlan != null) {
+      return bundle.publishedTrainingPlan;
+    }
+    if (bundle.draft != null) {
+      return bundle.draft!.toTrainingPlan();
+    }
+    return bundle.publishedTrainingPlan;
+  }
+
+  void _onWeekChanged(String nextWeekStart) {
+    if (nextWeekStart == _weekStart) return;
+    setState(() {
+      _weekStart = nextWeekStart;
+      _emptySelectedDate = null;
+      _viewingPublished = false;
+      _weeklyBundle = null;
+      _plan = null;
+      _actionError = null;
+    });
+    _load();
+  }
+
+  Future<void> _createManualWeekly() async {
+    if (widget.readOnly || _busy || widget.memberId == null) return;
+    final bundle = _weeklyBundle;
+    if (bundle?.draft != null) {
+      await _openWeeklyDraftForm(bundle!.draft!);
+      return;
+    }
+    final saved = await MetaGymNavigation.pushOnce<String>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachPlanFormPage(
+          memberId: widget.memberId!,
+          memberName: widget.memberName,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+          service: widget.service,
+          weekStart: _weekStart,
+          baselinePublishedId: bundle?.publishedRaw?['id']?.toString(),
+          weeklyPlanApi: _weeklyApi,
+        ),
+      ),
+    );
+    if (saved != null && mounted) {
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: widget.memberId!,
+        kind: WeeklyPlanKind.training,
+      );
+      await _load(forceRefresh: true);
+    }
+  }
+
+  Future<void> _copyPreviousWeek() async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (widget.readOnly || _busy || weeklyApi == null || memberId == null) {
+      return;
+    }
+    final bundle = _weeklyBundle;
+    if (bundle?.canCopyPreviousWeek == false) return;
+    if (bundle?.draft != null) {
+      final colors = MetaGymColors.of(context);
+      final isLight = Theme.of(context).brightness == Brightness.light;
+      final useSolid =
+          isLight ||
+          widget.useSolidGlassFallback ||
+          MetaGymTheme.isBlurReducedOf(context);
+      final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
+        context: context,
+        barrierColor: colors.scrim,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: useSolid ? colors.surface : colors.overlayGlass,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
+            side: BorderSide(
+              color: useSolid ? colors.border : colors.overlayGlassBorder,
+              width: 1.1,
+            ),
+          ),
+          title: Text(
+            'Thay bản nháp tuần này?',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Text(
+            'Tuần này đã có bản nháp đang soạn. Sao chép tuần trước sẽ ghi đè bản nháp hiện tại.',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              style: TextButton.styleFrom(
+                foregroundColor: colors.textSecondary,
+                minimumSize: const Size(48, 48),
+              ),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                foregroundColor: MetaGymTheme.onPrimary,
+                minimumSize: const Size(48, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                ),
+              ),
+              child: const Text('Sao chép thay thế'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      final draft = bundle?.draft;
+      final publishedId = bundle?.publishedRaw?['id']?.toString();
+      final result = await weeklyApi.copyPreviousWeek(
+        memberId: memberId,
+        kind: WeeklyPlanKind.training,
+        weekStart: _weekStart,
+        expectedDraftId: draft?.id,
+        expectedRevision: draft?.revision,
+        baselinePublishedId: publishedId,
+        replaceExisting: draft != null,
+      );
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: memberId,
+        kind: WeeklyPlanKind.training,
+      );
+      if (!mounted) return;
+      showCoachingSnackBar(
+        context,
+        'Đã sao chép giáo án tuần trước vào bản nháp.',
+      );
+      await _load(forceRefresh: true);
+      if (mounted) {
+        await _openWeeklyDraftForm(result.draft);
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _actionError = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _actionError = 'Không sao chép được giáo án tuần trước.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openWeeklyDraftForm(
+    WeeklyPlanDraft draft, {
+    int? initialWeekday,
+    TrainingSessionPeriod? addSessionWithPeriod,
+  }) async {
+    if (widget.readOnly || widget.memberId == null) return;
+    ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    final saved = await MetaGymNavigation.pushOnce<String>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachPlanFormPage(
+          memberId: widget.memberId!,
+          memberName: widget.memberName,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+          plan: draft.toTrainingPlan(),
+          service: widget.service,
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
+          weekStart: draft.weekStart,
+          draftId: draft.id,
+          draftRevision: draft.revision,
+          baselinePublishedId: draft.publishedPlanId,
+          weeklyPlanApi: _weeklyApi,
+        ),
+      ),
+    );
+    if (saved != null && mounted) {
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: widget.memberId!,
+        kind: WeeklyPlanKind.training,
+      );
+      await _load(forceRefresh: true);
+    }
+  }
+
+  Future<void> _editPublishedWeekly({
+    int? initialWeekday,
+    TrainingSessionPeriod? addSessionWithPeriod,
+  }) async {
+    final current = _weeklyBundle?.publishedTrainingPlan;
+    final memberId = widget.memberId;
+    if (widget.readOnly || _busy || current == null || memberId == null) return;
+    final saved = await MetaGymNavigation.pushOnce<String>(
+      context,
+      MetaGymPageRoute(
+        builder: (_) => CoachPlanFormPage(
+          memberId: memberId,
+          memberName: widget.memberName,
+          plan: current,
+          service: widget.service,
+          weeklyPlanApi: _weeklyApi,
+          weekStart: _weekStart,
+          baselinePublishedId: current.id,
+          editingCurrent: true,
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+        ),
+      ),
+    );
+    if (mounted && saved != null) await _load(forceRefresh: true);
+  }
+
+  Future<void> _previewAndSendWeeklyDraft(WeeklyPlanDraft draft) async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (widget.readOnly || _busy || weeklyApi == null || memberId == null) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      final preview = await weeklyApi.previewDraft(draft.id);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final confirmed = await showWeeklyPlanPreviewSheet(
+        context,
+        preview: preview,
+        useSolidGlassFallback: widget.useSolidGlassFallback,
+      );
+      if (confirmed != true || !mounted) return;
+
+      final token = '${draft.id}:${draft.revision}';
+      if (_publishKeyDraftToken != token || _publishIdempotencyKey == null) {
+        _publishKeyDraftToken = token;
+        _publishIdempotencyKey =
+            'pub-${draft.id}-${draft.revision}-${DateTime.now().microsecondsSinceEpoch}';
+      }
+      setState(() {
+        _busy = true;
+        _actionError = null;
+      });
+      await weeklyApi.publishDraft(
+        draftId: draft.id,
+        expectedRevision: draft.revision,
+        idempotencyKey: _publishIdempotencyKey!,
+      );
+      _publishKeyDraftToken = null;
+      _publishIdempotencyKey = null;
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: memberId,
+        kind: WeeklyPlanKind.training,
+      );
+      if (!mounted) return;
+      showCoachingSnackBar(
+        context,
+        'Đã gửi giáo án tuần ${WeeklyPlanDates.formatRangeVi(_weekStart)} cho học viên.',
+      );
+      await _load(forceRefresh: true);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _actionError = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _actionError = 'Không gửi được giáo trình tuần.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _create() async {
+    if (_isWeeklyMode) {
+      await _createManualWeekly();
+      return;
+    }
     if (widget.readOnly || _plan != null || widget.memberId == null) return;
     final saved = await MetaGymNavigation.pushOnce<String>(
       context,
@@ -143,11 +531,27 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     int? initialWeekday,
     TrainingSessionPeriod? addSessionWithPeriod,
   }) async {
+    if (_isWeeklyMode) {
+      final bundle = _weeklyBundle;
+      if (bundle?.draft != null) {
+        await _openWeeklyDraftForm(
+          bundle!.draft!,
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
+        );
+      } else if (bundle?.publishedRaw != null) {
+        await _editPublishedWeekly(
+          initialWeekday: initialWeekday,
+          addSessionWithPeriod: addSessionWithPeriod,
+        );
+      }
+      return;
+    }
     final plan = _plan;
     if (widget.readOnly ||
         plan == null ||
         (widget.service is CoachTrainingApi
-            ? plan.status != 'ACTIVE'
+            ? !['ACTIVE', 'DRAFT'].contains(plan.status)
             : plan.status != 'DRAFT')) {
       return;
     }
@@ -178,15 +582,22 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     }
     final colors = MetaGymColors.of(context);
     final isLight = Theme.of(context).brightness == Brightness.light;
+    final useSolid =
+        isLight ||
+        widget.useSolidGlassFallback ||
+        MetaGymTheme.isBlurReducedOf(context);
     final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
       context: context,
       barrierColor: colors.scrim,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: isLight ? colors.surface : colors.overlayGlass,
+        backgroundColor: useSolid ? colors.surface : colors.overlayGlass,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
-          side: BorderSide(color: colors.overlayGlassBorder, width: 1.1),
+          side: BorderSide(
+            color: useSolid ? colors.border : colors.overlayGlassBorder,
+            width: 1.1,
+          ),
         ),
         title: Text(
           'Công bố giáo trình?',
@@ -199,7 +610,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
         content: Text(
           'Member sẽ thấy bản này; bản đang dùng chuyển vào lịch sử.',
           style: TextStyle(
-            color: colors.textWarmMuted,
+            color: colors.textSecondary,
             fontSize: 14,
             height: 1.45,
           ),
@@ -216,7 +627,7 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: FilledButton.styleFrom(
-              backgroundColor: MetaGymTheme.primary,
+              backgroundColor: MetaGymTheme.brandOrangeAccessible,
               foregroundColor: MetaGymTheme.onPrimary,
               minimumSize: const Size(48, 48),
               shape: RoundedRectangleBorder(
@@ -417,6 +828,16 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     required bool showHistory,
   }) {
     final canPop = Navigator.of(context).canPop();
+    final bundle = _isWeeklyMode ? _weeklyBundle : null;
+    final published = bundle?.publishedRaw;
+    final draft = _viewingPublished ? null : bundle?.draft;
+    final viewingCurrent =
+        published != null && (bundle?.draft == null || _viewingPublished);
+    final allowEdit =
+        viewingCurrent &&
+        !widget.readOnly &&
+        bundle!.isEditable &&
+        bundle.draft == null;
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
@@ -435,19 +856,80 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Text(
-              'Giáo án tập luyện',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-                height: 1.2,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Giáo án tập luyện',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                    height: 1.2,
+                  ),
+                ),
+                if (draft != null || viewingCurrent) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    draft?.title ??
+                        published?['title']?.toString() ??
+                        'Giáo án tuần',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    draft != null
+                        ? 'Bản nháp · Chưa gửi'
+                        : bundle!.isFutureWeek
+                        ? 'Đã gửi · từ ${WeeklyPlanDates.formatDateVi(bundle.weekStart)}'
+                        : bundle.isCurrentWeek
+                        ? 'Đang áp dụng'
+                        : 'Đã gửi',
+                    style: TextStyle(
+                      color: draft != null
+                          ? colors.warning
+                          : bundle!.isCurrentWeek
+                          ? colors.success
+                          : colors.info,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
+          if (draft != null && !widget.readOnly && bundle!.isEditable) ...[
+            const SizedBox(width: 8),
+            MetaGymCircleIconButton(
+              key: const Key('weekly-open-draft-btn'),
+              svgAsset: MetaGymIcons.commonEdit,
+              icon: Icons.edit_outlined,
+              tooltip: 'Chỉnh sửa nháp',
+              onTap: _busy || _loading
+                  ? null
+                  : () => _openWeeklyDraftForm(draft),
+            ),
+          ],
+          if (allowEdit) ...[
+            const SizedBox(width: 8),
+            MetaGymCircleIconButton(
+              key: const Key('weekly-edit-published-btn'),
+              svgAsset: MetaGymIcons.commonEdit,
+              icon: Icons.edit_outlined,
+              tooltip: 'Chỉnh sửa giáo án',
+              onTap: _busy || _loading ? null : () => _editPublishedWeekly(),
+            ),
+          ],
           if (showHistory) ...[
             const SizedBox(width: 8),
             MetaGymCircleIconButton(
@@ -481,12 +963,76 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
         widget.service is CoachTrainingApi &&
         plan.status == 'ACTIVE';
     final canEditOrPublishDraft =
-        !widget.readOnly &&
-        plan != null &&
-        widget.service is! CoachTrainingApi &&
-        plan.status == 'DRAFT';
+        !widget.readOnly && plan != null && plan.status == 'DRAFT';
+    final isWeekly = _isWeeklyMode;
+    final bundle = _weeklyBundle;
+    final visibleDraft =
+        isWeekly &&
+            !_viewingPublished &&
+            !widget.readOnly &&
+            !_loading &&
+            _error == null &&
+            bundle?.isEditable == true
+        ? bundle?.draft
+        : null;
+    final weeklyOverview = <Widget>[
+      if (isWeekly) ...[
+        if (_actionError != null) ...[
+          CoachingErrorBanner(message: _actionError!),
+          const SizedBox(height: 8),
+        ],
+        if (bundle != null) ...[
+          if (bundle.draft == null)
+            WeeklyPlanOverviewSection(
+              showPublishedCard: false,
+              bundle: bundle,
+              busy: _busy || widget.readOnly,
+              onCreateManual: widget.readOnly ? () {} : _createManualWeekly,
+              onCopyPreviousWeek: widget.readOnly ? () {} : _copyPreviousWeek,
+              onOpenDraft: () {
+                if (!widget.readOnly && bundle.draft != null) {
+                  _openWeeklyDraftForm(bundle.draft!);
+                }
+              },
+              onEditPublished: () {
+                if (!widget.readOnly && bundle.publishedRaw != null) {
+                  _editPublishedWeekly();
+                }
+              },
+              onPreviewAndSend: () {
+                if (!widget.readOnly && bundle.draft != null) {
+                  _previewAndSendWeeklyDraft(bundle.draft!);
+                }
+              },
+            ),
+          if (bundle.draft != null && bundle.publishedRaw != null) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: CoachingSecondaryButton(
+                    label: _viewingPublished
+                        ? 'Xem bản nháp đang sửa'
+                        : 'Xem bản đã gửi cho học viên',
+                    onPressed: () => setState(() {
+                      _viewingPublished = !_viewingPublished;
+                      _plan = _pickPlanFromBundle(bundle);
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+        ],
+      ],
+    ];
     final showBottomBar =
-        canCreate || canEditActive || canEditOrPublishDraft || _actionError != null;
+        !isWeekly &&
+        (canCreate ||
+            canEditActive ||
+            canEditOrPublishDraft ||
+            _actionError != null);
     final media = MediaQuery.paddingOf(context);
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
@@ -534,14 +1080,43 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                       gutter,
                                       4,
                                       gutter,
-                                      showBottomBar ? 18 : media.bottom + 36,
+                                      showBottomBar || visibleDraft != null
+                                          ? 18
+                                          : media.bottom + 36,
                                     ),
                                     children: [
+                                      if (isWeekly && plan == null) ...[
+                                        MetaGymScheduleCalendar(
+                                          selectedDate:
+                                              _emptySelectedDate ??
+                                              DateTime.parse(_weekStart),
+                                          mode: _emptyMode,
+                                          onModeChanged: (mode) =>
+                                              setState(() => _emptyMode = mode),
+                                          onSelectDate: (date) {
+                                            if (_busy || _loading) return;
+                                            final target =
+                                                WeeklyPlanDates.weekStartForDate(
+                                                  date,
+                                                );
+                                            if (target == _weekStart) {
+                                              setState(
+                                                () => _emptySelectedDate = date,
+                                              );
+                                            } else {
+                                              _onWeekChanged(target);
+                                            }
+                                          },
+                                        ),
+                                        const SizedBox(height: 12),
+                                        ...weeklyOverview,
+                                      ],
                                       if (_error != null) ...[
                                         CoachingErrorBanner(message: _error!),
                                         CoachingSecondaryButton(
                                           label: 'Thử lại',
-                                          onPressed: _load,
+                                          onPressed: () =>
+                                              _load(forceRefresh: true),
                                           expand: true,
                                         ),
                                         if (plan != null)
@@ -549,22 +1124,42 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                       ],
                                       if (plan != null)
                                         TrainingPlanContent(
+                                          afterCalendar: weeklyOverview,
+                                          weekStart: isWeekly
+                                              ? _weekStart
+                                              : null,
+                                          onSelectDate: !isWeekly
+                                              ? null
+                                              : (date) {
+                                                  if (!_busy && !_loading) {
+                                                    _onWeekChanged(
+                                                      WeeklyPlanDates.weekStartForDate(
+                                                        date,
+                                                      ),
+                                                    );
+                                                  }
+                                                },
                                           plan: plan,
                                           memberName: widget.memberName,
                                           catalogById: _catalogById,
                                           useSolidGlassFallback:
                                               widget.useSolidGlassFallback,
                                           onAddSessionForDate:
-                                              (canEditActive ||
-                                                  canEditOrPublishDraft)
-                                              ? (date, suggestedPeriod) => _edit(
-                                                  initialWeekday: date.weekday,
-                                                  addSessionWithPeriod:
-                                                      suggestedPeriod,
-                                                )
+                                              (!widget.readOnly &&
+                                                  !_viewingPublished &&
+                                                  (isWeekly ||
+                                                      canEditActive ||
+                                                      canEditOrPublishDraft))
+                                              ? (date, suggestedPeriod) =>
+                                                    _edit(
+                                                      initialWeekday:
+                                                          date.weekday,
+                                                      addSessionWithPeriod:
+                                                          suggestedPeriod,
+                                                    )
                                               : null,
                                         )
-                                      else if (_error == null)
+                                      else if (!isWeekly && _error == null)
                                         MetaGymGlassCard(
                                           solid: widget.useSolidGlassFallback,
                                           padding: const EdgeInsets.all(22),
@@ -578,8 +1173,8 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                                   borderRadius:
                                                       BorderRadius.circular(14),
                                                   border: Border.all(
-                                                    color:
-                                                        colors.metricPanelBorder,
+                                                    color: colors
+                                                        .metricPanelBorder,
                                                   ),
                                                 ),
                                                 alignment: Alignment.center,
@@ -618,6 +1213,52 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
                                   ),
                                 ),
                               ),
+                              if (visibleDraft != null)
+                                SafeArea(
+                                  top: false,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      gutter,
+                                      10,
+                                      gutter,
+                                      12,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (visibleDraft
+                                            .healthWarnings
+                                            .isNotEmpty)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 6,
+                                            ),
+                                            child: Text(
+                                              '${visibleDraft.healthWarnings.length} cảnh báo',
+                                              style: TextStyle(
+                                                color: colors.warning,
+                                              ),
+                                            ),
+                                          ),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: CoachingPrimaryButton(
+                                            key: const Key(
+                                              'weekly-preview-send-btn',
+                                            ),
+                                            label: 'Xem trước & gửi',
+                                            onPressed: _busy
+                                                ? null
+                                                : () =>
+                                                      _previewAndSendWeeklyDraft(
+                                                        visibleDraft,
+                                                      ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               if (showBottomBar)
                                 Container(
                                   width: double.infinity,

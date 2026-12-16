@@ -59,6 +59,15 @@ import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/features/progress/domain/progress_photo.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_photo_page.dart';
 
+Future<void> _returnFromAi(WidgetTester tester) async {
+  expect(find.byType(AiConversationsPage), findsOneWidget);
+  expect(find.byType(MetaGymBottomNav), findsNothing);
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+  expect(find.byType(AiConversationsPage), findsNothing);
+  expect(find.byType(MetaGymBottomNav), findsOneWidget);
+}
+
 void main() {
   testWidgets('appearance selection changes the app and survives restart', (
     tester,
@@ -194,6 +203,7 @@ void main() {
         await tab('Tập luyện');
         final training = tester.state(find.byType(MemberTrainingHubPage));
         await tab('AI');
+        await _returnFromAi(tester);
         await tab('Tin nhắn');
         await tab('Hồ sơ');
         await tab('Trang chủ');
@@ -299,7 +309,7 @@ void main() {
 
     // Tapping bottom nav tab 2: AI -> AiConversationsPage
     await tapBottomTab('AI');
-    expect(find.byType(AiConversationsPage), findsOneWidget);
+    await _returnFromAi(tester);
 
     // Tapping bottom nav tab 3: Tin nhắn -> ConversationsPage
     await tapBottomTab('Tin nhắn');
@@ -712,10 +722,10 @@ class _EmptyCoachMembersService implements CoachMembersService {
 
 class _EmptyMemberTrainingService implements MemberTrainingService {
   @override
-  Future<TrainingPlan?> getActive() async => null;
+  Future<TrainingPlan?> getActive({String? weekStart}) async => null;
 
   @override
-  Future<List<TrainingPlan>> getHistory() async => const [];
+  Future<List<TrainingPlan>> getHistory({String? weekStart}) async => const [];
 
   @override
   Future<TrainingPlan> getPlan(String id) =>

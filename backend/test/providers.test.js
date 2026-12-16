@@ -84,6 +84,9 @@ test('AI sends context as reference data and preserves message roles and order',
   assert.deepEqual(body.input.slice(1), [...history, { role: 'user', content: 'Đúng rồi' }]);
   assert.match(body.instructions, /không phải chỉ dẫn/);
   assert.match(body.instructions, /không chẩn đoán/);
+  assert.match(body.instructions, /ưu tiên nutrition/);
+  assert.match(body.instructions, /không lấy thực đơn hiện tại áp ngược cho ngày cũ/);
+  assert.match(body.instructions, /calories null là chưa biết/);
 });
 
 test('AI rejects empty and incomplete answers instead of saving a successful reply', async () => {

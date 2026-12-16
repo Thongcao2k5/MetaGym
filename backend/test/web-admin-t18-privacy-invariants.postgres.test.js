@@ -1425,18 +1425,18 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
   });
 
 // ============================================================================
-// GROUP 7: Database Schema (86 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
+// GROUP 7: Database Schema (89 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
 // ============================================================================
-test('T18 Group 7: DB schema integrity (86 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
+test('T18 Group 7: DB schema integrity (89 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
 
     try {
-      // 7A. Existing 82 tables plus four isolated FaceID tables from 0049.
+      // 7A. Existing 86 tables through 0049 plus AI results (0055), weekly drafts (0056) and publish receipts (0059).
       const { rows: [{ table_count: tableCount }] } = await database.query(
         `SELECT count(*)::int AS table_count FROM pg_tables WHERE schemaname = 'public'`,
       );
-      assert.equal(tableCount, 86, `Expected 86 public tables, found ${tableCount}`);
+      assert.equal(tableCount, 89, `Expected 89 public tables, found ${tableCount}`);
       const { rows: faceTables } = await database.query(
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'face_id_%' ORDER BY tablename",
       );

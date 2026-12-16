@@ -52,6 +52,7 @@ class MemberSelfTrainingDay {
     this.startTime,
     this.notes = '',
     this.iconKey,
+    this.alreadyExists = false,
   });
 
   factory MemberSelfTrainingDay.fromJson(Object? value) {
@@ -63,6 +64,7 @@ class MemberSelfTrainingDay {
       startTime: json['startTime'] as String?,
       notes: json['notes'] as String? ?? '',
       iconKey: json['iconKey'] as String?,
+      alreadyExists: json['alreadyExists'] == true,
       exercises: (json['exercises'] as List? ?? const [])
           .map(SelfTrainingExercise.fromJson)
           .toList(),
@@ -75,5 +77,6 @@ class MemberSelfTrainingDay {
   final String? startTime;
   final String notes;
   final String? iconKey;
+  final bool alreadyExists;
   final List<SelfTrainingExercise> exercises;
 }

@@ -10,8 +10,20 @@ const relId = '33333333-3333-4333-8333-333333333333';
 const foodId = '44444444-4444-4444-8444-444444444444';
 const secret = 'structured-nutrition-test-secret-32c';
 
-async function fixture(t) {
-  let guideRow = null;
+async function fixture(t, { hasRel = true } = {}) {
+  const guideRow = {
+    id: '55555555-5555-4555-8555-555555555555',
+    relationshipId: relId,
+    title: 'Thực đơn Tuần 4',
+    content: '[NGUYÊN TẮC ĂN UỐNG]\nUống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.\n[CHI TIẾT THỰC ĐƠN]\nNgày 1 · Trưa · Ức gà áp chảo 200 g',
+    status: 'ACTIVE',
+    weekStart: '2026-12-14',
+    version: 1,
+    meal_items: [
+      { day: 1, meal: 'LUNCH', foodId, grams: 200 },
+      { day: 1, meal: 'SNACK', foodId, grams: 100 },
+    ],
+  };
   const foods = [{ id: foodId, name: 'Ức gà áp chảo', kcal: 165, active: true }];
 
   const database = {
@@ -26,41 +38,17 @@ async function fixture(t) {
           }],
         };
       }
-      if (sql.includes('FROM coach_relationships') && sql.includes('FOR UPDATE')) {
-        return { rows: [{ id: relId }] };
-      }
-      if (sql.includes('SELECT id, content, meal_items FROM nutrition_guides')) {
-        return { rows: guideRow ? [guideRow] : [] };
+      if (sql.includes('FROM coach_relationships') && !sql.includes('FOR UPDATE')) {
+        return { rows: hasRel ? [{ id: relId }] : [] };
       }
       if (sql.includes('FROM nutrition_foods WHERE id = ANY')) {
         return { rows: foods.filter((f) => args[0].includes(f.id)) };
       }
-      if (sql.startsWith('UPDATE nutrition_guides SET title')) {
-        guideRow = {
-          ...guideRow,
-          id: args[0],
-          title: args[1],
-          content: args[2],
-          meal_items: JSON.parse(args[3]),
-        };
-        return { rows: [] };
+      if (sql.includes('FROM nutrition_guides g')) {
+        return { rows: hasRel ? [guideRow] : [] };
       }
-      if (sql.includes('INSERT INTO nutrition_guides')) {
-        guideRow = {
-          id: args[0],
-          relationshipId: args[1],
-          title: args[4],
-          content: args[5],
-          status: 'ACTIVE',
-          meal_items: JSON.parse(args[6]),
-        };
-        return { rows: [] };
-      }
-      if (sql.includes('SELECT g.id, g.title, g.content, g.status, g.meal_items')) {
-        return { rows: guideRow ? [guideRow] : [] };
-      }
-      if (sql.includes('FROM nutrition_guides WHERE member_id')) {
-        return { rows: guideRow ? [guideRow] : [] };
+      if (sql.includes('FROM nutrition_guides') && sql.includes('WHERE member_id')) {
+        return { rows: [guideRow] };
       }
       return { rows: [] };
     },
@@ -101,52 +89,33 @@ async function fixture(t) {
   };
 }
 
-test('PUT and GET /coach/meal-plans & /meal-plans/me support notes and SNACK meals', async (t) => {
+test('GET /coach/meal-plans & /meal-plans/me render notes/SNACK/weekStart, validate weekStart, and block legacy PUT 410', async (t) => {
   const api = await fixture(t);
 
-  const saved = await api.call(`/coach/meal-plans/${memberId}`, {
+  const legacyPut = await api.call(`/coach/meal-plans/${memberId}`, {
     method: 'PUT',
     body: {
       title: 'Thực đơn Tuần 4',
-      notes: 'Uống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.',
-      items: [
-        { day: 1, meal: 'LUNCH', foodId, grams: 200 },
-        { day: 1, meal: 'SNACK', foodId, grams: 100 },
-      ],
+      items: [{ day: 1, meal: 'LUNCH', foodId, grams: 200 }],
     },
   });
-  assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  assert.equal(saved.body.data.notes, 'Uống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.');
-  assert.equal(saved.body.data.items.length, 2);
+  assert.equal(legacyPut.status, 410);
+  assert.equal(legacyPut.body.error.code, 'LEGACY_DIRECT_PUBLISH_DISABLED');
 
-  // Subsequent item-only update omits notes -> preserves existing notes
-  const itemUpdate = await api.call(`/coach/meal-plans/${memberId}`, {
-    method: 'PUT',
-    body: {
-      title: 'Thực đơn Tuần 4 (cập nhật)',
-      items: [{ day: 1, meal: 'DINNER', foodId, grams: 180 }],
-    },
-  });
-  assert.equal(itemUpdate.status, 200);
-  assert.equal(itemUpdate.body.data.notes, 'Uống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.');
-
-  const coachView = await api.call(`/coach/meal-plans/${memberId}`);
+  const coachView = await api.call(`/coach/meal-plans/${memberId}?weekStart=2026-12-14`);
   assert.equal(coachView.status, 200);
   assert.equal(coachView.body.data.notes, 'Uống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.');
+  assert.equal(coachView.body.data.weekStart, '2026-12-14');
+  assert.equal(coachView.body.data.items.length, 2);
 
-  const memberView = await api.call('/meal-plans/me', { id: memberId, role: 'MEMBER' });
+  const memberView = await api.call('/meal-plans/me?weekStart=2026-12-14', { id: memberId, role: 'MEMBER' });
   assert.equal(memberView.status, 200);
   assert.equal(memberView.body.data[0].notes, 'Uống tối thiểu 2,5L nước/ngày.\nƯu tiên hấp hoặc luộc.');
+  assert.equal(memberView.body.data[0].weekStart, '2026-12-14');
 
-  // Clearing notes explicitly sets null
-  const cleared = await api.call(`/coach/meal-plans/${memberId}`, {
-    method: 'PUT',
-    body: {
-      title: 'Thực đơn Tuần 4 (không ghi chú)',
-      notes: '',
-      items: [{ day: 1, meal: 'BREAKFAST', foodId, grams: 150 }],
-    },
-  });
-  assert.equal(cleared.status, 200);
-  assert.equal(cleared.body.data.notes, null);
+  const badWeek = await api.call('/meal-plans/me?weekStart=2026-12-15', { id: memberId, role: 'MEMBER' });
+  assert.equal(badWeek.status, 422);
+
+  const unownedApi = await fixture(t, { hasRel: false });
+  assert.equal((await unownedApi.call(`/coach/meal-plans/${memberId}`)).status, 404);
 });

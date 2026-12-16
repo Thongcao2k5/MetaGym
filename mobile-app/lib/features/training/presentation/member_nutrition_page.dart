@@ -11,10 +11,18 @@ import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
 class MemberNutritionPage extends StatefulWidget {
-  const MemberNutritionPage({this.service, this.structured = false, super.key});
+  const MemberNutritionPage({
+    this.service,
+    this.structured = false,
+    this.initialWeekStart,
+    this.initialPlanId,
+    super.key,
+  });
 
   final MemberNutritionService? service;
   final bool structured;
+  final String? initialWeekStart;
+  final String? initialPlanId;
 
   @override
   State<MemberNutritionPage> createState() => _MemberNutritionPageState();
@@ -69,7 +77,10 @@ class _MemberNutritionPageState extends State<MemberNutritionPage> {
   @override
   Widget build(BuildContext context) {
     if (widget.structured && _service is MemberNutritionApi) {
-      return const MemberCoachNutritionPage();
+      return MemberCoachNutritionPage(
+        initialWeekStart: widget.initialWeekStart,
+        initialPlanId: widget.initialPlanId,
+      );
     }
     final palette = MetaGymTheme.paletteOf(context);
     final colors = MetaGymColors.of(context);

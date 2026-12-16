@@ -25,7 +25,13 @@ const payloadBase = z.strictObject({
 const hasExercises = (data) =>
   (data.exercises?.length ?? 0) > 0 || (data.exerciseIds?.length ?? 0) > 0;
 const payload = payloadBase.refine(hasExercises);
-const createPayload = payloadBase.extend({ planDate: date }).refine(hasExercises);
+const createPayload = payloadBase.extend({ planDate: date, deduplicate: z.boolean().optional().default(false) }).refine(hasExercises);
+
+function sessionSignature(title, exercises) {
+  const clean = value => String(value ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[–—]/g, '-').trim().replace(/\s+/g, ' ');
+  return JSON.stringify([clean(title), exercises.map(item => [clean(item.name),item.sets ?? null,clean(item.reps)])]);
+}
 
 function fail(response, status, code, message) {
   return response.status(status).json({ error: { code, message, details: {} } });
@@ -110,6 +116,21 @@ export function createMemberSelfTrainingRouter({ database, jwtSecret }) {
       if (!exercises) {
         await client.query('ROLLBACK');
         return fail(response, 422, 'VALIDATION_ERROR', 'Có bài tập không còn khả dụng');
+      }
+      if (body.data.deduplicate) {
+        // Serialize AI imports for this Member/date, including retries from another app session.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [`ai-import:${request.authUser.id}:${body.data.planDate}`]);
+        const existing = await client.query(
+          `SELECT id,plan_date::text AS plan_day,title,start_time::text,notes,exercises
+           FROM member_self_training_days WHERE member_id=$1 AND plan_date=$2::date
+           ORDER BY created_at,id FOR UPDATE`, [request.authUser.id,body.data.planDate]);
+        const signature = sessionSignature(body.data.title, exercises);
+        const match = existing.rows.find(row => sessionSignature(row.title,row.exercises) === signature);
+        if (match) {
+          await client.query('COMMIT');
+          return response.json({data:{...present(match),alreadyExists:true}});
+        }
       }
       const saved = await client.query(
         `INSERT INTO member_self_training_days

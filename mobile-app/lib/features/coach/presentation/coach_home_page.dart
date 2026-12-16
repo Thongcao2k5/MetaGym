@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
@@ -517,7 +518,22 @@ class _CoachHomePageState extends State<CoachHomePage> {
     return entries;
   }
 
+  void _openAiWorkspace() {
+    unawaited(
+      MetaGymNavigation.pushOnce<void>(
+        context,
+        MetaGymAiLaunchRoute<void>(
+          builder: (_) => const AiConversationsPage(coachMode: true),
+        ),
+      ),
+    );
+  }
+
   void _selectTab(int index) {
+    if (index == 2) {
+      _openAiWorkspace();
+      return;
+    }
     if (index == _index) return;
     setState(() {
       _visitedTabs.add(index);
@@ -555,14 +571,20 @@ class _CoachHomePageState extends State<CoachHomePage> {
         _ => null,
       };
       if (fallback == null) return;
-      await Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => fallback));
+      await MetaGymNavigation.pushOnce<void>(
+        context,
+        path == '/coach/features/ai'
+            ? MetaGymAiLaunchRoute<void>(builder: (_) => fallback)
+            : MetaGymPageRoute<void>(builder: (_) => fallback),
+      );
     }
     if (mounted) await _loadCoachData();
   }
 
   Future<void> _openNotificationsPage() async {
-    final notificationsCtrl = _tryReadProvider<NotificationsController>(context);
+    final notificationsCtrl = _tryReadProvider<NotificationsController>(
+      context,
+    );
     final api = _tryReadProvider<ApiClient>(context);
     if (notificationsCtrl == null && (api == null || !_snapshot.hasLiveApi)) {
       showCoachingSnackBar(
@@ -1014,10 +1036,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
         )
       else
         const SizedBox.shrink(),
-      if (_visitedTabs.contains(2))
-        AiConversationsPage(bottomPadding: bottomPadding, coachMode: true)
-      else
-        const SizedBox.shrink(),
+      const SizedBox.shrink(),
       if (_visitedTabs.contains(3))
         ConversationsPage(
           currentUserId: currentUserId,
@@ -2034,7 +2053,6 @@ class _CoachDashboardView extends StatelessWidget {
   }
 
   Widget _buildHeroSummaryCard(BuildContext context, MetaGymColors colors) {
-
     final profile = snapshot.profile;
     final activeMembers = snapshot.activeMembersCount;
     final upcomingCount = snapshot.upcomingBookingsCount;
@@ -2136,9 +2154,7 @@ class _CoachDashboardView extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: isFull
-                              ? colors.warning
-                              : colors.textWarmMuted,
+                          color: isFull ? colors.warning : colors.textWarmMuted,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           fontFeatures: MetaGymTheme.tabularFigures,
@@ -2248,10 +2264,7 @@ class _CoachDashboardView extends StatelessWidget {
                   ),
                 ),
               ),
-              CoachingPill(
-                label: next.timeRange,
-                tone: CoachingPillTone.coral,
-              ),
+              CoachingPill(label: next.timeRange, tone: CoachingPillTone.coral),
             ],
           ),
           const SizedBox(height: 10),
@@ -2323,8 +2336,7 @@ class _CoachDashboardView extends StatelessWidget {
         ? math.min(profile.memberLimit, _coachHardMemberCap)
         : _coachHardMemberCap;
     final isFull =
-        profile != null &&
-        math.max(0, effectiveLimit - profile.usedSlots) <= 0;
+        profile != null && math.max(0, effectiveLimit - profile.usedSlots) <= 0;
 
     final String offerSubtitle;
     if (offerPrice == null) {
@@ -2695,58 +2707,58 @@ class _CoachDashboardView extends StatelessWidget {
                 style: TextStyle(color: colors.textPrimary, fontSize: 14),
               ),
               const SizedBox(height: 16),
-                Row(
-                  children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: CoachingSecondaryButton(
+                      label: 'Nhắn tin',
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onOpenBookingMessages(entry.memberId);
+                      },
+                    ),
+                  ),
+                  if (entry.isUpcomingOrActive) ...[
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: CoachingSecondaryButton(
-                        label: 'Nhắn tin',
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          onOpenBookingMessages(entry.memberId);
-                        },
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MetaGymTheme.brandOrange,
+                          foregroundColor: MetaGymTheme.onPrimary,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: isMutating
+                            ? null
+                            : () {
+                                Navigator.pop(ctx);
+                                onCompleteBooking(entry);
+                              },
+                        child: const Text('Hoàn tất'),
                       ),
                     ),
-                    if (entry.isUpcomingOrActive) ...[
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: MetaGymTheme.brandOrange,
-                            foregroundColor: MetaGymTheme.onPrimary,
-                            minimumSize: const Size(48, 48),
-                          ),
-                          onPressed: isMutating
-                              ? null
-                              : () {
-                                  Navigator.pop(ctx);
-                                  onCompleteBooking(entry);
-                                },
-                          child: const Text('Hoàn tất'),
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-                if (entry.memberId.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  CoachingSecondaryButton(
-                    label: 'Xem hồ sơ học viên',
-                    expand: true,
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      onOpenBookingMember(entry.memberId);
-                    },
-                  ),
                 ],
+              ),
+              if (entry.memberId.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 CoachingSecondaryButton(
-                  label: 'Mở trang Lịch dạy',
+                  label: 'Xem hồ sơ học viên',
                   expand: true,
                   onPressed: () {
                     Navigator.pop(ctx);
-                    onOpenBookingSessions(entry.id);
+                    onOpenBookingMember(entry.memberId);
                   },
                 ),
+              ],
+              const SizedBox(height: 8),
+              CoachingSecondaryButton(
+                label: 'Mở trang Lịch dạy',
+                expand: true,
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  onOpenBookingSessions(entry.id);
+                },
+              ),
               if (entry.isUpcomingOrActive) ...[
                 const SizedBox(height: 8),
                 TextButton(

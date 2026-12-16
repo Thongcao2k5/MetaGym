@@ -27,10 +27,8 @@ void main() {
       accessTokenProvider: () => activeToken,
       enableLocalDemoMode: true,
     );
-    final session = await AuthApi(client).login(
-      email: email,
-      password: LocalDemoAccounts.demoPassword,
-    );
+    final session = await AuthApi(client)
+        .login(email: email, password: LocalDemoAccounts.demoPassword);
     activeToken = session.accessToken;
     return (client: client, session: session);
   }
@@ -77,11 +75,7 @@ void main() {
     required ApiClient client,
     FutureOr<void> Function(bool isDark)? verify,
   }) async {
-    const viewports = <Size>[
-      Size(375, 812),
-      Size(768, 1024),
-      Size(812, 375),
-    ];
+    const viewports = <Size>[Size(375, 812), Size(768, 1024), Size(812, 375)];
     for (final size in viewports) {
       for (final (theme, isDark, disableAnim) in [
         (MetaGymTheme.dark, true, false),
@@ -113,127 +107,120 @@ void main() {
   }
 
   group('4.1 Trợ lý AI Coach Demo Data & Links', () {
-    test('Coach & Member AI conversations are isolated and respond contextually', () async {
-      final coachCtx = await loginAs(email: LocalDemoAccounts.coachEmail);
-      final memberCtx = await loginAs(email: LocalDemoAccounts.memberEmail);
+    test(
+      'Coach & Member AI conversations are isolated and respond contextually',
+      () async {
+        final coachCtx = await loginAs(email: LocalDemoAccounts.coachEmail);
+        final memberCtx = await loginAs(email: LocalDemoAccounts.memberEmail);
 
-      final coachAi = AiApi(coachCtx.client);
-      final coachConvs = await coachAi.getConversations(1);
-      expect(coachConvs, isNotEmpty);
-      expect(coachConvs.first.title, 'Tối ưu giáo án bảo vệ vai');
+        final coachAi = AiApi(coachCtx.client);
+        final coachConvs = await coachAi.getConversations(1);
+        expect(coachConvs, isNotEmpty);
+        expect(coachConvs.first.title, 'Tối ưu giáo án bảo vệ vai');
 
-      final coachMsgs = await coachAi.getMessages(coachConvs.first.id, 1);
-      expect(coachMsgs.length, 4);
-      expect(
-        coachMsgs[1].content,
-        contains('Neutral-Grip Incline DB Press'),
-      );
+        final coachMsgs = await coachAi.getMessages(coachConvs.first.id, 1);
+        expect(coachMsgs.length, 4);
+        expect(coachMsgs[1].content, contains('Neutral-Grip Incline DB Press'));
 
-      final memberConvs = await AiApi(memberCtx.client).getConversations(1);
-      expect(memberConvs.first.title, 'Tối ưu lịch tập Tăng Cơ 8 Tuần');
+        final memberConvs = await AiApi(memberCtx.client).getConversations(1);
+        expect(memberConvs.first.title, 'Tối ưu lịch tập Tăng Cơ 8 Tuần');
 
-      final answer = await coachAi.sendQuestion(
-        coachConvs.first.id,
-        'Lịch Deload tuần 5',
-        'coach-req-deload',
-      );
-      expect(answer.isComplete, isTrue);
-      expect(answer.reply!.content, contains('Lịch Deload Tuần 5'));
-    });
+        final answer = await coachAi.sendQuestion(
+          coachConvs.first.id,
+          'Lịch Deload tuần 5',
+          'coach-req-deload',
+        );
+        expect(answer.isComplete, isTrue);
+        expect(answer.reply!.content, contains('Lịch Deload Tuần 5'));
+      },
+    );
   });
 
   group('4.1 Trợ lý AI Coach UI Sync & Responsive Audit', () {
-    testWidgets('renders 4.1 Trợ lý AI Coach across Dark/Light and 3 viewports at 1.3x without refresh button', (
-      tester,
-    ) async {
-      final coachCtx = (await tester.runAsync(
-        () => loginAs(email: LocalDemoAccounts.coachEmail),
-      ))!;
+    testWidgets(
+      'renders 4.1 Trợ lý AI Coach across Dark/Light and 3 viewports at 1.3x without refresh button',
+      (tester) async {
+        final coachCtx = (await tester.runAsync(
+          () => loginAs(email: LocalDemoAccounts.coachEmail),
+        ))!;
 
-      await pumpViewportMatrix(
-        tester,
-        () => const AiConversationsPage(
-          coachMode: true,
-          bottomPadding: 110,
-        ),
-        client: coachCtx.client,
-        verify: (_) async {
-          expect(find.byType(AiMessagesView), findsOneWidget);
-          expect(find.text('META GYM · COACH'), findsNothing);
-          expect(find.text('Tối ưu giáo án bảo vệ vai'), findsOneWidget);
-          expect(find.text('Meta Kong · Trợ lý Huấn luyện AI'), findsOneWidget);
-          expect(find.text('Bài thay thế vai yếu'), findsOneWidget);
-          expect(find.text('Lịch Deload tuần 5'), findsOneWidget);
-          expect(find.text('Gợi ý thực đơn 2.200 kcal'), findsOneWidget);
-          expect(find.byTooltip('Hội thoại AI mới'), findsOneWidget);
-          expect(find.byTooltip('Hỏi AI'), findsOneWidget);
-          expect(find.byTooltip('Tải lại'), findsNothing);
-          expect(find.byIcon(Icons.refresh_rounded), findsNothing);
-          final list = find.descendant(
-            of: find.byType(AiMessagesView),
-            matching: find.byType(ListView),
-          );
-          await tester.dragUntilVisible(
-            find.text('Trợ lý AI Coach'),
-            list,
-            const Offset(0, -150),
-          );
-          expect(find.text('Trợ lý AI Coach'), findsWidgets);
-        },
-      );
-    });
-
-    testWidgets('Coach can insert suggestion chip, send prompt, and create a new AI conversation', (
-      tester,
-    ) async {
-      tester.view.physicalSize = const Size(375, 812);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      final coachCtx = (await tester.runAsync(
-        () => loginAs(email: LocalDemoAccounts.coachEmail),
-      ))!;
-
-      await tester.pumpWidget(
-        wrapProviders(
-          const AiConversationsPage(coachMode: true),
+        await pumpViewportMatrix(
+          tester,
+          () => const AiConversationsPage(coachMode: true, bottomPadding: 110),
           client: coachCtx.client,
-          theme: MetaGymTheme.dark,
-        ),
-      );
-      await flushAsync(tester);
+          verify: (_) async {
+            expect(find.byType(AiMessagesView), findsOneWidget);
+            expect(find.text('META GYM · COACH'), findsNothing);
+            expect(find.text('Cuộc trò chuyện mới'), findsOneWidget);
+            expect(
+              find.text('Meta Kong · Trợ lý Huấn luyện AI'),
+              findsOneWidget,
+            );
+            expect(find.text('Chưa có câu hỏi nào.'), findsOneWidget);
+            expect(find.text('Bài thay thế vai yếu'), findsNothing);
+            expect(find.text('Lịch Deload tuần 5'), findsNothing);
+            expect(find.text('Gợi ý thực đơn 2.200 kcal'), findsNothing);
+            expect(find.byTooltip('Hội thoại AI mới'), findsOneWidget);
+            expect(find.byTooltip('Hỏi AI'), findsOneWidget);
+            expect(find.byTooltip('Tải lại'), findsNothing);
+            expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+            expect(find.byKey(const Key('ai-open-history')), findsOneWidget);
+          },
+        );
+      },
+    );
 
-      // Chạm gợi ý "Lịch Deload tuần 5" và gửi
-      await tester.ensureVisible(find.text('Lịch Deload tuần 5'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.text('Lịch Deload tuần 5'));
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.tap(find.byTooltip('Hỏi AI'));
-      await flushAsync(tester);
-      final chatList = find.descendant(
-        of: find.byType(AiMessagesView),
-        matching: find.byType(ListView),
-      );
-      await tester.dragUntilVisible(
-        find.textContaining('Lịch Deload Tuần 5', findRichText: true),
-        chatList,
-        const Offset(0, -180),
-      );
-      expect(
-        find.textContaining('Lịch Deload Tuần 5', findRichText: true),
-        findsOneWidget,
-      );
+    testWidgets(
+      'Coach can insert suggestion chip, send prompt, and create a new AI conversation',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 812);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-      // Bấm nút + trên header để tạo hội thoại AI mới
-      await tester.tap(find.byTooltip('Hội thoại AI mới'));
-      await flushAsync(tester);
-      expect(find.text('Tư vấn giáo án Coach'), findsOneWidget);
+        final coachCtx = (await tester.runAsync(
+          () => loginAs(email: LocalDemoAccounts.coachEmail),
+        ))!;
 
-      // Bấm vào tiêu đề để mở danh sách chuyển/sửa/xóa hội thoại
-      await tester.tap(find.text('Tư vấn giáo án Coach'));
-      await flushAsync(tester);
-      expect(find.text('Hội thoại AI Coach'), findsOneWidget);
-      expect(find.text('Tối ưu giáo án bảo vệ vai'), findsOneWidget);
-    });
+        await tester.pumpWidget(
+          wrapProviders(
+            const AiConversationsPage(coachMode: true),
+            client: coachCtx.client,
+            theme: MetaGymTheme.dark,
+          ),
+        );
+        await flushAsync(tester);
+
+        // Nhập prompt "Lịch Deload tuần 5" và gửi
+        await tester.enterText(find.byType(TextField), 'Lịch Deload tuần 5');
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(find.byTooltip('Hỏi AI'));
+        await flushAsync(tester);
+        final chatList = find.descendant(
+          of: find.byType(AiMessagesView),
+          matching: find.byType(ListView),
+        );
+        await tester.dragUntilVisible(
+          find.textContaining('Lịch Deload Tuần 5', findRichText: true),
+          chatList,
+          const Offset(0, -180),
+        );
+        expect(
+          find.textContaining('Lịch Deload Tuần 5', findRichText: true),
+          findsOneWidget,
+        );
+
+        expect(tester.takeException(), isNull);
+        // Bấm nút + trên header để tạo hội thoại AI mới
+        await tester.tap(find.byTooltip('Hội thoại AI mới'));
+        await flushAsync(tester);
+        expect(find.text('Cuộc trò chuyện mới'), findsOneWidget);
+
+        // Bấm vào tiêu đề để mở danh sách chuyển/sửa/xóa hội thoại
+        await tester.tap(find.byKey(const Key('ai-open-history')));
+        await flushAsync(tester);
+        expect(find.text('Lịch sử hội thoại'), findsOneWidget);
+        expect(find.text('Tối ưu giáo án bảo vệ vai'), findsOneWidget);
+      },
+    );
   });
 }

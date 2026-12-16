@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -26,6 +27,154 @@ import 'package:meta_gym_app/features/training/presentation/nutrition_tracking_p
 import 'package:provider/provider.dart';
 
 void main() {
+  testWidgets('returning to training tab refreshes nutrition changed in AI', (
+    tester,
+  ) async {
+    final adapter = _NutritionAdapter()
+      ..entries = [
+        {'kcal': 667},
+      ];
+    final client = ApiClient.withAdapter(
+      config: ApiConfig.fromValues(environment: 'local'),
+      adapter: adapter,
+    );
+    var active = false;
+    late StateSetter rebuild;
+    final membership = MembershipController(_FakeMembershipService());
+    final coaching = _FakeCoachingService();
+    final selfTraining = _FakeSelfTrainingApi();
+    await tester.pumpWidget(
+      Provider<ApiClient>.value(
+        value: client,
+        child: MaterialApp(
+          theme: MetaGymTheme.dark,
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return MemberTrainingHubPage(
+                isActive: active,
+                membershipController: membership,
+                coachingService: coaching,
+                selfTrainingApi: selfTraining,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('667 kcal · 1 món'), findsOneWidget);
+    adapter.entries = [
+      {'kcal': 667},
+      {'kcal': 250},
+    ];
+    rebuild(() => active = true);
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('917 kcal · 2 món'), findsOneWidget);
+    expect(find.text('667 kcal · 1 món'), findsNothing);
+  });
+  testWidgets('nutrition hub refreshes after returning from diary', (
+    tester,
+  ) async {
+    final adapter = _NutritionAdapter();
+    adapter.entries = [
+      {
+        'id': 'meal-1',
+        'mealName': 'QA meal',
+        'mealType': 'LUNCH',
+        'eatenAt': DateTime.now().toIso8601String(),
+        'quantity': 1,
+        'unit': 'phần',
+        'kcal': 667,
+      },
+    ];
+    final client = ApiClient.withAdapter(
+      config: ApiConfig.fromValues(environment: 'local'),
+      adapter: adapter,
+    );
+    await tester.pumpWidget(
+      Provider<ApiClient>.value(
+        value: client,
+        child: MaterialApp(
+          theme: MetaGymTheme.dark,
+          home: MemberTrainingHubPage(
+            membershipController: MembershipController(
+              _FakeMembershipService(),
+            ),
+            coachingService: _FakeCoachingService(),
+            selfTrainingApi: _FakeSelfTrainingApi(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('667 kcal · 1 món'), findsOneWidget);
+    await tester.tap(find.text('Dinh dưỡng hôm nay'));
+    await tester.pumpAndSettle();
+    adapter.entries = [
+      {...adapter.entries.single, 'kcal': 800},
+    ];
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('800 kcal · 1 món'), findsOneWidget);
+    expect(find.text('667 kcal · 1 món'), findsNothing);
+  });
+  for (final scenario in ['known', 'partial', 'unknown', 'empty', 'error']) {
+    testWidgets('nutrition hub uses real diary data: $scenario', (
+      tester,
+    ) async {
+      final adapter = _NutritionAdapter();
+      adapter.entries = scenario == 'known'
+          ? [
+              {'kcal': 195},
+              {'kcal': 224},
+              {'kcal': 248},
+            ]
+          : scenario == 'partial'
+          ? [
+              {'kcal': 100},
+              {'kcal': null},
+            ]
+          : scenario == 'unknown'
+          ? [
+              {'kcal': null},
+            ]
+          : [];
+      adapter.fail = scenario == 'error';
+      final client = ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      );
+      await tester.pumpWidget(
+        Provider<ApiClient>.value(
+          value: client,
+          child: MaterialApp(
+            theme: MetaGymTheme.dark,
+            home: MemberTrainingHubPage(
+              membershipController: MembershipController(
+                _FakeMembershipService(),
+              ),
+              coachingService: _FakeCoachingService(),
+              selfTrainingApi: _FakeSelfTrainingApi(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final expected = switch (scenario) {
+        'known' => '667 kcal · 3 món',
+        'partial' => '100 kcal đã biết · 2 món',
+        'unknown' => 'Chưa có kcal · 1 món',
+        'error' => 'Chưa tải được nhật ký dinh dưỡng',
+        _ => 'Chưa ghi bữa ăn hôm nay',
+      };
+      expect(find.text(expected), findsOneWidget);
+      expect(find.textContaining('1.840'), findsNothing);
+      expect(find.textContaining('140/160g'), findsNothing);
+      expect(find.text('77%'), findsNothing);
+    });
+  }
   for (final useButton in [false, true]) {
     testWidgets(
       'nutrition tool opens diary via ${useButton ? 'button' : 'row'}',
@@ -776,14 +925,23 @@ class _FakeSelfTrainingApi extends MemberSelfTrainingApi {
 }
 
 class _NutritionAdapter implements HttpClientAdapter {
+  List<Map<String, dynamic>> entries = [];
+  bool fail = false;
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async => ResponseBody.fromString(
-    '{"data":{"canWrite":false,"hasActiveMembership":false,"relationshipStatus":"NONE","entries":[]}}',
-    200,
+    jsonEncode({
+      'data': {
+        'canWrite': false,
+        'hasActiveMembership': false,
+        'relationshipStatus': 'NONE',
+        'entries': entries,
+      },
+    }),
+    fail ? 503 : 200,
     headers: {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
@@ -798,10 +956,10 @@ class _FakeTrainingService implements MemberTrainingService {
   final TrainingPlan? plan;
 
   @override
-  Future<TrainingPlan?> getActive() async => plan;
+  Future<TrainingPlan?> getActive({String? weekStart}) async => plan;
 
   @override
-  Future<List<TrainingPlan>> getHistory() async => const [];
+  Future<List<TrainingPlan>> getHistory({String? weekStart}) async => const [];
 
   @override
   Future<TrainingPlan> getPlan(String id) => throw UnimplementedError();

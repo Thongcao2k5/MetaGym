@@ -180,10 +180,9 @@ test('PostgreSQL training plans stay private until published and preserve snapsh
       const currentPath = `/coach/members/${memberId}/training-plans/current`;
       const before = (await call(app, '/training-plans/me/active', member)).body.data;
       result = await call(app, currentPath, coach, 'PUT', { ...body, title: 'Current V2 plan' });
-      assert.equal(result.status, 200, JSON.stringify(result.body));
-      assert.equal(result.body.data.id, before.id);
-      assert.equal((await call(app, '/training-plans/me/active', member)).body.data.title,
-        'Current V2 plan');
+      assert.equal(result.status, 410, JSON.stringify(result.body));
+      assert.equal((await call(app, '/training-plans/me/active', member)).body.data.id, before.id);
+      assert.equal((await call(app, '/training-plans/me/active', member)).body.data.title, before.title);
       result = await call(app, `/coach/members/${memberId}/nutrition-guides`, coach,
         'POST', { title: 'Balanced meals', content: 'Eat sufficient protein.' });
       assert.equal(result.status, 201);

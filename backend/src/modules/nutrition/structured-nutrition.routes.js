@@ -5,6 +5,11 @@ import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
 import { dispatchNotification } from '../../services/notification-dispatcher.js';
+import {
+  WeeklyPlanDateError,
+  assertMondayWeekStart,
+  resolveCurrentWeekStart,
+} from '../training/weekly-plan-dates.js';
 
 const uuid = z.uuid();
 const food = z.strictObject({
@@ -273,115 +278,95 @@ export function createStructuredNutritionRouter({ database, jwtSecret, realtime,
 
   router.get('/meal-plans/me', async (request, response) => {
     if (request.authUser.role !== 'MEMBER') return fail(response, 403, 'Chỉ Member được xem thực đơn của mình');
-    const { rows } = await database.query(
-      `SELECT id, relationship_id AS "relationshipId", title, content, status, meal_items
-       FROM nutrition_guides WHERE member_id = $1
-       AND status IN ('ACTIVE', 'ARCHIVED') ORDER BY (status = 'ACTIVE') DESC, version DESC LIMIT 100`,
-      [request.authUser.id],
-    );
-    return response.json({ data: await Promise.all(rows.map((row) => renderPlan(database, row))) });
+    try {
+      const requestedWeek = typeof request.query.weekStart === 'string' && request.query.weekStart.trim()
+        ? assertMondayWeekStart(request.query.weekStart.trim())
+        : null;
+      const currentWeek = resolveCurrentWeekStart();
+      const { rows } = requestedWeek
+        ? await database.query(
+            `SELECT id, relationship_id AS "relationshipId", title, content, status, meal_items,
+                    to_char(week_start, 'YYYY-MM-DD') AS "weekStart", version,
+                    published_at AS "publishedAt", archived_at AS "archivedAt"
+             FROM nutrition_guides
+             WHERE member_id = $1 AND status IN ('ACTIVE', 'ARCHIVED') AND week_start = $2
+             ORDER BY (status = 'ACTIVE') DESC, version DESC LIMIT 100`,
+            [request.authUser.id, requestedWeek],
+          )
+        : await database.query(
+            `SELECT id, relationship_id AS "relationshipId", title, content, status, meal_items,
+                    to_char(week_start, 'YYYY-MM-DD') AS "weekStart", version,
+                    published_at AS "publishedAt", archived_at AS "archivedAt"
+             FROM nutrition_guides
+             WHERE member_id = $1 AND status IN ('ACTIVE', 'ARCHIVED')
+               AND (week_start IS NULL OR week_start <= $2)
+             ORDER BY (status = 'ACTIVE' AND (week_start = $2 OR week_start IS NULL)) DESC,
+                      CASE WHEN week_start = $2 THEN 0 ELSE 1 END ASC,
+                      week_start DESC NULLS LAST,
+                      version DESC
+             LIMIT 100`,
+            [request.authUser.id, currentWeek],
+          );
+      return response.json({ data: await Promise.all(rows.map((row) => renderPlan(database, row))) });
+    } catch (error) {
+      if (error instanceof WeeklyPlanDateError) {
+        return response.status(422).json({ error: { code: error.code, message: error.message, details: error.details ?? {} } });
+      }
+      return fail(response, 500, 'Không tải được thực đơn');
+    }
   });
 
   router.get('/coach/meal-plans/:memberId', async (request, response) => {
     if (request.authUser.role !== 'COACH') return fail(response, 403, 'Chỉ Coach được xem thực đơn hội viên');
     if (!uuid.safeParse(request.params.memberId).success) return fail(response, 422, 'Mã hội viên không hợp lệ');
-    const { rows: [row] } = await database.query(
-      `SELECT g.id, g.title, g.content, g.status, g.meal_items FROM nutrition_guides g
-       JOIN coach_relationships r ON r.id = g.relationship_id
-       WHERE r.member_id = $1 AND r.coach_id = $2 AND r.status IN ('ACTIVE','PAUSED') AND g.status = 'ACTIVE'`,
-      [request.params.memberId, request.authUser.id],
-    );
-    return response.json({ data: row ? await renderPlan(database, row) : { items: [] } });
-  });
-
-  router.put('/coach/meal-plans/:memberId', async (request, response) => {
-    if (request.authUser.role !== 'COACH') return fail(response, 403, 'Chỉ Coach được lưu thực đơn');
-    const memberId = request.params.memberId;
-    const parsed = plan.safeParse(request.body);
-    if (!parsed.success || !uuid.safeParse(memberId).success) return fail(response, 422, 'Thực đơn không hợp lệ');
-    const client = await database.connect();
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [memberId]);
-      const coachId = request.authUser.id;
-      const { rows: [relationship] } = await client.query(
-        `SELECT id FROM coach_relationships WHERE member_id = $1 AND coach_id = $2
-         AND status = 'ACTIVE' FOR UPDATE`, [memberId, coachId],
+      const requestedWeek = typeof request.query.weekStart === 'string' && request.query.weekStart.trim()
+        ? assertMondayWeekStart(request.query.weekStart.trim())
+        : null;
+      const rel = await database.query(
+        `SELECT id FROM coach_relationships WHERE member_id = $1 AND coach_id = $2 AND status IN ('ACTIVE', 'PAUSED') LIMIT 1`,
+        [request.params.memberId, request.authUser.id],
       );
-      if (!relationship) {
-        await client.query('ROLLBACK');
-        return fail(response, 403, 'Hội viên chưa có quan hệ đang hoạt động với Coach');
+      if (!rel.rows.length) {
+        return fail(response, 404, 'Không tìm thấy hội viên trong danh sách phụ trách');
       }
-      const { rows: [current] } = await client.query(
-        "SELECT id, content, meal_items FROM nutrition_guides WHERE relationship_id = $1 AND status = 'ACTIVE' FOR UPDATE",
-        [relationship.id],
-      );
-      const { title, notes, items } = parsed.data;
-      const ids = [...new Set(items.map(({ foodId }) => foodId))];
-      const { rows } = await client.query(
-        `SELECT id, name, active, kcal_per_100g::float8 AS kcal
-         FROM nutrition_foods WHERE id = ANY($1::uuid[]) FOR SHARE`, [ids],
-      );
-      const foods = new Map(rows.map((item) => [item.id, item]));
-      const savedItems = items.map((item) => {
-        const entry = foods.get(item.foodId);
-        if (entry && (entry.active || current?.meal_items?.some((old) =>
-          old.foodId === item.foodId && old.day === item.day && old.meal === item.meal))) {
-          return { ...item, foodName: entry.name, kcalPer100g: entry.kcal };
-        }
-        return null;
-      });
-      if (savedItems.includes(null)) {
-        await client.query('ROLLBACK');
-        return fail(response, 422, 'Có thực phẩm đã ngừng sử dụng hoặc không tồn tại');
+      const currentWeek = resolveCurrentWeekStart();
+      const { rows: [row] } = requestedWeek
+        ? await database.query(
+            `SELECT g.id, g.title, g.content, g.status, g.meal_items,
+                    to_char(g.week_start, 'YYYY-MM-DD') AS "weekStart", g.version
+               FROM nutrition_guides g
+              WHERE g.relationship_id = $1 AND g.status = 'ACTIVE' AND g.week_start = $2
+              LIMIT 1`,
+            [rel.rows[0].id, requestedWeek],
+          )
+        : await database.query(
+            `SELECT g.id, g.title, g.content, g.status, g.meal_items,
+                    to_char(g.week_start, 'YYYY-MM-DD') AS "weekStart", g.version
+               FROM nutrition_guides g
+              WHERE g.relationship_id = $1 AND g.status = 'ACTIVE'
+                AND (g.week_start = $2 OR g.week_start IS NULL)
+              ORDER BY CASE WHEN g.week_start = $2 THEN 0 ELSE 1 END ASC, g.version DESC
+              LIMIT 1`,
+            [rel.rows[0].id, currentWeek],
+          );
+      return response.json({ data: row ? await renderPlan(database, row) : { items: [] } });
+    } catch (error) {
+      if (error instanceof WeeklyPlanDateError) {
+        return response.status(422).json({ error: { code: error.code, message: error.message, details: error.details ?? {} } });
       }
-      const labels = { BREAKFAST: 'Sáng', LUNCH: 'Trưa', DINNER: 'Tối', SNACK: 'Phụ' };
-      const itemSummary = savedItems.map((item) =>
-        `Ngày ${item.day} · ${labels[item.meal]} · ${item.foodName} ${item.grams} g`).join('\n') || 'Chưa có món';
-      const resolvedNotes = notes === undefined
-        ? extractPlanNotes(current?.content)
-        : (notes?.trim() || null);
-      const content = buildPlanContent(itemSummary, resolvedNotes);
-      const json = JSON.stringify(savedItems);
-      const id = current?.id ?? randomUUID();
-      if (current) {
-        await client.query('UPDATE nutrition_guides SET title = $2, content = $3, meal_items = $4 WHERE id = $1',
-          [id, title, content, json]);
-      } else {
-        await client.query(
-          "UPDATE nutrition_guides SET status = 'ARCHIVED', archived_at = now() WHERE member_id = $1 AND status = 'ACTIVE'",
-          [memberId],
-        );
-        await client.query(
-          `INSERT INTO nutrition_guides (id, relationship_id, member_id, coach_id, title,
-             content, version, status, published_at, meal_items)
-           SELECT $1, $2, $3, $4, $5, $6, COALESCE(max(version),0)+1, 'ACTIVE', now(), $7
-           FROM nutrition_guides WHERE member_id = $3`, [id, relationship.id, memberId, coachId, title, content, json],
-        );
-      }
-      await client.query('COMMIT');
-      void dispatchNotification({
-        database,
-        realtime,
-        fcm,
-        userId: memberId,
-        kind: 'NUTRITION_UPDATED',
-        category: 'TRAINING',
-        subjectId: id,
-        title: 'Coach đã cập nhật thực đơn',
-        body: `Thực đơn "${title}" đã sẵn sàng trong mục Dinh dưỡng.`,
-        actionRoute: '/member/features/nutrition',
-        metadata: { mealPlanId: id },
-        highPriority: true,
-      }).catch(() => {});
-      return response.json({ data: { id, title, notes: resolvedNotes, items: savedItems } });
-    } catch {
-      await client.query('ROLLBACK').catch(() => {});
-      return fail(response, 500, 'Không lưu được thực đơn');
-    } finally {
-      client.release();
+      return fail(response, 500, 'Không tải được thực đơn hội viên');
     }
   });
+
+  router.put('/coach/meal-plans/:memberId', (_request, response) =>
+    response.status(410).json({
+      error: {
+        code: 'LEGACY_DIRECT_PUBLISH_DISABLED',
+        message: 'Hãy dùng luồng lưu bản nháp tuần và xác nhận gửi trước khi phát hành thực đơn.',
+        details: {},
+      },
+    }));
 
   return router;
 }

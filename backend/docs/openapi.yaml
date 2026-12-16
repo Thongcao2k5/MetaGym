@@ -2213,6 +2213,11 @@ paths:
       tags:
         - 10. Training & Self-Training
       summary: Tạo buổi tự tập mới theo ngày & giờ (Member)
+      description: >
+        Luồng nhập từ AI gửi deduplicate=true. Nếu cùng ngày đã có buổi trùng tên
+        và danh sách bài/sets/reps theo thứ tự, trả lại buổi cũ với alreadyExists=true,
+        không đổi giờ hoặc ghi chú. Hai yêu cầu nhập đồng thời được tuần tự hóa.
+        Ngày khác hoặc khối lượng khác vẫn tạo mới; tạo thủ công mặc định không chống trùng.
       requestBody:
         required: true
         description: Payload JSON
@@ -2227,6 +2232,9 @@ paths:
                 planDate:
                   type: string
                   format: date
+                deduplicate:
+                  type: boolean
+                  default: false
                 title:
                   type: string
                 startTime:
@@ -2242,6 +2250,8 @@ paths:
       responses:
         "201":
           description: Đã tạo buổi tự tập
+        "200":
+          description: Buổi đã có; data.alreadyExists=true, giữ nguyên id và nội dung cũ
         "409":
           description: Ngày đã qua bị khóa (`DAY_LOCKED`)
   /member/self-training-days/{date}:
@@ -2435,9 +2445,21 @@ paths:
       tags:
         - 11. Nutrition & Meal Plans
       summary: Ghi nhận bữa ăn linh hoạt vào ngày dinh dưỡng
+      description: >-
+        Khi nhập một bữa từ thẻ AI, body kèm aiImport gồm messageId (UUID của
+        ASSISTANT message thuộc Member hiện tại) và mealIndex (vị trí bữa, bắt đầu từ 0).
+        Cùng Member/thẻ/ngày/bữa được lưu một lần, kể cả retry đồng thời hoặc mở lại
+        hội thoại. Không ghi đè món đã sửa. Dữ liệu phải khớp bữa trong thẻ nguồn.
+        Bỏ aiImport khi ghi món thủ công; các lần ăn giống nhau vẫn được phép.
       responses:
+        "200":
+          description: Bữa AI đã có; trả cùng id và alreadyExists=true
         "201":
           description: Đã lưu bữa ăn
+        "404":
+          description: Không có thẻ/bữa AI thuộc Member hoặc hội thoại đã xóa
+        "409":
+          description: Ngày đã khóa hoặc dữ liệu không khớp thẻ AI
   /member/nutrition/entries/{id}:
     patch:
       tags:
@@ -2751,11 +2773,97 @@ paths:
           description: Token phòng LiveKit
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /coach/members/{memberId}/ai-plan-drafts:
+    post:
+      tags: [15. AI Assistant]
+      summary: Coach nhờ AI tạo hoặc chỉnh giáo án nháp cho học viên đang phụ trách
+      description: >
+        Chỉ COACH có quan hệ ACTIVE. Ưu tiên hồ sơ và giáo án ACTIVE của học viên;
+        chỉ dùng bài trong danh mục ACTIVE. Không lưu hay công bố giáo án.
+        useWebResearch bật tra cứu kiến thức chung có nguồn; yêu cầu trích nguồn trong instruction
+        cũng có thể kích hoạt. Dữ liệu app luôn ưu tiên, không gửi hồ sơ học viên ra tìm kiếm.
+        Nguồn hợp lệ nằm trong summary và draft.aiReviewNotes để lưu cùng bản nháp.
+        Trả data.summary và data.draft (title, goal, aiReviewNotes, days; mỗi day có dayNumber 1..7,
+        title, notes, exercises; mỗi exercise có exerciseId, displayOrder, sets, reps,
+        restSeconds, notes). Tối đa 7 buổi, 12 bài/buổi. REVISE từ chối giáo án vượt giới hạn này.
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [mode, instruction]
+              properties:
+                mode: {type: string, enum: [CREATE, REVISE]}
+                instruction: {type: string, minLength: 3, maxLength: 2000}
+                useWebResearch: {type: boolean, default: false}
+      responses:
+        "200": {description: Bản gợi ý có cấu trúc, chưa ghi database}
+        "403": {description: Không còn phụ trách học viên}
+        "409": {description: Chưa có giáo án để chỉnh, thiếu danh mục hoặc giáo án vượt giới hạn AI}
+        "422": {description: Yêu cầu không hợp lệ, ngoài phạm vi hoặc cần thêm thông tin}
+        "429": {description: AI hết hạn mức}
+        "502": {description: Provider lỗi hoặc trả bản nháp không hợp lệ}
+        "503": {description: Chưa cấu hình AI}
+  /coach/members/{memberId}/training-plan-drafts:
+    post:
+      tags: [10. Training & Self-Training]
+      summary: Coach lưu giáo án thành DRAFT, không thay giáo án ACTIVE
+      description: Payload title, goal, startDate/endDate tùy chọn, days giống API giáo án hiện tại; aiReviewNotes là chuỗi nullable tối đa 12000 ký tự để lưu tóm tắt và nguồn AI. Kiểm tra quyền ACTIVE và danh mục bài tập phía server.
+      parameters:
+        - name: memberId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "201": {description: Giáo án DRAFT đã lưu, gồm id và nội dung để mở form chỉnh sửa}
+        "403": {description: Quan hệ phụ trách không hoạt động}
+        "422": {description: Ngày tập hoặc bài tập không hợp lệ}
+  /coach/training-plan-drafts/{planId}:
+    patch:
+      tags: [10. Training & Self-Training]
+      summary: Coach sửa giáo án DRAFT của mình
+      description: Cùng payload giáo án, chỉ cập nhật các trường được gửi; bỏ qua aiReviewNotes giữ nguồn đã lưu, null xóa ghi chú. Giáo án ACTIVE không bị thay đổi.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Bản nháp đã cập nhật}
+        "403": {description: Quan hệ phụ trách không hoạt động}
+        "404": {description: Không tìm thấy bản nháp thuộc Coach}
+        "409": {description: Giáo án đã công bố, không còn là nháp}
+  /coach/training-plan-drafts/{planId}/publications:
+    post:
+      tags: [10. Training & Self-Training]
+      summary: Coach áp dụng bản nháp sau khi duyệt
+      description: Body là object rỗng. Kiểm tra sở hữu và quan hệ ACTIVE; công bố nháp và lưu trữ giáo án ACTIVE cũ trong cùng transaction.
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Bản nháp đã trở thành ACTIVE, gửi thông báo cho Member}
+        "404": {description: Không tìm thấy bản nháp thuộc Coach}
+        "409": {description: Không được phép công bố}
   /ai-conversations:
     get:
       tags:
         - 15. AI Assistant
       summary: Danh sách hội thoại với Trợ lý AI (`ai_conversations`)
+      parameters:
+        - name: q
+          in: query
+          description: Tìm tên hội thoại của tài khoản hiện tại, ký tự % và _ được hiểu theo nghĩa đen.
+          schema: {type: string, maxLength: 150}
       responses:
         "200":
           description: Danh sách hội thoại AI
@@ -2856,6 +2964,14 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 10000
+                coachAction:
+                  type: object
+                  description: Chỉ Coach; điều khiển chọn loại/học viên trong hội thoại. Mọi id và quyền phụ trách đều được kiểm tra lại ở server.
+                  required: [type]
+                  properties:
+                    type: {type: string, enum: [START, SET_KIND, SELECT_STUDENT, STOP]}
+                    kind: {type: string, enum: [TRAINING, NUTRITION, BOTH]}
+                    memberId: {type: string, format: uuid}
       responses:
         "200":
           description: Trả lại câu trả lời đã hoàn thành của cùng clientRequestId
@@ -5818,3 +5934,102 @@ paths:
       responses:
         "200":
           description: Đã cập nhật quota
+
+  /coach/ai-plans:
+    get:
+      tags: [15. AI Assistant]
+      summary: Giáo án của học viên đang được Coach soạn, chưa gửi
+      parameters:
+        - name: memberId
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Danh sách workspace EDITING của đúng Coach và học viên}
+        "403": {description: Chỉ Coach được truy cập}
+  /coach/ai-plans/{id}:
+    get:
+      tags: [15. AI Assistant]
+      summary: Kết quả AI hoặc giáo án trong khu vực Coach
+      description: Trả kind TRAINING/NUTRITION, status RESULT/EDITING/SENT, payload, summary, memberId, memberName, revision và publishedId. Member không thể đọc workspace; kiểm tra lại quan hệ phụ trách.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200": {description: Kết quả có cấu trúc, kèm nguồn tham khảo trong summary}
+        "403": {description: Không còn quyền phụ trách}
+        "404": {description: Không tồn tại hoặc thuộc Coach khác}
+  /coach/ai-plans/{id}/applications:
+    post:
+      tags: [15. AI Assistant]
+      summary: Đưa kết quả vào khu vực Coach, chưa thay đổi dữ liệu Member
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: {type: integer, minimum: 1}
+      responses:
+        "200": {description: Workspace sau thao tác, kèm revision mới}
+        "403": {description: Không có quyền phụ trách}
+        "409": {description: Phiên bản đã thay đổi hoặc trạng thái không cho phép thao tác}
+        "422": {description: Nội dung hoặc bài tập/thực phẩm không còn hợp lệ}
+  /coach/ai-plans/{id}/edits:
+    post:
+      tags: [15. AI Assistant]
+      summary: Lưu chỉnh sửa riêng của Coach, chưa gửi
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, payload]
+              properties:
+                revision: {type: integer, minimum: 1}
+                payload:
+                  type: object
+                  description: Nội dung tập luyện theo training plan schema, hoặc dinh dưỡng gồm title, notes và items day/meal/foodId/grams. Server kiểm tra danh mục; không nhận giá trị kcal do client tự đặt.
+      responses:
+        "200": {description: Workspace sau thao tác, kèm revision mới}
+        "403": {description: Không có quyền phụ trách}
+        "409": {description: Phiên bản đã thay đổi hoặc trạng thái không cho phép thao tác}
+        "422": {description: Nội dung hoặc bài tập/thực phẩm không còn hợp lệ}
+  /coach/ai-plans/{id}/send:
+    post:
+      tags: [15. AI Assistant]
+      summary: Gửi phiên bản đã duyệt cho học viên trong một giao dịch
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision: {type: integer, minimum: 1}
+      responses:
+        "200": {description: Workspace sau thao tác, kèm revision mới}
+        "403": {description: Không có quyền phụ trách}
+        "409": {description: Phiên bản đã thay đổi hoặc trạng thái không cho phép thao tác}
+        "422": {description: Nội dung hoặc bài tập/thực phẩm không còn hợp lệ}

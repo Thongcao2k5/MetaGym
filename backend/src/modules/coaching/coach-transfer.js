@@ -608,6 +608,12 @@ export async function executeCoachTransfer(
        WHERE relationship_id = $1 AND status = 'ACTIVE'`,
       [oldRel.id],
     );
+    await client.query(
+      `UPDATE coach_weekly_plan_drafts
+       SET status = 'DISCARDED'
+       WHERE relationship_id = $1 AND status = 'OPEN'`,
+      [oldRel.id],
+    );
 
     // 5. Cancel open termination requests & open payment holds on old relationship
     await client.query(

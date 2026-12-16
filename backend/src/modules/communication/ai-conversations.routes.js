@@ -1,10 +1,14 @@
+import { resolveCoachPlanTurn, coachPlanIntent } from './coach-ai-conversation.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { isTransientAiError } from '../../config/ai-retry.js';
+import { getWeekEnd } from '../training/weekly-plan-dates.js';
 
 import { Router } from 'express';
 import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
 import { loadAiHistory, loadAiUserContext } from './ai-context.js';
+import { scheduledWorkoutReply } from './ai-scheduled-workout.js';
 import {
   buildAiCacheKey,
   ensureMealSuggestionIfApplicable,
@@ -14,6 +18,7 @@ import {
   setCachedAiReply,
   tryFastPathAiReply,
 } from './ai-playbooks.js';
+import { planAiWebQuery, formatAiWebReply } from './ai-web-research.js';
 
 const uuid = z.uuid();
 const paging = z.strictObject({
@@ -55,6 +60,7 @@ const mealSuggestionSchema = z.strictObject({
 
 const replySchema = z.strictObject({
   content: z.string().trim().min(1).max(20000),
+  coachAction: z.record(z.string(), z.unknown()).nullable().optional(),
   provider: z.string().trim().min(1).max(50),
   modelName: z.string().trim().min(1).max(100),
   providerRequestId: z.string().trim().max(150).nullable().optional(),
@@ -65,7 +71,7 @@ const replySchema = z.strictObject({
   mealSuggestion: mealSuggestionSchema.nullable().optional(),
 });
 
-export function createAiConversationsRouter({ database, jwtSecret, aiResponder }) {
+export function createAiConversationsRouter({ database, jwtSecret, aiResponder, aiWebSearcher, aiPlanDrafter, aiNutritionDrafter }) {
   const router = Router();
   router.use(createAuthentication({ database, jwtSecret }));
   router.use('/ai-conversations', (request, response, next) =>
@@ -73,18 +79,21 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
       : fail(response, 403, 'FORBIDDEN', 'Chỉ Member và Coach được dùng AI'));
 
   router.get('/ai-conversations', async (request, response) => {
-    const parsed = paging.safeParse(request.query);
+    const parsed = paging.extend({ q: z.string().trim().max(150).optional() }).safeParse(request.query);
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Phân trang không hợp lệ');
     const { page, pageSize } = parsed.data;
     try {
+      const query = parsed.data.q;
+      const search = query ? ` AND title ILIKE $2 ESCAPE E'\\\\'` : '';
+      const searchParams = query ? [request.authUser.id, '%'+query.replaceAll('\\','\\\\').replaceAll('%','\\%').replaceAll('_','\\_')+'%'] : [request.authUser.id];
       const total = await database.query(
         `SELECT count(*)::int AS count FROM ai_conversations
-         WHERE user_id = $1 AND deleted_at IS NULL`, [request.authUser.id],
+         WHERE user_id = $1 AND deleted_at IS NULL${search}`, searchParams,
       );
       const result = await database.query(
-        `SELECT * FROM ai_conversations WHERE user_id = $1 AND deleted_at IS NULL
-         ORDER BY updated_at DESC, id DESC LIMIT $2 OFFSET $3`,
-        [request.authUser.id, pageSize, (page - 1) * pageSize],
+        `SELECT * FROM ai_conversations WHERE user_id = $1 AND deleted_at IS NULL${search}
+         ORDER BY updated_at DESC, id DESC LIMIT $${searchParams.length+1} OFFSET $${searchParams.length+2}`,
+        [...searchParams, pageSize, (page - 1) * pageSize],
       );
       const totalItems = total.rows[0].count;
       return response.json({ data: result.rows.map(view), pagination: {
@@ -98,10 +107,10 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Dữ liệu không hợp lệ');
     try {
       const result = await database.query(
-        `INSERT INTO ai_conversations (id, user_id, title)
-         VALUES ($1, $2, $3) RETURNING *`,
+        `INSERT INTO ai_conversations (id, user_id, title, title_is_custom)
+         VALUES ($1, $2, $3, $4) RETURNING *`,
         [randomUUID(), request.authUser.id,
-          parsed.data.title ?? 'Cuộc trò chuyện mới'],
+          parsed.data.title ?? 'Cuộc trò chuyện mới', parsed.data.title !== undefined],
       );
       return response.status(201).json({ data: view(result.rows[0]) });
     } catch { return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tạo được cuộc trò chuyện AI'); }
@@ -125,7 +134,7 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Tiêu đề không hợp lệ');
     try {
       const result = await database.query(
-        `UPDATE ai_conversations SET title = $1 WHERE id = $2 AND user_id = $3
+        `UPDATE ai_conversations SET title = $1, title_is_custom = true WHERE id = $2 AND user_id = $3
          AND deleted_at IS NULL RETURNING *`,
         [parsed.data.title, request.params.conversationId, request.authUser.id],
       );
@@ -163,17 +172,93 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
         [request.params.conversationId],
       );
       const result = await database.query(
-        `SELECT id, role, content, status, workout_suggestion, meal_suggestion, created_at, completed_at, failed_at
+        `SELECT id, role, content, status, workout_suggestion, meal_suggestion, coach_action, created_at, completed_at, failed_at
          FROM ai_messages WHERE conversation_id = $1
-         ORDER BY created_at, id LIMIT $2 OFFSET $3`,
+         ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3`,
         [request.params.conversationId, pageSize, (page - 1) * pageSize],
       );
+      // Resolve live titles, statuses, and revisions from unified weekly drafts (with legacy fallback).
+      if (request.authUser.role === 'COACH') {
+        const cards = result.rows.flatMap(({ coach_action: action }) =>
+          action?.type === 'PLAN_RESULTS' && Array.isArray(action.results) ? action.results : []);
+        if (cards.length) {
+          const cardIds = cards.map((card) => card.draftId ?? card.id).filter(Boolean);
+          const linked = await database.query(
+            `SELECT id, weekly_draft_id FROM coach_ai_plan_results WHERE conversation_id=$1
+             AND coach_id=$2 AND id=ANY($3::uuid[]) AND weekly_draft_id IS NOT NULL`,
+            [request.params.conversationId, request.authUser.id, cardIds],
+          );
+          const links = new Map(linked.rows.map((r) => [r.id, r.weekly_draft_id]));
+          for (const card of cards) {
+            if (links.has(card.id)) card.draftId = links.get(card.id);
+          }
+          cardIds.push(...links.values());
+          const weeklyDrafts = await database.query(
+            `SELECT id, title, status, revision,
+                    to_char(week_start, 'YYYY-MM-DD') AS week_start,
+                    superseded_by_draft_id, published_plan_id, sources, health_warnings
+               FROM coach_weekly_plan_drafts
+              WHERE coach_id = $1 AND id = ANY($2::uuid[])`,
+            [request.authUser.id, cardIds],
+          );
+          const published = await database.query(
+            `SELECT p.metadata, a.id AS card_id FROM coach_weekly_publish_receipts p
+             LEFT JOIN coach_ai_plan_results a ON a.published_id=p.published_id AND a.coach_id=p.coach_id
+             WHERE p.coach_id=$1 AND (p.id=ANY($2::uuid[]) OR a.id=ANY($2::uuid[]))`,
+            [request.authUser.id, cardIds],
+          );
+          const draftMap = new Map(weeklyDrafts.rows.map((d) => [d.id, d]));
+          for (const { metadata, card_id } of published.rows) {
+            draftMap.set(metadata.id, metadata);
+            if (card_id) draftMap.set(card_id, metadata);
+          }
+
+          const missingIds = cardIds.filter((id) => !draftMap.has(id));
+          let legacyMap = new Map();
+          if (missingIds.length) {
+            const legacy = await database.query(
+              `SELECT id, payload->>'title' AS title, CASE WHEN proposal_meta IS NULL THEN status ELSE 'PROPOSED' END AS status, revision, published_id
+                 FROM coach_ai_plan_results
+                WHERE conversation_id = $1 AND coach_id = $2 AND id = ANY($3::uuid[])`,
+              [request.params.conversationId, request.authUser.id, missingIds],
+            );
+            legacyMap = new Map(legacy.rows.map((plan) => [plan.id, plan]));
+          }
+
+          for (const card of cards) {
+            const targetId = card.draftId ?? card.id;
+            const d = draftMap.get(targetId);
+            if (d) {
+              card.draftId = d.id;
+              card.title = d.title;
+              card.status = d.status;
+              card.revision = d.revision;
+              card.weekStart = d.week_start_str ?? d.week_start;
+              card.weekEnd = getWeekEnd(card.weekStart);
+              card.supersededByDraftId = d.superseded_by_draft_id ?? null;
+              card.publishedPlanId = d.published_plan_id ?? null;
+              card.isStale = d.status === 'SUPERSEDED' || d.status === 'DISCARDED';
+              card.sources = Array.isArray(d.sources) ? d.sources : (card.sources ?? []);
+              card.healthWarningsCount = Array.isArray(d.health_warnings) ? d.health_warnings.length : 0;
+            } else {
+              const leg = legacyMap.get(targetId);
+              if (leg) {
+                card.title = leg.title ?? card.title;
+                card.status = leg.status;
+                card.revision = leg.revision;
+                card.publishedPlanId = leg.published_id ?? null;
+              }
+            }
+          }
+        }
+      }
       const totalItems = total.rows[0].count;
-      return response.json({ data: result.rows.map((row) => ({
+      return response.json({ data: result.rows.reverse().map((row) => ({
         id: row.id, role: row.role, content: row.content,
         status: row.status,
         workoutSuggestion: row.workout_suggestion ?? null,
         mealSuggestion: row.meal_suggestion ?? null,
+        coachAction: row.coach_action ?? null,
         createdAt: row.created_at,
         completedAt: row.completed_at, failedAt: row.failed_at,
       })), pagination: { page, pageSize, totalItems,
@@ -186,21 +271,46 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     const parsed = z.strictObject({
       clientRequestId: uuid,
       content: z.string().trim().min(1).max(10000),
+      coachAction: z.discriminatedUnion('type', [
+        z.strictObject({
+          type: z.literal('START'),
+          kind: z.enum(['TRAINING', 'NUTRITION', 'BOTH']).optional(),
+          memberId: z.uuid().optional(),
+          weekStart: z.iso.date().optional(),
+        }),
+        z.strictObject({
+          type: z.literal('SET_KIND'),
+          kind: z.enum(['TRAINING', 'NUTRITION', 'BOTH']),
+          weekStart: z.iso.date().optional(),
+        }),
+        z.strictObject({
+          type: z.literal('SELECT_STUDENT'),
+          memberId: z.uuid(),
+          weekStart: z.iso.date().optional(),
+        }),
+        z.strictObject({
+          type: z.literal('SELECT_WEEK'),
+          weekStart: z.iso.date(),
+        }),
+        z.strictObject({ type: z.literal('STOP') }),
+      ]).optional(),
     }).safeParse(request.body);
     if (!parsed.success) return fail(response, 422, 'VALIDATION_ERROR', 'Câu hỏi không hợp lệ');
-    if (typeof aiResponder !== 'function') {
+    if (typeof aiResponder !== 'function' && !(request.authUser.role === 'COACH' && (aiPlanDrafter || aiNutritionDrafter))) {
       return fail(response, 503, 'SERVICE_UNAVAILABLE', 'Dịch vụ AI chưa được cấu hình');
     }
     const { content, clientRequestId } = parsed.data;
-    const requestHash = createHash('sha256').update(content).digest('hex');
+    const requestHash = createHash('sha256').update(content+(parsed.data.coachAction?JSON.stringify(parsed.data.coachAction):'')).digest('hex');
     const client = await database.connect().catch(() => null);
     if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
     let messageId;
     let history;
+    let previousTask;
+    let coachTurn;
     try {
       await client.query('BEGIN');
       const owner = await client.query(
-        `SELECT id FROM ai_conversations WHERE id = $1 AND user_id = $2
+        `SELECT id, coach_task FROM ai_conversations WHERE id = $1 AND user_id = $2
          AND deleted_at IS NULL FOR UPDATE`,
         [request.params.conversationId, request.authUser.id],
       );
@@ -221,7 +331,7 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
         }
         if (row.status !== 'FAILED') {
           const reply = await client.query(
-            `SELECT id, content, provider, model_name, workout_suggestion, meal_suggestion, created_at
+            `SELECT id, content, provider, model_name, workout_suggestion, meal_suggestion, coach_action, created_at
              FROM ai_messages WHERE reply_to_message_id = $1`, [row.id],
           );
           await client.query('COMMIT');
@@ -233,11 +343,18 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
               modelName: reply.rows[0].model_name,
               workoutSuggestion: reply.rows[0].workout_suggestion ?? null,
               mealSuggestion: reply.rows[0].meal_suggestion ?? null,
+              coachAction: reply.rows[0].coach_action ?? null,
               createdAt: reply.rows[0].created_at,
             } : null,
           } });
         }
         messageId = row.id;
+      }
+      previousTask = owner.rows[0].coach_task;
+      if (request.authUser.role === 'COACH' && (previousTask || parsed.data.coachAction || coachPlanIntent(content))) {
+        const processing = await client.query(`SELECT id FROM ai_messages WHERE conversation_id=$1 AND role='USER'
+          AND status='PROCESSING' AND created_at > now()-interval '3 minutes' AND client_request_id<>$2 LIMIT 1`,[request.params.conversationId,clientRequestId]);
+        if(processing.rows.length) {await client.query('ROLLBACK');return fail(response,409,'AI_TURN_PROCESSING','AI đang xử lý yêu cầu trước trong hội thoại này.');}
       }
       history = await loadAiHistory(client, {
         conversationId: request.params.conversationId, userId: request.authUser.id,
@@ -258,6 +375,10 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
             clientRequestId, requestHash],
         );
       }
+      await client.query(`UPDATE ai_conversations SET title = $2
+        WHERE id = $1 AND title_is_custom = false AND title = 'Cuộc trò chuyện mới'
+          AND (SELECT count(*) FROM ai_messages WHERE conversation_id = $1 AND role = 'USER') = 1`,
+        [request.params.conversationId, Array.from(content.replace(/\s+/g,' ')).slice(0,80).join('')]);
       await client.query('COMMIT');
     } catch {
       await client.query('ROLLBACK').catch(() => {});
@@ -276,27 +397,43 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     }
     let reply;
     try {
-      const fastReply = tryFastPathAiReply({
+      coachTurn = await resolveCoachPlanTurn({database,authUser:request.authUser,content,
+        action:parsed.data.coachAction,previousTask,aiPlanDrafter,aiNutritionDrafter,aiWebSearcher});
+      if(coachTurn) {
+        reply=replySchema.parse(coachTurn.reply);
+      } else {
+      const webQuery = planAiWebQuery(content, history);
+      let webResearch = null;
+      if (webQuery) {
+        try {
+          webResearch = typeof aiWebSearcher === 'function' ? await aiWebSearcher(webQuery)
+            : { status: 'UNAVAILABLE', sources: [] };
+        } catch { webResearch = { status: 'UNAVAILABLE', sources: [] }; }
+      }
+      const fastReply = webQuery ? null : scheduledWorkoutReply({content,context,role:request.authUser.role}) ?? tryFastPathAiReply({
         content,
         context,
+        history,
         role: request.authUser.role,
       });
       if (fastReply) {
         reply = replySchema.parse(fastReply);
       } else {
-        const cacheKey = buildAiCacheKey({
+        const cacheKey = webQuery ? null : buildAiCacheKey({
           userId: request.authUser.id,
           content,
           today: context.today,
           historyLength: history.length,
+          context,
         });
         const cached = getCachedAiReply(cacheKey);
         if (cached) {
           reply = cached;
         } else {
-          const enrichedContext = request.authUser.role === 'MEMBER'
+          let enrichedContext = request.authUser.role === 'MEMBER'
             ? { ...context, matchedPlaybook: selectCompactPlaybookContext(context, content) }
             : context;
+          if (webResearch) enrichedContext = { ...enrichedContext, webResearch };
           const rawReply = await aiResponder({
             content,
             history,
@@ -304,39 +441,46 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
             conversationId: request.params.conversationId,
             userId: request.authUser.id,
           });
-          const fallbackWorkout = ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
+          const fallbackWorkout = !webQuery && ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
             ? ensureWorkoutSuggestionIfApplicable({
                 content: rawReply.content,
                 question: content,
                 context,
+                history,
                 role: request.authUser.role,
                 existing: rawReply.workoutSuggestion,
               })
             : null;
-          const fallbackMeal = ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
+          const fallbackMeal = !webQuery && ['GYM', 'MIXED'].includes(rawReply?.safetyCategory)
             ? ensureMealSuggestionIfApplicable({
                 content: rawReply.content,
                 question: content,
                 context,
+                history,
                 role: request.authUser.role,
                 existing: rawReply.mealSuggestion,
               })
             : null;
-          reply = replySchema.parse({
+          reply = replySchema.parse(formatAiWebReply({
             ...rawReply,
             workoutSuggestion: fallbackWorkout ?? rawReply?.workoutSuggestion ?? null,
             mealSuggestion: fallbackMeal ?? rawReply?.mealSuggestion ?? null,
-          });
+          }, webResearch));
           setCachedAiReply(cacheKey, reply);
         }
+      }
       }
     } catch (error) {
       await database.query(
         `UPDATE ai_messages SET status = 'FAILED', failed_at = now()
          WHERE id = $1 AND status = 'PROCESSING'`, [messageId],
       ).catch(() => {});
+      if(error?.apiCode)return fail(response,error.status,error.apiCode,error.message);
       if (error?.status === 429) {
         return fail(response, 429, 'AI_RATE_LIMITED', 'AI đã đạt giới hạn lượt dùng, vui lòng đợi rồi thử lại');
+      }
+      if (isTransientAiError(error)) {
+        return fail(response, 503, 'AI_TEMPORARILY_UNAVAILABLE', 'AI đang quá tải hoặc phản hồi chậm sau các lần thử tự động. Vui lòng thử lại câu hỏi.');
       }
       return fail(response, 502, 'AI_PROVIDER_ERROR', 'Dịch vụ AI không trả được câu trả lời hợp lệ');
     }
@@ -350,21 +494,40 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
     }
     try {
       await saving.query('BEGIN');
+      const liveOwner=await saving.query('SELECT id FROM ai_conversations WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE',[request.params.conversationId,request.authUser.id]);
+      if(!liveOwner.rows.length)throw Object.assign(new Error('Hội thoại đã bị xóa.'),{status:404,apiCode:'NOT_FOUND'});
+      if (coachTurn) {
+        for (const item of coachTurn.results) {
+          const { baselineDraftId, baselineRevision, baselinePublishedId, sources, healthWarnings } = item;
+          await saving.query(
+            `INSERT INTO coach_ai_plan_results
+             (id, conversation_id, coach_id, member_id, relationship_id, kind, week_start, payload, summary, proposal_meta)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+            [item.id, request.params.conversationId, request.authUser.id, item.memberId,
+              item.relationshipId, item.kind, item.weekStart, item.payload, item.summary,
+              { baselineDraftId, baselineRevision, baselinePublishedId, sources, healthWarnings }],
+          );
+        }
+        await saving.query('UPDATE ai_conversations SET coach_task = $2::jsonb WHERE id = $1', [
+          request.params.conversationId,
+          JSON.stringify(coachTurn.task),
+        ]);
+      }
       const replyId = randomUUID();
       const result = await saving.query(
         `INSERT INTO ai_messages
          (id, conversation_id, role, content, status, provider,
           model_name, provider_request_id, input_tokens, output_tokens,
-          safety_category, workout_suggestion, meal_suggestion, reply_to_message_id, completed_at)
+          safety_category, workout_suggestion, meal_suggestion, reply_to_message_id, completed_at, coach_action)
          VALUES ($1, $2, 'ASSISTANT', $3, 'COMPLETED', $4, $5,
-                 $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, now()) RETURNING *`,
+                 $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12, now(), $13::jsonb) RETURNING *`,
         [replyId, request.params.conversationId, reply.content,
           reply.provider, reply.modelName, reply.providerRequestId ?? null,
           reply.inputTokens ?? null, reply.outputTokens ?? null,
           reply.safetyCategory ?? null,
           reply.workoutSuggestion ? JSON.stringify(reply.workoutSuggestion) : null,
           reply.mealSuggestion ? JSON.stringify(reply.mealSuggestion) : null,
-          messageId],
+          messageId, reply.coachAction ? JSON.stringify(reply.coachAction) : null],
       );
       await saving.query(
         `UPDATE ai_messages SET status = 'COMPLETED', completed_at = now()
@@ -382,15 +545,17 @@ export function createAiConversationsRouter({ database, jwtSecret, aiResponder }
           modelName: result.rows[0].model_name,
           workoutSuggestion: result.rows[0].workout_suggestion ?? null,
           mealSuggestion: result.rows[0].meal_suggestion ?? null,
+          coachAction: result.rows[0].coach_action ?? null,
           createdAt: result.rows[0].created_at,
         },
       } });
-    } catch {
+    } catch (error) {
       await saving.query('ROLLBACK').catch(() => {});
       await database.query(
         `UPDATE ai_messages SET status = 'FAILED', failed_at = now()
          WHERE id = $1 AND status = 'PROCESSING'`, [messageId],
       ).catch(() => {});
+      if(error.apiCode)return fail(response,error.status,error.apiCode,error.message);
       return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không lưu được câu trả lời AI');
     } finally { saving.release(); }
   });

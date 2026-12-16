@@ -7,14 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 
-String get _addLabel {
-  final weekday = DateTime.now().weekday;
-  return 'Thêm món (${weekday == 7 ? 'CN' : 'T${weekday + 1}'})';
-}
+// An empty weekly plan opens on Monday, regardless of the test runner's date.
+const _addLabel = 'Thêm món (T2)';
 
 void main() {
+  setUp(() {
+    WeeklyPlanCache.instance.clearAll();
+  });
+
   testWidgets(
     'CAPI-07: MealPlansPage handles initial 503/retry, PUT 503 save retry preserving draft (B07-R1), no V1 guides, and read-only guard',
     (tester) async {
@@ -57,6 +60,11 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await Scrollable.ensureVisible(
+        tester.element(find.text(_addLabel)),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>).last);
@@ -70,6 +78,11 @@ void main() {
       expect(find.text('Ức gà CAPI07'), findsOneWidget);
 
       // 4. Add second food item then delete first item
+      await Scrollable.ensureVisible(
+        tester.element(find.text(_addLabel)),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(DropdownButtonFormField<String>).last);
@@ -91,7 +104,7 @@ void main() {
 
       // 5. Save failure (503) preserves draft items + shows retry that retries PUT (B07-R1)
       adapter.putFailureStatus = 503;
-      await tester.tap(find.text('Lưu thực đơn'));
+      await tester.tap(find.text('Lưu bản nháp'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Thử lại'),
@@ -102,6 +115,8 @@ void main() {
       final getCountBeforeSaveRetry = adapter.getCount;
 
       adapter.putFailureStatus = null;
+      await tester.ensureVisible(find.text('Thử lại'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Thử lại'));
       await tester.pumpAndSettle();
 
@@ -140,6 +155,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('meal-plan-header-add')), findsNothing);
       expect(find.text(_addLabel), findsNothing);
+      expect(find.text('Lưu bản nháp'), findsNothing);
       expect(find.text('Lưu thực đơn'), findsNothing);
     },
   );
@@ -176,6 +192,11 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      await Scrollable.ensureVisible(
+        tester.element(find.text(_addLabel)),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text(_addLabel));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).last, '180');
@@ -186,7 +207,7 @@ void main() {
 
       // PUT 422 preserves draft & retries PUT on 'Thử lại'
       adapter.putFailureStatus = 422;
-      await tester.tap(find.text('Lưu thực đơn'));
+      await tester.tap(find.text('Lưu bản nháp'));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Thử lại'),
@@ -197,6 +218,8 @@ void main() {
       final getCountBefore422Retry = adapter.getCount;
 
       adapter.putFailureStatus = null;
+      await tester.ensureVisible(find.text('Thử lại'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Thử lại'));
       await tester.pumpAndSettle();
 
@@ -237,6 +260,7 @@ class _Capi07MockAdapter implements HttpClientAdapter {
   int getCount = 0;
   final List<Map<String, dynamic>> savedPayloads = [];
   final List<String> legacyGuideHits = [];
+  Map<String, dynamic>? draftRecord;
   Map<String, dynamic> serverPlan = {
     'id': 'mp-active',
     'title': 'Thực đơn mẫu',
@@ -248,7 +272,9 @@ class _Capi07MockAdapter implements HttpClientAdapter {
   ResponseBody _ok(Object? data) => ResponseBody.fromString(
     jsonEncode({'data': data}),
     200,
-    headers: {Headers.contentTypeHeader: ['application/json']},
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
   );
 
   @override
@@ -257,21 +283,44 @@ class _Capi07MockAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.path.contains('nutrition-guides')) {
+    if (options.path.contains('nutrition-guides') ||
+        (options.path.startsWith('/coach/meal-plans/') &&
+            options.method == 'PUT')) {
       legacyGuideHits.add('${options.method} ${options.path}');
     }
-    if (options.path.startsWith('/coach/meal-plans/') && options.method == 'GET') {
+    if (options.path.endsWith('/weekly-plans') && options.method == 'GET') {
       getCount += 1;
       if (failGet) {
         return ResponseBody.fromString(
           jsonEncode({
-            'error': {'code': 'SERVICE_UNAVAILABLE', 'message': 'Lỗi tải thực đơn'},
+            'error': {
+              'code': 'SERVICE_UNAVAILABLE',
+              'message': 'Lỗi tải thực đơn',
+            },
           }),
           503,
-          headers: {Headers.contentTypeHeader: ['application/json']},
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
         );
       }
-      return _ok(serverPlan);
+      final weekStart =
+          options.queryParameters['weekStart']?.toString() ?? '2026-12-14';
+      return _ok({
+        'member': {'memberId': 'member-1', 'fullName': 'Nguyễn Thanh Bình'},
+        'relationshipStatus': 'ACTIVE',
+        'kind': 'NUTRITION',
+        'weekStart': weekStart,
+        'weekEnd': '2026-12-20',
+        'isCurrentWeek': true,
+        'isFutureWeek': false,
+        'canCopyPreviousWeek': false,
+        'previousWeekStart': '2026-12-07',
+        'healthWarnings': const <Object>[],
+        'hasBlockingDanger': false,
+        'draft': draftRecord,
+        'published': serverPlan,
+      });
     }
     if (options.path == '/nutrition-foods' && options.method == 'GET') {
       return _ok([
@@ -279,19 +328,31 @@ class _Capi07MockAdapter implements HttpClientAdapter {
         {'id': 'food-oats', 'name': 'Yến mạch CAPI07', 'kcalPer100g': 389},
       ]);
     }
-    if (options.path.startsWith('/coach/meal-plans/') && options.method == 'PUT') {
-      final body = Map<String, dynamic>.from(options.data as Map);
+    if (options.path.endsWith('/weekly-plans/draft') &&
+        options.method == 'PUT') {
+      final raw = Map<String, dynamic>.from(options.data as Map);
+      final body = Map<String, dynamic>.from(raw['payload'] as Map);
+      if (draftRecord == null) {
+        expect(raw, containsPair('expectedDraftId', null));
+        expect(raw, containsPair('baselinePublishedId', serverPlan['id']));
+      }
       savedPayloads.add(body);
       if (putFailureStatus != null) {
         return ResponseBody.fromString(
           jsonEncode({
             'error': {
-              'code': putFailureStatus == 422 ? 'VALIDATION_ERROR' : 'SERVICE_UNAVAILABLE',
-              'message': putFailureStatus == 422 ? 'Dữ liệu thực đơn không hợp lệ' : 'Lỗi lưu thực đơn',
+              'code': putFailureStatus == 422
+                  ? 'VALIDATION_ERROR'
+                  : 'SERVICE_UNAVAILABLE',
+              'message': putFailureStatus == 422
+                  ? 'Dữ liệu thực đơn không hợp lệ'
+                  : 'Lỗi lưu thực đơn',
             },
           }),
           putFailureStatus!,
-          headers: {Headers.contentTypeHeader: ['application/json']},
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+          },
         );
       }
       final rawItems = (body['items'] as List).map((item) {
@@ -303,13 +364,26 @@ class _Capi07MockAdapter implements HttpClientAdapter {
           'kcalPer100g': isOats ? 389 : 165,
         };
       }).toList();
-      serverPlan = {
-        ...serverPlan,
+      final weekStart = raw['weekStart']?.toString() ?? '2026-12-14';
+      draftRecord = {
+        'id': 'draft-capi07',
+        'relationshipId': 'rel-1',
+        'memberId': 'member-1',
+        'coachId': 'coach-1',
+        'kind': 'NUTRITION',
+        'weekStart': weekStart,
+        'weekEnd': '2026-12-20',
+        'status': 'OPEN',
+        'source': 'MANUAL',
         'title': body['title'],
-        'notes': body['notes'],
-        'items': rawItems,
+        'payload': {
+          'title': body['title'],
+          'notes': body['notes'],
+          'items': rawItems,
+        },
+        'revision': ((draftRecord?['revision'] as num?)?.toInt() ?? 0) + 1,
       };
-      return _ok(serverPlan);
+      return _ok({'draft': draftRecord, 'hasBlockingDanger': false});
     }
     return _ok(<Object>[]);
   }

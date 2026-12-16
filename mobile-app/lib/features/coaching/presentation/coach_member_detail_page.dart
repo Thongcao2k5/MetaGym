@@ -11,7 +11,6 @@ import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_outcome_service.dart';
-import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_outcome_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -22,6 +21,8 @@ import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 
@@ -45,6 +46,7 @@ class _MemberNutritionSummary {
   const _MemberNutritionSummary({
     required this.hasPlan,
     this.title,
+    this.status,
     this.avgKcalPerDay = 0,
     this.dayCount = 0,
     this.itemCount = 0,
@@ -52,6 +54,7 @@ class _MemberNutritionSummary {
 
   final bool hasPlan;
   final String? title;
+  final String? status;
   final int avgKcalPerDay;
   final int dayCount;
   final int itemCount;
@@ -127,16 +130,125 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         if (apiClient != null)
           () async {
             try {
-              outcomes = await CoachOutcomeApi(
-                apiClient,
-              ).getCoachMemberOutcomes(widget.memberId);
+              outcomes = await CoachOutcomeApi(apiClient)
+                  .getCoachMemberOutcomes(widget.memberId);
             } on ApiException catch (error) {
               outcomesError = error.message;
             } catch (_) {
               outcomesError = 'Không tải được thành quả học viên.';
             }
           }(),
-        if (trainingService != null)
+        if (apiClient != null)
+          () async {
+            final currentWeekStart = WeeklyPlanDates.resolveCurrentWeekStart();
+            final weeklyApi = WeeklyPlanApi(apiClient);
+            try {
+              final bundle = await weeklyApi.getBundle(
+                memberId: widget.memberId,
+                kind: WeeklyPlanKind.training,
+                weekStart: currentWeekStart,
+              );
+              final draft = bundle.draft;
+              final published = bundle.publishedTrainingPlan;
+              if (draft == null && published == null) {
+                trainingSummary = const _MemberTrainingSummary(planCount: 0);
+              } else if (draft != null) {
+                final parsed = draft.toTrainingPlan();
+                final exerciseCount = parsed.days.fold<int>(
+                  0,
+                  (sum, d) => sum + d.exercises.length,
+                );
+                trainingSummary = _MemberTrainingSummary(
+                  planCount: 1,
+                  activeTitle: parsed.title.trim().isNotEmpty
+                      ? parsed.title.trim()
+                      : 'Giáo án tập luyện',
+                  status: 'DRAFT',
+                  dayCount: parsed.days.length,
+                  exerciseCount: exerciseCount,
+                );
+              } else {
+                final parsed = published!;
+                final exerciseCount = parsed.days.fold<int>(
+                  0,
+                  (sum, d) => sum + d.exercises.length,
+                );
+                trainingSummary = _MemberTrainingSummary(
+                  planCount: 1,
+                  activeTitle: parsed.title.trim().isNotEmpty
+                      ? parsed.title.trim()
+                      : 'Giáo án tập luyện',
+                  status: 'ACTIVE',
+                  dayCount: parsed.days.length,
+                  exerciseCount: exerciseCount,
+                );
+              }
+            } catch (_) {}
+            try {
+              final bundle = await weeklyApi.getBundle(
+                memberId: widget.memberId,
+                kind: WeeklyPlanKind.nutrition,
+                weekStart: currentWeekStart,
+              );
+              final draft = bundle.draft;
+              final publishedRaw = bundle.publishedRaw;
+              if (draft == null && publishedRaw == null) {
+                nutritionSummary = const _MemberNutritionSummary(
+                  hasPlan: false,
+                );
+              } else {
+                final rawItems = draft != null
+                    ? draft.nutritionItems
+                    : ((publishedRaw!['items'] as List? ?? const [])
+                          .whereType<Map>()
+                          .map((e) => Map<String, dynamic>.from(e))
+                          .toList());
+                final title =
+                    (draft != null
+                            ? draft.title
+                            : (publishedRaw!['title']?.toString() ?? ''))
+                        .trim();
+                final hasPlan = rawItems.isNotEmpty || title.isNotEmpty;
+                if (!hasPlan) {
+                  nutritionSummary = const _MemberNutritionSummary(
+                    hasPlan: false,
+                  );
+                } else {
+                  final daySet = <int>{};
+                  var totalKcal = 0.0;
+                  for (final item in rawItems) {
+                    final day =
+                        (item['day'] as num?)?.toInt() ??
+                        (item['dayOfWeek'] as num?)?.toInt();
+                    if (day != null && day >= 1 && day <= 7) {
+                      daySet.add(day);
+                    }
+                    final directKcal = (item['kcal'] as num?)?.toDouble();
+                    if (directKcal != null) {
+                      totalKcal += directKcal;
+                    } else {
+                      final grams = (item['grams'] as num?)?.toDouble() ?? 0;
+                      final kcalPer100 =
+                          (item['kcalPer100g'] as num?)?.toDouble() ?? 0;
+                      totalKcal += grams * kcalPer100 / 100;
+                    }
+                  }
+                  final avgKcal = daySet.isNotEmpty
+                      ? (totalKcal / daySet.length).round()
+                      : totalKcal.round();
+                  nutritionSummary = _MemberNutritionSummary(
+                    hasPlan: true,
+                    title: title.isNotEmpty ? title : 'Thực đơn 7 ngày',
+                    status: draft != null ? 'DRAFT' : 'ACTIVE',
+                    avgKcalPerDay: avgKcal,
+                    dayCount: daySet.length,
+                    itemCount: rawItems.length,
+                  );
+                }
+              }
+            } catch (_) {}
+          }()
+        else if (trainingService != null)
           () async {
             try {
               final plans = await trainingService.getPlans(widget.memberId);
@@ -165,50 +277,6 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
                   status: selected.status.toUpperCase(),
                   dayCount: selected.days.length,
                   exerciseCount: exerciseCount,
-                );
-              }
-            } catch (_) {}
-          }(),
-        if (apiClient != null)
-          () async {
-            try {
-              final meal = await CoachV2Api(
-                apiClient,
-              ).get('/coach/meal-plans/${widget.memberId}');
-              final rawItems = (meal['items'] as List? ?? const [])
-                  .whereType<Map>()
-                  .map((e) => Map<String, dynamic>.from(e))
-                  .toList();
-              final title = (meal['title'] as String?)?.trim() ?? '';
-              final id = (meal['id'] as String?)?.trim() ?? '';
-              final hasPlan =
-                  rawItems.isNotEmpty || (title.isNotEmpty && id.isNotEmpty);
-              if (!hasPlan) {
-                nutritionSummary = const _MemberNutritionSummary(
-                  hasPlan: false,
-                );
-              } else {
-                final daySet = <int>{};
-                var totalKcal = 0.0;
-                for (final item in rawItems) {
-                  final day = (item['dayOfWeek'] as num?)?.toInt();
-                  if (day != null && day >= 1 && day <= 7) {
-                    daySet.add(day);
-                  }
-                  final grams = (item['grams'] as num?)?.toDouble() ?? 0;
-                  final kcalPer100 =
-                      (item['kcalPer100g'] as num?)?.toDouble() ?? 0;
-                  totalKcal += grams * kcalPer100 / 100;
-                }
-                final avgKcal = daySet.isNotEmpty
-                    ? (totalKcal / daySet.length).round()
-                    : totalKcal.round();
-                nutritionSummary = _MemberNutritionSummary(
-                  hasPlan: true,
-                  title: title.isNotEmpty ? title : 'Thực đơn 7 ngày',
-                  avgKcalPerDay: avgKcal,
-                  dayCount: daySet.length,
-                  itemCount: rawItems.length,
                 );
               }
             } catch (_) {}
@@ -573,6 +641,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         (member.healthDeclarationCompletedAt != null ||
             member.healthNotes?.isNotEmpty == true ||
             member.injuryNotes?.isNotEmpty == true ||
+            member.dietaryPreferences?.isNotEmpty == true ||
             member.heightCm != null ||
             member.weightKg != null ||
             member.bodyFatPercent != null);
@@ -1038,10 +1107,12 @@ class _MemberPlansHubSection extends StatelessWidget {
 
     final nutritionHasPlan = nutritionSummary?.hasPlan == true;
     final nutritionStatusLabel = nutritionHasPlan
-        ? 'Đã thiết lập'
+        ? (nutritionSummary!.status == 'DRAFT' ? 'Bản nháp' : 'Đã thiết lập')
         : (!isActive ? 'Chỉ xem' : 'Chưa có');
     final CoachingPillTone nutritionStatusTone = nutritionHasPlan
-        ? CoachingPillTone.green
+        ? (nutritionSummary!.status == 'DRAFT'
+              ? CoachingPillTone.amber
+              : CoachingPillTone.green)
         : (!isActive ? CoachingPillTone.amber : CoachingPillTone.neutral);
 
     final String nutritionSubtitle;
@@ -1601,6 +1672,13 @@ class _HealthDeclarationCard extends StatelessWidget {
               ],
             ),
           ),
+          if (member.dietaryPreferences?.trim().isNotEmpty == true) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Dị ứng / hạn chế ăn uống: ${member.dietaryPreferences!.trim()}',
+              style: TextStyle(color: colors.textPrimary, fontSize: 13),
+            ),
+          ],
           if (completedAt != null && completedAt.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(
@@ -2358,8 +2436,7 @@ class _CreateOutcomeSheetState extends State<_CreateOutcomeSheet> {
                               photo: _afterPhoto,
                               disabled: _saving,
                               onPick: () => _pickPhoto(false),
-                              onClear: () =>
-                                  setState(() => _afterPhoto = null),
+                              onClear: () => setState(() => _afterPhoto = null),
                             ),
                           ),
                         ],

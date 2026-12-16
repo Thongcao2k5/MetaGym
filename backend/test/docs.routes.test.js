@@ -51,6 +51,7 @@ import { createHealthRouter, createDashboardRouter, createSystemInfoRouter } fro
 import { createRealtimeRouter } from '../src/config/realtime.js';
 import { createLoyaltyRouter } from '../src/routes/loyalty.routes.js';
 import { createNotificationsRouter } from '../src/routes/notifications.routes.js';
+import { createCoachAiPlansRouter } from '../src/modules/communication/coach-ai-plans.routes.js';
 
 const testSecret = 'swagger-docs-test-secret-with-32-chars';
 const mockDatabase = {
@@ -64,6 +65,7 @@ const mockDatabase = {
 
 function listMountedOperations() {
   const routers = [
+    ['', createCoachAiPlansRouter({ database: mockDatabase, jwtSecret: testSecret })],
     ['/auth', createAuthRouter({ database: mockDatabase, jwtSecret: testSecret, loginRateLimiter: { check: async () => ({ allowed: true }) } })],
     ['/health', createHealthRouter({ database: mockDatabase })],
     ['/payments/vnpay', createVnpayCallbacksRouter({ database: mockDatabase })],
@@ -116,10 +118,12 @@ function listMountedOperations() {
       const methods = Object.keys(layer.route.methods)
         .filter((m) => layer.route.methods[m])
         .map((m) => m.toUpperCase());
-      let full = (prefix + layer.route.path).replace(/\/+/g, '/');
-      if (full.length > 1 && full.endsWith('/')) full = full.slice(0, -1);
-      full = full.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
-      for (const method of methods) ops.add(`${method} ${full}`);
+      for (const routePath of Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path]) {
+        let full = (prefix + routePath).replace(/\/+/g, '/');
+        if (full.length > 1 && full.endsWith('/')) full = full.slice(0, -1);
+        full = full.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+        for (const method of methods) ops.add(`${method} ${full}`);
+      }
     }
   }
   return ops;

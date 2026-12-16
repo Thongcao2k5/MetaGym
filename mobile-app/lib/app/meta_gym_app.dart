@@ -62,6 +62,7 @@ import 'package:meta_gym_app/features/progress/data/member_journal_service.dart'
 import 'package:meta_gym_app/features/progress/data/member_measurement_service.dart';
 import 'package:meta_gym_app/features/progress/data/member_photo_service.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
@@ -215,6 +216,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         onClearCache: () async {
           _memberHomePreloadStore.clear();
           _coachHomePreloadStore.clear();
+          WeeklyPlanCache.instance.clearAll();
           await _apiClient.clearCache();
         },
         onUserPreloaded: _handleUserPreloadedDuringSplash,
@@ -721,6 +723,7 @@ class _MetaGymAppState extends State<MetaGymApp> with WidgetsBindingObserver {
         user == null) {
       _memberHomePreloadStore.clear();
       _coachHomePreloadStore.clear();
+      WeeklyPlanCache.instance.clearAll();
     }
   }
 

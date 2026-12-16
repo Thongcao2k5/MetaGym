@@ -444,6 +444,7 @@ class _FakeSelfTrainingApi extends MemberSelfTrainingApi {
     required String? startTime,
     required String notes,
     required List<SelfTrainingExercise> exercises,
+    bool deduplicate = false,
   }) async {
     saveCalls++;
     final created = MemberSelfTrainingDay(

@@ -7,6 +7,8 @@ import pg from 'pg';
 
 import { createApp } from '../src/app.js';
 
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'capi06-training-v2-pg-secret-32chars';
 
@@ -37,7 +39,7 @@ async function callApi(baseUrl, path, bearer, method = 'GET', body) {
 }
 
 test(
-  'CAPI-06 (Postgres): Training Plans V2 saveCurrent->ACTIVE, second save->ARCHIVED history, Member sync, PAUSED/ENDED/RBAC & retired V1 410',
+  'CAPI-06 (Postgres): Weekly training draft -> publish -> ACTIVE, second publish -> ARCHIVED history, Member sync, PAUSED/ENDED/RBAC & retired V1/PUT 410',
   { skip: !databaseUrl },
   async (t) => {
     const database = new pg.Pool({ connectionString: databaseUrl });
@@ -63,6 +65,7 @@ test(
 
     t.after(async () => {
       await new Promise((resolve) => server.close(resolve));
+      await database.query(`DELETE FROM coach_weekly_plan_drafts WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]).catch(() => {});
       await database.query(
         `DELETE FROM training_plan_day_meals WHERE plan_day_id IN (SELECT id FROM training_plan_days WHERE plan_id IN (SELECT id FROM training_plans WHERE coach_id = ANY($1::uuid[])))`,
         [[coachAId, coachBId]],
@@ -124,7 +127,7 @@ test(
       [exercise1Id, exercise2Id, coachAId],
     );
 
-    // 1. Retired V1 DRAFT/update/publish return 410 when enableLegacyWrites=false
+    // 1. Retired V1 DRAFT/update/publish and legacy direct-save PUT /current return 410 when enableLegacyWrites=false
     assert.equal(
       (await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans`, coachAToken, 'POST', {
         title: 'V1 Legacy Plan',
@@ -136,16 +139,24 @@ test(
       (await callApi(baseUrl, `/coach/training-plans/${randomUUID()}/publications`, coachAToken, 'POST', {})).status,
       410,
     );
+    assert.equal(
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans/current`, coachAToken, 'PUT', {
+        title: 'Direct PUT Disabled',
+        days: [{ dayNumber: 1, title: 'Day 1', exercises: [{ exerciseId: exercise1Id, displayOrder: 1, sets: 3, reps: '10' }] }],
+      })).status,
+      410,
+    );
 
+    const currentWeek = resolveCurrentWeekStart();
     // Seed a prior ARCHIVED version 1 plan to verify history preservation
     const archivedSeedId = randomUUID();
     await database.query(
-      `INSERT INTO training_plans (id, relationship_id, member_id, coach_id, title, goal, version, status, published_at, archived_at)
-       VALUES ($1, $2, $3, $4, 'Giáo án Nền Tảng Cũ', 'Khởi động', 1, 'ARCHIVED', now() - interval '30 days', now() - interval '10 days')`,
-      [archivedSeedId, relActiveId, activeMemberId, coachAId],
+      `INSERT INTO training_plans (id, relationship_id, member_id, coach_id, title, goal, week_start, start_date, end_date, version, status, published_at, archived_at)
+       VALUES ($1, $2, $3, $4, 'Giáo án Nền Tảng Cũ', 'Khởi động', $5, $5, $5::date + 6, 1, 'ARCHIVED', now() - interval '30 days', now() - interval '10 days')`,
+      [archivedSeedId, relActiveId, activeMemberId, coachAId, currentWeek],
     );
 
-    // 2. First saveCurrent creates ACTIVE version 2
+    // 2. Save weekly draft (Member still sees null) -> publish creates ACTIVE version 2
     const v1Payload = {
       title: 'Giáo án Tăng sức mạnh V1',
       goal: 'Tăng 1RM Squat',
@@ -159,23 +170,40 @@ test(
         },
       ],
     };
-    const save1 = await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans/current`, coachAToken, 'PUT', v1Payload);
-    assert.equal(save1.status, 200);
-    assert.equal(save1.json.data.status, 'ACTIVE');
-    assert.equal(save1.json.data.version, 2);
-    assert.equal(save1.json.data.days[0].exercises[0].exerciseName, 'Barbell Back Squat');
+    const draft1 = await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+      kind: 'TRAINING',
+      weekStart: currentWeek,
+      payload: v1Payload,
+      expectedDraftId: null,
+      baselinePublishedId: null,
+    });
+    assert.equal(draft1.status, 200);
+    assert.equal((await callApi(baseUrl, '/training-plans/me/active', activeMemberToken, 'GET')).json.data, null);
+
+    const pub1 = await callApi(
+      baseUrl,
+      `/coach/weekly-plan-drafts/${draft1.json.data.draft.id}/publish`,
+      coachAToken,
+      'POST',
+      { expectedRevision: 1, idempotencyKey: 'capi06-pub-1' },
+    );
+    assert.equal(pub1.status, 200);
+    const published1 = pub1.json.data.published;
+    assert.equal(published1.status, 'ACTIVE');
+    assert.equal(published1.version, 2);
+    assert.equal(published1.days[0].exercises[0].exerciseName, 'Barbell Back Squat');
 
     // Member active & Coach list/detail match
     const memberActive1 = await callApi(baseUrl, '/training-plans/me/active', activeMemberToken, 'GET');
     assert.equal(memberActive1.status, 200);
-    assert.equal(memberActive1.json.data.id, save1.json.data.id);
+    assert.equal(memberActive1.json.data.id, published1.id);
     assert.equal(memberActive1.json.data.days[0].exercises[0].exerciseId, exercise1Id);
 
-    const coachDetail1 = await callApi(baseUrl, `/training-plans/${save1.json.data.id}`, coachAToken, 'GET');
+    const coachDetail1 = await callApi(baseUrl, `/training-plans/${published1.id}`, coachAToken, 'GET');
     assert.equal(coachDetail1.status, 200);
     assert.equal(coachDetail1.json.data.title, 'Giáo án Tăng sức mạnh V1');
 
-    // 3. Second saveCurrent updates existing ACTIVE plan in-place while preserving ARCHIVED history
+    // 3. Second weekly draft -> publish archives V1 and creates ACTIVE version 3 while preserving ARCHIVED history
     const v2Payload = {
       title: 'Giáo án Tăng sức mạnh V2',
       goal: 'Phát triển chuỗi sau',
@@ -190,12 +218,27 @@ test(
         },
       ],
     };
-    const save2 = await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans/current`, coachAToken, 'PUT', v2Payload);
-    assert.equal(save2.status, 200);
-    assert.equal(save2.json.data.status, 'ACTIVE');
-    assert.equal(save2.json.data.id, save1.json.data.id);
-    assert.equal(save2.json.data.version, 2);
-    assert.equal(save2.json.data.days[0].exercises.length, 2);
+    const draft2 = await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+      kind: 'TRAINING',
+      weekStart: currentWeek,
+      payload: v2Payload,
+      expectedDraftId: null,
+      baselinePublishedId: published1.id,
+    });
+    assert.equal(draft2.status, 200);
+    const pub2 = await callApi(
+      baseUrl,
+      `/coach/weekly-plan-drafts/${draft2.json.data.draft.id}/publish`,
+      coachAToken,
+      'POST',
+      { expectedRevision: 1, idempotencyKey: 'capi06-pub-2' },
+    );
+    assert.equal(pub2.status, 200);
+    const published2 = pub2.json.data.published;
+    assert.equal(published2.status, 'ACTIVE');
+    assert.notEqual(published2.id, published1.id);
+    assert.equal(published2.version, 3);
+    assert.equal(published2.days[0].exercises.length, 2);
 
     const memberActive2 = await callApi(baseUrl, '/training-plans/me/active', activeMemberToken, 'GET');
     assert.equal(memberActive2.status, 200);
@@ -204,30 +247,38 @@ test(
 
     const memberHistory = await callApi(baseUrl, '/training-plans/me/history', activeMemberToken, 'GET');
     assert.equal(memberHistory.status, 200);
-    assert.equal(memberHistory.json.data.length, 2);
+    assert.equal(memberHistory.json.data.length, 3);
     const archivedV1 = memberHistory.json.data.find((p) => p.id === archivedSeedId);
     assert.equal(archivedV1.status, 'ARCHIVED');
     assert.ok(archivedV1.archivedAt);
 
     const coachPlans = await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans`, coachAToken, 'GET');
     assert.equal(coachPlans.status, 200);
-    assert.equal(coachPlans.json.data.length, 2);
+    assert.equal(coachPlans.json.data.length, 3);
 
-    // 4. PAUSED, ENDED, Coach B, and Member write attempts are all blocked
+    // 4. PAUSED, ENDED, Coach B, and Member write attempts are all blocked on weekly draft endpoint
     assert.equal(
-      (await callApi(baseUrl, `/coach/members/${pausedMemberId}/training-plans/current`, coachAToken, 'PUT', v1Payload)).status,
+      (await callApi(baseUrl, `/coach/members/${pausedMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+        kind: 'TRAINING', weekStart: currentWeek, expectedDraftId: null, baselinePublishedId: null, payload: v1Payload,
+      })).status,
       403,
     );
     assert.equal(
-      (await callApi(baseUrl, `/coach/members/${endedMemberId}/training-plans/current`, coachAToken, 'PUT', v1Payload)).status,
+      (await callApi(baseUrl, `/coach/members/${endedMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+        kind: 'TRAINING', weekStart: currentWeek, expectedDraftId: null, baselinePublishedId: null, payload: v1Payload,
+      })).status,
       403,
     );
     assert.equal(
-      (await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans/current`, coachBToken, 'PUT', v1Payload)).status,
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachBToken, 'PUT', {
+        kind: 'TRAINING', weekStart: currentWeek, expectedDraftId: null, baselinePublishedId: null, payload: v1Payload,
+      })).status,
       403,
     );
     assert.equal(
-      (await callApi(baseUrl, `/coach/members/${activeMemberId}/training-plans/current`, activeMemberToken, 'PUT', v1Payload)).status,
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, activeMemberToken, 'PUT', {
+        kind: 'TRAINING', weekStart: currentWeek, expectedDraftId: null, baselinePublishedId: null, payload: v1Payload,
+      })).status,
       403,
     );
   },

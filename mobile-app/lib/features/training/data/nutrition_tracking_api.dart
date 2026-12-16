@@ -47,11 +47,11 @@ class NutritionTrackingApi {
         .map((item) => Map<String, dynamic>.from(item as Map))
         .toList(),
   )).data;
-  Future<void> add(NutritionRecord item) async {
-    await client.post(
+  Future<bool> add(NutritionRecord item) async {
+    return (await client.post<bool>(
       '/member/nutrition/entries',
       body: item,
-      decode: (_) => null,
-    );
+      decode: (data) => (data as Map)['alreadyExists'] == true,
+    )).data;
   }
 }

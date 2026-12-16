@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/app/meta_gym_app.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
+import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/storage/token_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
@@ -226,7 +227,7 @@ void main() {
   );
 
   testWidgets(
-    'Coach Tab 0 shows left photo avatar reactively & evicts stale cache while Tabs 1-4 share MetaGymBrandHeader cleanly',
+    'Coach Tab 0 shows left photo avatar reactively & evicts stale cache while AI opens full screen and other tabs share MetaGymBrandHeader',
     (tester) async {
       tester.view.physicalSize = const Size(375, 812);
       tester.view.devicePixelRatio = 1.0;
@@ -317,14 +318,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(MetaGymBrandHeader), findsOneWidget);
-      expect(find.text('META GYM · COACH'), findsNothing);
+      final ai = find.byType(AiConversationsPage);
+      expect(tester.widget<AiConversationsPage>(ai).coachMode, isTrue);
+      expect(find.byType(MetaGymBrandHeader), findsNothing);
+      expect(find.byType(MetaGymBottomNav), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(ai, findsNothing);
       expect(tester.getTopLeft(find.byType(MetaGymBrandHeader)).dy, tab1Top);
-      expect(find.text('Trợ lý AI'), findsOneWidget);
-      expect(
-        find.text('Hỏi đáp giáo trình, dinh dưỡng & lịch tập'),
-        findsNothing,
-      );
 
       // Tab 3: Tin nhắn
       await tester.tap(

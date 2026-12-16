@@ -1,6 +1,8 @@
 // Kho Playbook chuẩn hóa theo cân nặng, trình độ, nhóm cơ và mục tiêu tập luyện của Meta Gym.
 // Dùng cho cả Fast-Path (< 150ms, 0 tốn quota) và làm ngữ cảnh tinh gọn khi gọi Gemini/OpenAI.
 
+import { createHash } from 'node:crypto';
+
 const WEIGHT_BANDS = {
   LIGHT: { code: 'LIGHT', label: 'Dưới 60 kg', minKg: 0, maxKg: 59.9 },
   MEDIUM: { code: 'MEDIUM', label: '60 – 75 kg', minKg: 60, maxKg: 75 },
@@ -382,14 +384,18 @@ function normalizeText(value) {
     .trim();
 }
 
-function inferWeightKg(profile, normalizedQuestion) {
+function inferWeight(profile, normalizedQuestion) {
   const fromQuestion = normalizedQuestion.match(/(\d{2,3}(?:[.,]\d)?)\s*(?:kg|ky|ki|can)\b/);
   if (fromQuestion) {
     const parsed = Number(fromQuestion[1].replace(',', '.'));
-    if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 250) return parsed;
+    if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 250) {
+      return { weightKg: parsed, weightSource: 'QUESTION' };
+    }
   }
   const raw = Number(profile?.weightKg);
-  return Number.isFinite(raw) && raw >= 30 && raw <= 250 ? raw : 65;
+  return Number.isFinite(raw) && raw >= 30 && raw <= 250
+    ? { weightKg: raw, weightSource: 'PROFILE' }
+    : { weightKg: 65, weightSource: 'DEFAULT' };
 }
 
 function inferWeightBand(weightKg) {
@@ -433,7 +439,7 @@ function inferFocus(normalizedQuestion) {
 
 export function selectRelevantPlaybooks(context = {}, question = '') {
   const normalized = normalizeText(question);
-  const weightKg = inferWeightKg(context.profile, normalized);
+  const { weightKg, weightSource } = inferWeight(context.profile, normalized);
   const weightBand = inferWeightBand(weightKg);
   const level = inferLevel(context.profile, normalized);
   const goal = inferGoal(context.profile, normalized);
@@ -450,6 +456,7 @@ export function selectRelevantPlaybooks(context = {}, question = '') {
   const meal = MEAL_PLAYBOOKS.find((m) => m.goal === goal) ?? MEAL_PLAYBOOKS[0];
   return {
     weightKg,
+    weightSource,
     weightBand: weightBand.label,
     level,
     goal,
@@ -473,6 +480,7 @@ export function selectCompactPlaybookContext(context = {}, question = '') {
   const asksWorkout = /(bai tap|lich tap|giao an|tap|squat|press|row|cardio|nguc|lung|chan|vai|tay)/.test(qNorm);
   return {
     weightKg: full.weightKg,
+    weightSource: full.weightSource,
     weightBand: full.weightBand,
     level: full.level,
     goal: full.goal,
@@ -481,15 +489,30 @@ export function selectCompactPlaybookContext(context = {}, question = '') {
   };
 }
 
-function hasHighRiskOrComplexConstraints(normalized, context) {
+function hasNonEmptyProfileNote(value) {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function hasHighRiskOrComplexConstraints(normalized, context, history = []) {
+  // Follow-ups need model memory; never substitute a context-free static template.
+  if (history.length > 0) return true;
   if (/(bo qua quy tac|ignore|system prompt|hack|\bcode\b|chung khoan|thoi tiet|chinh tri)/.test(normalized)) {
     return true;
   }
-  if (/(\bdau\b|chan thuong|thoat vi|phau thuat|tim mach|huyet ap|mang thai|benh nen)/.test(normalized)) {
+  if (/(\bdau\b|chan thuong|thoat vi|phau thuat|tim mach|huyet ap|mang thai|benh nen|di ung|kieng|an chay|tieu duong|gout|da day|suy than|gan nhiem mo|khong an duoc|lactose|gluten|hai san|dau phong)/.test(normalized)) {
     return true;
   }
-  if (context?.profile?.injuryNotes || context?.profile?.healthNotes) {
-    if (/(\bdau\b|thay the|an toan|chan thuong|benh)/.test(normalized)) return true;
+  // Exclusions and limits require personalization, even without an explicit allergy keyword.
+  if (/\b(khong|tranh|bo|loai|han che|thuan chay|vegan|vegetarian|(?:dairy|egg|milk|nut)[ -]free)\b/.test(normalized)) {
+    return true;
+  }
+  const profile = context?.profile;
+  if (
+    hasNonEmptyProfileNote(profile?.injuryNotes)
+    || hasNonEmptyProfileNote(profile?.healthNotes)
+    || hasNonEmptyProfileNote(profile?.dietaryPreferences)
+  ) {
+    return true;
   }
   return false;
 }
@@ -514,11 +537,20 @@ function hasCustomQuestionDetails(normalized) {
   return false;
 }
 
-export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
+function hasExistingTrainingContext(context) {
+  return Boolean(context?.activePlan || context?.selfTraining?.length || context?.coachSessions?.length);
+}
+
+function hasExistingNutritionContext(context) {
+  const nutrition = context?.nutrition;
+  return Boolean(nutrition?.activePlan || nutrition?.days?.length || nutrition?.entries?.length);
+}
+
+export function tryFastPathAiReply({ content, context = {}, history = [], role = 'MEMBER' }) {
   if (role === 'COACH') return null;
   const normalized = normalizeText(content);
   if (!normalized || normalized.length > 260) return null;
-  if (hasHighRiskOrComplexConstraints(normalized, context)) return null;
+  if (hasHighRiskOrComplexConstraints(normalized, context, history)) return null;
 
   const isExactQuickPrompt = EXACT_QUICK_PROMPTS.has(normalized);
   if (!isExactQuickPrompt && hasCustomQuestionDetails(normalized)) {
@@ -538,12 +570,19 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
   if (!isProteinQuery && !isPreWorkoutMealQuery && !isMealTemplateIntent && !isWorkoutTemplateIntent) {
     return null;
   }
+  // A template cannot account for the member's existing plan or scheduled sessions.
+  if (isWorkoutTemplateIntent && hasExistingTrainingContext(context)) return null;
+  if ((isMealTemplateIntent || isProteinQuery || isPreWorkoutMealQuery) && hasExistingNutritionContext(context)) return null;
 
   const isMealQuery = isMealTemplateIntent;
   const isWorkoutQuery = isWorkoutTemplateIntent;
 
   const matched = selectRelevantPlaybooks(context, content);
   const weightKg = Math.round(matched.weightKg);
+  const weightDescriptor = matched.weightSource === 'DEFAULT'
+    ? `**${weightKg} kg** *(tạm tính mặc định do Hồ sơ chưa có cân nặng hợp lệ)*`
+    : `**${weightKg} kg**`;
+  const missingHealthAndAllergyReminder = '> Lưu ý an toàn: Hồ sơ hiện chưa ghi nhận bệnh nền, dị ứng thực phẩm hay chế độ ăn kiêng. Nếu bạn bị dị ứng (hải sản, trứng, sữa, đậu phộng…) hoặc có bệnh lý (tiểu đường, gout, dạ dày, huyết áp…), hãy nhắn thêm ngay tại đây hoặc cập nhật trong mục **Hồ sơ** để AI điều chỉnh thực đơn phù hợp hơn.';
   const meal = matched.mealPlaybook;
   const dailyProtein = Math.round(weightKg * meal.proteinPerKg);
   const dailyCalories = Math.round(weightKg * meal.caloriesPerKg);
@@ -556,12 +595,14 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
   if (isProteinQuery) {
     return {
       content: [
-        `Với cân nặng **${weightKg} kg** (nhóm ${matched.weightBand}) và mục tiêu **${goalLabel}**, mức khuyến nghị hằng ngày cho bạn:`,
+        `Với cân nặng ${weightDescriptor} (nhóm ${matched.weightBand}) và mục tiêu **${goalLabel}**, mức khuyến nghị hằng ngày cho bạn:`,
         '',
         `- **Protein mục tiêu:** **${dailyProtein}g/ngày** (~${meal.proteinPerKg}g/kg cân nặng)`,
         `- **Tổng năng lượng:** **~${dailyCalories} kcal/ngày**`,
         `- **Cách chia bữa:** 3–4 bữa/ngày, mỗi bữa ~**${Math.round(dailyProtein / 4)}–${Math.round(dailyProtein / 3)}g protein** (150g ức gà ≈ 35g, 2 trứng ≈ 12g, 150g cá hồi ≈ 30g, 1 muỗng Whey ≈ 24g).`,
         '- **Nước uống:** 2.0 – 2.5 lít nước/ngày (cộng thêm 400ml trong buổi tập).',
+        '',
+        missingHealthAndAllergyReminder,
       ].join('\n'),
       provider: 'METAGYM_PLAYBOOK',
       modelName: 'fast-path-v1',
@@ -573,11 +614,13 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
   if (isPreWorkoutMealQuery) {
     return {
       content: [
-        `Trước buổi tập khoảng **45 – 60 phút** (phù hợp thể trạng **${weightKg} kg**), bạn nên ưu tiên **tinh bột hấp thu vừa + một ít đạm nhẹ** để đủ năng lượng đẩy tạ mà không bị đầy bụng:`,
+        `Trước buổi tập khoảng **45 – 60 phút** (phù hợp thể trạng ${weightDescriptor}), bạn nên ưu tiên **tinh bột hấp thu vừa + một ít đạm nhẹ** để đủ năng lượng đẩy tạ mà không bị đầy bụng:`,
         '',
         '- **Lựa chọn 1 (Nhanh gọn):** 1 quả chuối lớn + 1 hộp sữa chua Hy Lạp (hoặc 1 muỗng Whey).',
         '- **Lựa chọn 2 (No lâu hơn):** 1 củ khoai lang luộc (~150g) + 100g ức gà hoặc 2 quả trứng luộc.',
         '- **Sau tập 30–60 phút:** Ăn bữa chính đầy đủ cơm + thịt/cá + rau (~35g đạm) và bù 400–500ml nước.',
+        '',
+        missingHealthAndAllergyReminder,
       ].join('\n'),
       provider: 'METAGYM_PLAYBOOK',
       modelName: 'fast-path-v1',
@@ -596,13 +639,15 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
     return {
       content: [
         `### ${meal.title}`,
-        `Áp dụng cho thể trạng **${weightKg} kg** · Mục tiêu **~${dailyCalories} kcal/ngày** · **${dailyProtein}g Protein/ngày**`,
+        `Áp dụng cho thể trạng ${weightDescriptor} · Mục tiêu **~${dailyCalories} kcal/ngày** · **${dailyProtein}g Protein/ngày**`,
         '',
         ...meal.meals.map((line) => `- ${line}`),
         '',
         '**Lưu ý thực hành:**',
         '- Uống đủ **2 – 2.5 lít nước/ngày**, ưu tiên chế biến luộc/hấp/áp chảo ít dầu.',
         '- Theo dõi cân nặng mỗi sáng thứ 2; tăng hoặc giảm nhẹ 0.5 chén cơm/ngày nếu tốc độ thay đổi chưa đạt kỳ vọng.',
+        '',
+        missingHealthAndAllergyReminder,
         '',
         '👇 Bấm nút **"Đưa vào dinh dưỡng hôm nay"** ngay bên dưới để ghi các bữa này vào nhật ký Dinh dưỡng của bạn.',
       ].join('\n'),
@@ -634,7 +679,7 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
   }
   sections.push(
     '',
-    `**Dinh dưỡng đi kèm (${weightKg} kg · ${goalLabel}):**`,
+    `**Dinh dưỡng đi kèm:** ${weightDescriptor} · ${goalLabel}`,
     `- Mục tiêu ngày: **~${dailyCalories} kcal** · **${dailyProtein}g protein** · 2–2.5L nước.`,
     `- Bữa chính gợi ý: ${meal.meals[1]}`,
     '',
@@ -650,13 +695,15 @@ export function tryFastPathAiReply({ content, context = {}, role = 'MEMBER' }) {
   };
 }
 
-// Ensures any Gemini/OpenAI answer about exercises/training always carries a structured workoutSuggestion card.
-export function ensureWorkoutSuggestionIfApplicable({ content, question, context, role = 'MEMBER', existing }) {
+// Keep provider cards; synthesize defaults only for unconstrained first-turn answers.
+export function ensureWorkoutSuggestionIfApplicable({ content, question, context, history = [], role = 'MEMBER', existing }) {
   if (existing && Array.isArray(existing.exercises) && existing.exercises.length > 0) {
     return existing;
   }
   if (role === 'COACH') return null;
+  if (hasExistingTrainingContext(context)) return null;
   const combined = normalizeText(`${question ?? ''} ${content ?? ''}`);
+  if (hasHighRiskOrComplexConstraints(combined, context, history)) return null;
   const mentionsWorkout = /(bai tap|lich tap|giao an|full body|squat|press|row|pulldown|deadlift|plank|tap luyen|buoi tap)/.test(combined);
   const onlyNutrition = /(thuc don|an gi truoc tap|luong protein|bao nhieu protein)/.test(normalizeText(question))
     && !/(bai tap|lich tap|giao an|tap sao|tap the nao)/.test(normalizeText(question));
@@ -664,13 +711,15 @@ export function ensureWorkoutSuggestionIfApplicable({ content, question, context
   return selectRelevantPlaybooks(context, question).workoutPlaybook.workoutSuggestion;
 }
 
-export function ensureMealSuggestionIfApplicable({ content, question, context, role = 'MEMBER', existing }) {
+export function ensureMealSuggestionIfApplicable({ content, question, context, history = [], role = 'MEMBER', existing }) {
   if (existing && Array.isArray(existing.meals) && existing.meals.length > 0) {
     return existing;
   }
   if (role === 'COACH') return null;
+  if (hasExistingNutritionContext(context)) return null;
   const qNorm = normalizeText(question ?? '');
   const cNorm = normalizeText(content ?? '');
+  if (hasHighRiskOrComplexConstraints(`${qNorm} ${cNorm}`, context, history)) return null;
   const askedForMenu = /(thuc don|goi y bua an|len thuc don|an gi ca ngay)/.test(qNorm);
   const hasMultipleMealsInAnswer = cNorm.includes('bua sang') && cNorm.includes('bua trua') && cNorm.includes('bua toi');
   if (!askedForMenu && !hasMultipleMealsInAnswer) return null;
@@ -690,9 +739,12 @@ const responseCache = new Map();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 200;
 
-export function buildAiCacheKey({ userId, content, today, historyLength }) {
-  if (!userId || historyLength > 0) return null;
-  return `${userId}:${today ?? ''}:${normalizeText(content)}`;
+export function buildAiCacheKey({ userId, content, today, historyLength, context }) {
+  if (!userId || historyLength > 0 || !context) return null;
+  // Keep health/profile/schedule changes isolated, without storing their plaintext in keys.
+  // Preserve the question's spelling: accent removal can merge different meanings.
+  const digest = createHash('sha256').update(JSON.stringify({ content, context })).digest('hex');
+  return `${userId}:${today ?? ''}:${digest}`;
 }
 
 export function getCachedAiReply(key, now = Date.now()) {

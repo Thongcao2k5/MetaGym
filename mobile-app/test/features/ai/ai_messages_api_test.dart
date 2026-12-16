@@ -11,6 +11,7 @@ import 'package:meta_gym_app/features/ai/data/ai_service.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_conversation.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_message.dart';
 import 'package:meta_gym_app/features/ai/presentation/ai_messages_page.dart';
+import 'package:meta_gym_app/features/ai/presentation/member_ai_suggestion_detail_page.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -58,7 +59,7 @@ void main() {
     );
     final result = await api.sendQuestion('ai-1', 'Tôi nên tập gì?', 'uuid-1');
     expect(adapter.path, '/ai-conversations/ai-1/messages');
-    expect(adapter.receiveTimeout, const Duration(seconds: 60));
+    expect(adapter.receiveTimeout, const Duration(seconds: 120));
     expect(adapter.body, {
       'content': 'Tôi nên tập gì?',
       'clientRequestId': 'uuid-1',
@@ -101,11 +102,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap quick prompt chip "Bài tập hôm nay" -> sends immediately
-      await tester.tap(find.text('Bài tập hôm nay'));
+      // Enter prompt "Bài tập hôm nay" -> sends via Hỏi AI button
+      await tester.enterText(find.byType(TextField), 'Bài tập hôm nay');
+      await tester.pump();
+      await tester.tap(find.text('Hỏi AI'));
       await tester.pumpAndSettle();
 
       expect(find.text('Full Body Nền Tảng'), findsOneWidget);
+      expect(find.text('Xem chi tiết'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const Key('ai-open-workout-detail')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ai-open-workout-detail')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MemberAiSuggestionDetailPage), findsOneWidget);
       expect(find.text('Đưa vào tập luyện'), findsOneWidget);
 
       await tester.ensureVisible(
@@ -190,7 +203,11 @@ class _FakeAiService implements AiService {
         notes: 'Nghỉ 75s',
         exercises: [
           AiWorkoutExercise(name: 'Leg Press', sets: 3, reps: '10-12'),
-          AiWorkoutExercise(name: 'Machine Chest Press', sets: 3, reps: '10-12'),
+          AiWorkoutExercise(
+            name: 'Machine Chest Press',
+            sets: 3,
+            reps: '10-12',
+          ),
         ],
       ),
     ),
