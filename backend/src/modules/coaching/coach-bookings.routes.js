@@ -9,6 +9,7 @@ import {
   formatVnDateTime,
 } from '../../services/notification-dispatcher.js';
 import { createAuthentication } from '../users/users.routes.js';
+import { getWeekStart } from '../training/weekly-plan-dates.js';
 
 const timestamp = z.iso.datetime({ offset: true });
 const uuid = z.uuid();
@@ -68,18 +69,28 @@ async function isRestOrRecoveryDateForMember(
   isoDate,
   isoWeekday,
 ) {
+  const weekStart = getWeekStart(isoDate);
+  const { rows: [activePlan] } = await client.query(
+    `SELECT id FROM training_plans
+     WHERE member_id = $1 AND status = 'ACTIVE'
+       AND (week_start = $2::date OR week_start IS NULL)
+     ORDER BY CASE WHEN week_start = $2::date THEN 0 ELSE 1 END ASC, published_at DESC, id
+     LIMIT 1`,
+    [memberId, weekStart],
+  );
+  if (!activePlan) return false;
+
   const { rows: days } = await client.query(
     `SELECT d.day_number,
             to_char(d.scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
             d.title,
             COUNT(e.id)::int AS exercise_count
-     FROM training_plans p
-     JOIN training_plan_days d ON d.plan_id = p.id
+     FROM training_plan_days d
      LEFT JOIN training_plan_exercises e ON e.plan_day_id = d.id
-     WHERE p.member_id = $1 AND p.status = 'ACTIVE'
+     WHERE d.plan_id = $1
      GROUP BY d.id, d.day_number, d.scheduled_date, d.title
      ORDER BY d.day_number`,
-    [memberId],
+    [activePlan.id],
   );
   if (!days.length) return false;
 

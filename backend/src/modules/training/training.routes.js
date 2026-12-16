@@ -5,6 +5,11 @@ import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
 import { dispatchNotification } from '../../services/notification-dispatcher.js';
+import {
+  WeeklyPlanDateError,
+  assertMondayWeekStart,
+  resolveCurrentWeekStart,
+} from './weekly-plan-dates.js';
 
 const uuid = z.uuid();
 const date = z.iso.date();
@@ -36,10 +41,11 @@ const day = z.strictObject({
 });
 const planFields = {
   title, goal: z.string().trim().max(5000).nullable().optional(),
+  aiReviewNotes: z.string().trim().max(12000).nullable().optional(),
   startDate: date.nullable().optional(), endDate: date.nullable().optional(),
   days: z.array(day).min(1).max(30),
 };
-const planSchema = z.strictObject(planFields).refine(
+export const planSchema = z.strictObject(planFields).refine(
   (value) => !value.startDate || !value.endDate || value.endDate >= value.startDate,
   'Ngày kết thúc phải sau ngày bắt đầu');
 const planPatchSchema = z.strictObject(planFields).partial();
@@ -51,12 +57,34 @@ function fail(response, status, code, message) {
   return response.status(status).json({ error: { code, message, details: {} } });
 }
 
+function formatPgDate(strValue, rawValue) {
+  if (strValue) return strValue;
+  if (!rawValue) return null;
+  if (typeof rawValue === 'string') return rawValue.slice(0, 10);
+  if (rawValue instanceof Date) {
+    return `${rawValue.getFullYear()}-${String(rawValue.getMonth() + 1).padStart(2, '0')}-${String(rawValue.getDate()).padStart(2, '0')}`;
+  }
+  return null;
+}
+
 function planView(row, days) {
-  return { id: row.id, relationshipId: row.relationship_id, memberId: row.member_id,
-    coachId: row.coach_id, title: row.title, goal: row.goal,
-    startDate: row.start_date, endDate: row.end_date,
-    version: row.version, status: row.status, publishedAt: row.published_at,
-    archivedAt: row.archived_at, days };
+  return {
+    id: row.id,
+    relationshipId: row.relationship_id,
+    memberId: row.member_id,
+    coachId: row.coach_id,
+    title: row.title,
+    goal: row.goal,
+    aiReviewNotes: row.ai_review_notes ?? null,
+    weekStart: formatPgDate(row.week_start_str, row.week_start),
+    startDate: formatPgDate(row.start_date_str, row.start_date),
+    endDate: formatPgDate(row.end_date_str, row.end_date),
+    version: row.version,
+    status: row.status,
+    publishedAt: row.published_at,
+    archivedAt: row.archived_at,
+    days,
+  };
 }
 
 function guideView(row) {
@@ -66,8 +94,15 @@ function guideView(row) {
     status: row.status, publishedAt: row.published_at, archivedAt: row.archived_at };
 }
 
-async function loadPlan(database, id) {
-  const found = await database.query('SELECT * FROM training_plans WHERE id = $1', [id]);
+export async function loadPlan(database, id) {
+  const found = await database.query(
+    `SELECT *,
+            to_char(week_start, 'YYYY-MM-DD') AS week_start_str,
+            to_char(start_date, 'YYYY-MM-DD') AS start_date_str,
+            to_char(end_date, 'YYYY-MM-DD') AS end_date_str
+       FROM training_plans WHERE id = $1`,
+    [id],
+  );
   if (!found.rows.length) return null;
   const rows = await database.query(
     `SELECT d.id AS day_id, d.day_number,
@@ -126,7 +161,7 @@ async function activeRelationship(client, coachId, memberId, lock = false) {
   return found.rows[0];
 }
 
-async function replaceDays(client, planId, days) {
+export async function replaceDays(client, planId, days) {
   await client.query(
     `DELETE FROM training_plan_day_meals WHERE plan_day_id IN
      (SELECT id FROM training_plan_days WHERE plan_id = $1)`, [planId],
@@ -183,23 +218,67 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
   router.get('/training-plans/me/active', async (request, response) => {
     if (request.authUser.role !== 'MEMBER') return fail(response, 403, 'FORBIDDEN', 'Chỉ Member được xem');
     try {
-      const found = await database.query(
-        `SELECT id FROM training_plans WHERE member_id = $1 AND status = 'ACTIVE'`,
-        [request.authUser.id],
-      );
+      const requestedWeek = typeof request.query.weekStart === 'string' && request.query.weekStart.trim()
+        ? assertMondayWeekStart(request.query.weekStart.trim())
+        : null;
+      const found = requestedWeek
+        ? await database.query(
+            `SELECT id FROM training_plans
+              WHERE member_id = $1 AND status = 'ACTIVE' AND week_start = $2
+              LIMIT 1`,
+            [request.authUser.id, requestedWeek],
+          )
+        : await database.query(
+            `SELECT id FROM training_plans
+              WHERE member_id = $1 AND status = 'ACTIVE'
+                AND (week_start = $2 OR week_start IS NULL)
+              ORDER BY CASE WHEN week_start = $2 THEN 0 ELSE 1 END ASC, published_at DESC, id
+              LIMIT 1`,
+            [request.authUser.id, resolveCurrentWeekStart()],
+          );
       return response.json({ data: found.rows.length ? await loadPlan(database, found.rows[0].id) : null });
-    } catch { return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình'); }
+    } catch (error) {
+      if (error instanceof WeeklyPlanDateError) {
+        return fail(response, 422, error.code, error.message);
+      }
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình');
+    }
   });
 
   router.get('/training-plans/me/history', async (request, response) => {
     if (request.authUser.role !== 'MEMBER') return fail(response, 403, 'FORBIDDEN', 'Chỉ Member được xem');
     try {
-      const result = await database.query(
-        `SELECT * FROM training_plans WHERE member_id = $1 AND status <> 'DRAFT'
-         ORDER BY version DESC`, [request.authUser.id],
-      );
+      const requestedWeek = typeof request.query.weekStart === 'string' && request.query.weekStart.trim()
+        ? assertMondayWeekStart(request.query.weekStart.trim())
+        : null;
+      const result = requestedWeek
+        ? await database.query(
+            `SELECT *,
+                    to_char(week_start, 'YYYY-MM-DD') AS week_start_str,
+                    to_char(start_date, 'YYYY-MM-DD') AS start_date_str,
+                    to_char(end_date, 'YYYY-MM-DD') AS end_date_str
+               FROM training_plans
+              WHERE member_id = $1 AND status <> 'DRAFT' AND week_start = $2
+              ORDER BY version DESC`,
+            [request.authUser.id, requestedWeek],
+          )
+        : await database.query(
+            `SELECT *,
+                    to_char(week_start, 'YYYY-MM-DD') AS week_start_str,
+                    to_char(start_date, 'YYYY-MM-DD') AS start_date_str,
+                    to_char(end_date, 'YYYY-MM-DD') AS end_date_str
+               FROM training_plans
+              WHERE member_id = $1 AND status <> 'DRAFT'
+              ORDER BY version DESC`,
+            [request.authUser.id],
+          );
       return response.json({ data: result.rows.map((row) => planView(row, undefined)) });
-    } catch { return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình'); }
+    } catch (error) {
+      if (error instanceof WeeklyPlanDateError) {
+        return fail(response, 422, error.code, error.message);
+      }
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình');
+    }
   });
 
   router.get('/training-plans/:planId', async (request, response) => {
@@ -226,89 +305,50 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
     if (request.authUser.role !== 'COACH') return fail(response, 403, 'FORBIDDEN', 'Chỉ Coach được xem');
     if (!uuid.safeParse(request.params.memberId).success) return fail(response, 422, 'VALIDATION_ERROR', 'Mã Member không hợp lệ');
     try {
+      const requestedWeek = typeof request.query.weekStart === 'string' && request.query.weekStart.trim()
+        ? assertMondayWeekStart(request.query.weekStart.trim())
+        : null;
       const related = await database.query(
         `SELECT id FROM coach_relationships WHERE member_id = $1 AND coach_id = $2
          AND status IN ('ACTIVE', 'PAUSED') LIMIT 1`,
         [request.params.memberId, request.authUser.id],
       );
       if (!related.rows.length) return fail(response, 404, 'NOT_FOUND', 'Không tìm thấy Member');
-      const result = await database.query(
-        `SELECT * FROM training_plans WHERE relationship_id = $1 ORDER BY version DESC`,
-        [related.rows[0].id],
-      );
+      const result = requestedWeek
+        ? await database.query(
+            `SELECT *,
+                    to_char(week_start, 'YYYY-MM-DD') AS week_start_str,
+                    to_char(start_date, 'YYYY-MM-DD') AS start_date_str,
+                    to_char(end_date, 'YYYY-MM-DD') AS end_date_str
+               FROM training_plans WHERE relationship_id = $1 AND week_start = $2 ORDER BY version DESC`,
+            [related.rows[0].id, requestedWeek],
+          )
+        : await database.query(
+            `SELECT *,
+                    to_char(week_start, 'YYYY-MM-DD') AS week_start_str,
+                    to_char(start_date, 'YYYY-MM-DD') AS start_date_str,
+                    to_char(end_date, 'YYYY-MM-DD') AS end_date_str
+               FROM training_plans WHERE relationship_id = $1 ORDER BY version DESC`,
+            [related.rows[0].id],
+          );
       return response.json({ data: result.rows.map((row) => planView(row, undefined)) });
-    } catch { return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình'); }
-  });
-
-  router.put('/coach/members/:memberId/training-plans/current', async (request, response) => {
-    if (request.authUser.role !== 'COACH') return fail(response, 403, 'FORBIDDEN', 'Chỉ Coach được lưu giáo trình');
-    const memberId = request.params.memberId;
-    const parsed = planSchema.safeParse(request.body);
-    if (!uuid.safeParse(memberId).success || !parsed.success) {
-      return fail(response, 422, 'VALIDATION_ERROR', 'Giáo trình không hợp lệ');
-    }
-    const client = await database.connect().catch(() => null);
-    if (!client) return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không kết nối được database');
-    try {
-      await client.query('BEGIN');
-      await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [memberId]);
-      const coachId = request.authUser.id;
-      const relationship = await activeRelationship(client, coachId, memberId, true);
-      if (!relationship) {
-        await client.query('ROLLBACK');
-        return fail(response, 403, 'RELATIONSHIP_REQUIRED', 'Quan hệ Coach–Member không hoạt động');
-      }
-      const { title, goal, startDate, endDate, days } = parsed.data;
-      const { rows: [current] } = await client.query(
-        `SELECT id FROM training_plans WHERE relationship_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
-        [relationship.id],
-      );
-      const id = current?.id ?? randomUUID();
-      if (current) {
-        await client.query(
-          'UPDATE training_plans SET title = $2, goal = $3, start_date = $4, end_date = $5 WHERE id = $1',
-          [id, title, goal ?? null, startDate ?? null, endDate ?? null],
-        );
-      } else {
-        await client.query(
-          `UPDATE training_plans SET status = 'ARCHIVED', archived_at = now()
-           WHERE member_id = $1 AND status = 'ACTIVE'`, [memberId],
-        );
-        await client.query(
-          `INSERT INTO training_plans (id, relationship_id, member_id, coach_id, title,
-             goal, start_date, end_date, version, status, published_at)
-           SELECT $1, $2, $3, $4, $5, $6, $7, $8, COALESCE(max(version), 0) + 1, 'ACTIVE', now()
-           FROM training_plans WHERE member_id = $3`,
-          [id, relationship.id, memberId, coachId, title, goal ?? null, startDate ?? null, endDate ?? null],
-        );
-      }
-      await replaceDays(client, id, days);
-      const plan = await loadPlan(client, id);
-      await client.query('COMMIT');
-      void dispatchNotification({
-        database,
-        realtime,
-        fcm,
-        userId: memberId,
-        kind: 'TRAINING_PLAN_UPDATED',
-        category: 'TRAINING',
-        subjectId: id,
-        title: 'Coach đã cập nhật giáo trình tập',
-        body: `Giáo trình "${title}" vừa được cập nhật. Mở mục Tập luyện để xem chi tiết.`,
-        actionRoute: '/member/features/training',
-        metadata: { planId: id },
-        highPriority: true,
-      }).catch(() => {});
-      return response.json({ data: plan });
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      return error.message === 'INVALID_EXERCISE' || error.code === '23505'
-        ? fail(response, 422, 'VALIDATION_ERROR', 'Ngày tập hoặc bài tập không hợp lệ')
-        : fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không lưu được giáo trình');
-    } finally { client.release(); }
+      if (error instanceof WeeklyPlanDateError) {
+        return fail(response, 422, error.code, error.message);
+      }
+      return fail(response, 500, 'INTERNAL_SERVER_ERROR', 'Không tải được giáo trình');
+    }
   });
 
-  router.post('/coach/members/:memberId/training-plans', async (request, response) => {
+  router.put('/coach/members/:memberId/training-plans/current', (_request, response) =>
+    fail(
+      response,
+      410,
+      'LEGACY_DIRECT_PUBLISH_DISABLED',
+      'Hãy dùng luồng lưu bản nháp theo tuần và xác nhận gửi trước khi phát hành.',
+    ));
+
+  router.post(['/coach/members/:memberId/training-plans', '/coach/members/:memberId/training-plan-drafts'], async (request, response) => {
     if (request.authUser.role !== 'COACH') return fail(response, 403, 'FORBIDDEN', 'Chỉ Coach được tạo');
     if (!uuid.safeParse(request.params.memberId).success) return fail(response, 422, 'VALIDATION_ERROR', 'Mã Member không hợp lệ');
     const parsed = planSchema.safeParse(request.body);
@@ -331,11 +371,11 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
       const data = parsed.data;
       await client.query(
         `INSERT INTO training_plans
-         (id, relationship_id, member_id, coach_id, title, goal, start_date, end_date, version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+         (id, relationship_id, member_id, coach_id, title, goal, start_date, end_date, version, ai_review_notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [id, relationship.id, request.params.memberId, request.authUser.id,
           data.title, data.goal ?? null, data.startDate ?? null,
-          data.endDate ?? null, version.rows[0].next],
+          data.endDate ?? null, version.rows[0].next, data.aiReviewNotes ?? null],
       );
       await replaceDays(client, id, data.days);
       await client.query('COMMIT');
@@ -348,7 +388,7 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
     } finally { client.release(); }
   });
 
-  router.patch('/coach/training-plans/:planId', async (request, response) => {
+  router.patch(['/coach/training-plans/:planId', '/coach/training-plan-drafts/:planId'], async (request, response) => {
     if (request.authUser.role !== 'COACH') return fail(response, 403, 'FORBIDDEN', 'Chỉ Coach được sửa');
     if (!uuid.safeParse(request.params.planId).success) return fail(response, 422, 'VALIDATION_ERROR', 'Mã giáo trình không hợp lệ');
     const parsed = planPatchSchema.safeParse(request.body);
@@ -395,10 +435,11 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
         return fail(response, 422, 'VALIDATION_ERROR', 'Ngày kết thúc trước ngày bắt đầu');
       }
       await client.query(
-        `UPDATE training_plans SET title = $1, goal = $2, start_date = $3, end_date = $4 WHERE id = $5`,
+        `UPDATE training_plans SET title = $1, goal = $2, start_date = $3, end_date = $4, ai_review_notes = $6 WHERE id = $5`,
         [data.title ?? found.rows[0].title,
           'goal' in data ? data.goal : found.rows[0].goal,
-          startDate, endDate, request.params.planId],
+          startDate, endDate, request.params.planId,
+          'aiReviewNotes' in data ? data.aiReviewNotes : found.rows[0].ai_review_notes ?? null],
       );
       if (data.days) await replaceDays(client, request.params.planId, data.days);
       await client.query('COMMIT');
@@ -411,7 +452,7 @@ export function createTrainingRouter({ database, jwtSecret, realtime, fcm }) {
     } finally { client.release(); }
   });
 
-  router.post('/coach/training-plans/:planId/publications', async (request, response) => {
+  router.post(['/coach/training-plans/:planId/publications', '/coach/training-plan-drafts/:planId/publications'], async (request, response) => {
     if (request.authUser.role !== 'COACH') return fail(response, 403, 'FORBIDDEN', 'Chỉ Coach được công bố');
     if (!uuid.safeParse(request.params.planId).success ||
       request.body == null || typeof request.body !== 'object' ||

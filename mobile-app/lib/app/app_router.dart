@@ -272,9 +272,18 @@ GoRouter createAppRouter({
                 : destination.path == '/member/features/my-coach'
                 ? const MemberCoachingPage()
                 : destination.path == '/member/features/training'
-                ? const MemberTrainingPage()
+                ? MemberTrainingPage(
+                    key: ValueKey('member-training-${state.uri.toString()}'),
+                    initialWeekStart: state.uri.queryParameters['weekStart'],
+                    initialPlanId: state.uri.queryParameters['planId'],
+                  )
                 : destination.path == '/member/features/nutrition'
-                ? const MemberNutritionPage(structured: true)
+                ? MemberNutritionPage(
+                    key: ValueKey('member-nutrition-${state.uri.toString()}'),
+                    structured: true,
+                    initialWeekStart: state.uri.queryParameters['weekStart'],
+                    initialPlanId: state.uri.queryParameters['planId'],
+                  )
                 : destination.path == '/member/features/sessions'
                 ? CoachBookingPage(
                     initialBookingId: state.uri.queryParameters['bookingId'],

@@ -389,9 +389,10 @@ ThemeData _warmPickerTheme(BuildContext context) {
 }
 
 class NutritionTrackingPage extends StatefulWidget {
-  const NutritionTrackingPage({this.api, super.key});
+  const NutritionTrackingPage({this.api, this.initialDate, super.key});
 
   final NutritionTrackingApi? api;
+  final DateTime? initialDate;
 
   @override
   State<NutritionTrackingPage> createState() => _NutritionTrackingPageState();
@@ -400,7 +401,13 @@ class NutritionTrackingPage extends StatefulWidget {
 class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
   late final NutritionTrackingApi _api;
   SyncRevisionBinding? _syncBinding;
-  DateTime _date = _vietnamToday();
+  late DateTime _date = widget.initialDate == null
+      ? _vietnamToday()
+      : DateTime(
+          widget.initialDate!.year,
+          widget.initialDate!.month,
+          widget.initialDate!.day,
+        );
   MetaGymCalendarMode _calendarMode = MetaGymCalendarMode.week;
   final Map<String, int> _dayEntryCounts = {};
   NutritionRecord? _data;
@@ -457,8 +464,9 @@ class _NutritionTrackingPageState extends State<NutritionTrackingPage> {
         );
       }
     } finally {
-      if (!silent && mounted && date == _dateKey)
+      if (!silent && mounted && date == _dateKey) {
         setState(() => _loading = false);
+      }
     }
   }
 

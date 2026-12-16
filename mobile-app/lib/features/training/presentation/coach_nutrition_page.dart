@@ -11,6 +11,8 @@ import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_nutrition_editor_page.dart';
@@ -250,15 +252,39 @@ class _CoachNutritionPageState extends State<CoachNutritionPage> {
     final api = _apiClient;
     if (api == null || members.isEmpty) return;
 
+    final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
+    final weeklyApi = WeeklyPlanApi(api);
     final nextStats = <String, MemberNutritionStats>{};
     await Future.wait(
       members.map((member) async {
         try {
-          final mealPlan = await CoachV2Api(
-            api,
-          ).get('/coach/meal-plans/${member.memberId}');
-          final id = mealPlan['id'];
-          if (id == null) {
+          Map<String, dynamic>? mealPlan;
+          try {
+            final bundle = await weeklyApi.getBundle(
+              memberId: member.memberId,
+              kind: WeeklyPlanKind.nutrition,
+              weekStart: currentWeek,
+            );
+            if (bundle.draft != null) {
+              mealPlan = {
+                'id': bundle.draft!.id,
+                'title': bundle.draft!.title,
+                'notes': bundle.draft!.nutritionNotes,
+                'items': bundle.draft!.nutritionItems,
+              };
+            } else {
+              mealPlan = bundle.publishedRaw;
+            }
+          } on ApiException catch (error) {
+            if (error.statusCode != 404) rethrow;
+            final legacy = await CoachV2Api(
+              api,
+            ).get('/coach/meal-plans/${member.memberId}');
+            if (legacy['id'] != null) mealPlan = legacy;
+          }
+          if (mealPlan == null ||
+              (mealPlan['id'] == null &&
+                  (mealPlan['items'] as List? ?? const []).isEmpty)) {
             nextStats[member.memberId] = const MemberNutritionStats();
             return;
           }
@@ -267,20 +293,22 @@ class _CoachNutritionPageState extends State<CoachNutritionPage> {
               .map((e) => Map<String, dynamic>.from(e))
               .toList();
           final activeDaysCount = items
-              .map((e) => e['day'] as int?)
+              .map((e) => (e['day'] as num?)?.toInt() ?? (e['dayOfWeek'] as num?)?.toInt())
               .whereType<int>()
               .toSet()
               .length;
           final mealSlotCount = {
-            for (final e in items) '${e['day']}-${e['meal']}',
+            for (final e in items)
+              '${(e['day'] as num?)?.toInt() ?? (e['dayOfWeek'] as num?)?.toInt()}-${e['meal']}',
           }.length;
           final totalKcal = items.fold<num>(
             0,
             (sum, e) =>
                 sum +
-                ((e['grams'] as num?) ?? 0) *
-                    ((e['kcalPer100g'] as num?) ?? 0) /
-                    100,
+                ((e['kcal'] as num?) ??
+                    (((e['grams'] as num?) ?? 0) *
+                        ((e['kcalPer100g'] as num?) ?? 0) /
+                        100)),
           );
           final avgKcal = activeDaysCount == 0
               ? 0

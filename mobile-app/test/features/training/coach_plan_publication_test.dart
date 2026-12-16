@@ -112,7 +112,7 @@ class _PublicationFixture
   }
 
   @override
-  Future<TrainingPlan?> getActive() async => published
+  Future<TrainingPlan?> getActive({String? weekStart}) async => published
       ? newest
       : const TrainingPlan(
           id: 'old',
@@ -122,7 +122,7 @@ class _PublicationFixture
         );
 
   @override
-  Future<List<TrainingPlan>> getHistory() async => published
+  Future<List<TrainingPlan>> getHistory({String? weekStart}) async => published
       ? [
           newest,
           const TrainingPlan(

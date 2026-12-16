@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
 import { settleCoachHold } from '../src/services/coach-entitlements.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -164,10 +165,24 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
       });
       assert.equal(foodCreate.status, 201, JSON.stringify(foodCreate.body));
       const foodId = foodCreate.body.data.id;
-      const mealPath = `/coach/meal-plans/${winner}`;
-      const savedMeal = await call(coach, mealPath, 'PUT', {
-        title: 'Thực đơn V2', items: [{ day: 1, meal: 'BREAKFAST', foodId, grams: 120 }],
+      const currentWeek = resolveCurrentWeekStart();
+      const draftMeal = await call(coach, `/coach/members/${winner}/weekly-plans/draft`, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Thực đơn V2',
+          items: [{ day: 1, meal: 'BREAKFAST', foodId, grams: 120 }],
+        },
       });
+      assert.equal(draftMeal.status, 200, JSON.stringify(draftMeal.body));
+      const savedMeal = await call(
+        coach,
+        `/coach/weekly-plan-drafts/${draftMeal.body.data.draft.id}/publish`,
+        'POST',
+        { expectedRevision: 1, idempotencyKey: `hold-meal-${foodId}` },
+      );
       assert.equal(savedMeal.status, 200, JSON.stringify(savedMeal.body));
       assert.deepEqual((await call(loser, '/meal-plans/me')).body.data, []);
       assert.equal((await call(admin, `/admin/nutrition-foods/${foodId}`, 'PATCH', {
@@ -176,7 +191,7 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
       assert.equal((await call(winner, '/meal-plans/me')).body.data[0].items[0].kcalPer100g, 150);
       await database.query(
         `UPDATE nutrition_guides SET status = 'ARCHIVED', archived_at = now() WHERE id = $1`,
-        [savedMeal.body.data.id],
+        [savedMeal.body.data.published.id],
       );
       await database.query('UPDATE nutrition_foods SET kcal_per_100g = 200 WHERE id = $1', [foodId]);
       assert.equal((await call(winner, '/meal-plans/me')).body.data[0].items[0].kcalPer100g, 150);
@@ -289,6 +304,7 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
       assert.equal(activated.status, 'ACTIVE');
     } finally {
       try {
+        await database.query(`DELETE FROM coach_weekly_plan_drafts WHERE coach_id = $1`, [coach]);
         await database.query(`DELETE FROM nutrition_guide_revisions WHERE guide_id IN
           (SELECT id FROM nutrition_guides WHERE coach_id = $1)`, [coach]);
         await database.query('DELETE FROM nutrition_guides WHERE coach_id = $1', [coach]);

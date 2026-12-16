@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
@@ -9,8 +12,13 @@ import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_v2_api.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
+import 'package:meta_gym_app/features/training/presentation/widgets/weekly_plan_widgets.dart';
 
 const Map<String, String> _kMealLabels = <String, String>{
   'BREAKFAST': 'Bữa sáng',
@@ -62,6 +70,9 @@ class MealPlansPage extends StatefulWidget {
     this.initialPlans,
     this.initialFoods,
     this.useSolidGlassFallback = false,
+    this.initialWeekStart,
+    this.initialDraftId,
+    this.onDraftSaved,
     super.key,
   });
 
@@ -73,6 +84,9 @@ class MealPlansPage extends StatefulWidget {
   final List<CoachRecord>? initialPlans;
   final List<CoachRecord>? initialFoods;
   final bool useSolidGlassFallback;
+  final String? initialWeekStart;
+  final String? initialDraftId;
+  final ValueChanged<WeeklyPlanDraft>? onDraftSaved;
 
   @override
   State<MealPlansPage> createState() => _MealPlansPageState();
@@ -83,7 +97,19 @@ class _MealPlansPageState extends State<MealPlansPage> {
   final TextEditingController _notes = TextEditingController();
   ApiClient? _client;
   CoachV2Api? _api;
+  WeeklyPlanApi? _weeklyApi;
   bool _initialized = false;
+
+  late String _weekStart;
+  WeeklyPlanBundle? _weeklyBundle;
+  String? _draftId;
+  int? _draftRevision;
+  String? _baselinePublishedId;
+  String _initialSnapshotJson = '';
+  bool _savedAtLeastOnce = false;
+  bool _allowImmediatePop = false;
+  String? _publishKeyDraftToken;
+  String? _publishIdempotencyKey;
 
   List<CoachRecord> _plans = [];
   List<CoachRecord> _foods = [];
@@ -97,6 +123,39 @@ class _MealPlansPageState extends State<MealPlansPage> {
   _MealPlanRetryAction? _retryAction;
   bool _busy = false;
   bool _loaded = false;
+  bool _editingCurrent = false;
+
+  bool get _isWeeklyCoachMode =>
+      widget.editable &&
+      widget.memberId != null &&
+      !widget.previewMode &&
+      widget.initialPlans == null &&
+      _weeklyApi != null;
+
+  String get _cacheUserId =>
+      optionalProvider<SessionController>(context)?.user?.id ?? 'coach';
+
+  Map<String, dynamic> _snapshotPayload() {
+    final cleanNotes = _notes.text.trim();
+    return {
+      'title': _effectiveTitle,
+      'notes': cleanNotes.isEmpty ? null : cleanNotes,
+      'items': [
+        for (final item in _items)
+          {
+            'day': item['day'],
+            'meal': item['meal'],
+            'foodId': item['foodId'],
+            'grams': item['grams'],
+          },
+      ],
+    };
+  }
+
+  bool get _isDirty =>
+      _loaded &&
+      _initialSnapshotJson.isNotEmpty &&
+      jsonEncode(_snapshotPayload()) != _initialSnapshotJson;
 
   String get _path => '/coach/meal-plans/${widget.memberId}';
 
@@ -112,9 +171,19 @@ class _MealPlansPageState extends State<MealPlansPage> {
     if (!content.startsWith(start)) return null;
     final endIdx = content.indexOf(end, start.length);
     final raw = endIdx < 0
-        ? (start.length >= content.length ? '' : content.substring(start.length))
+        ? (start.length >= content.length
+              ? ''
+              : content.substring(start.length))
         : content.substring(start.length, endIdx);
     return raw.trim().isEmpty ? null : raw.trim();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _weekStart =
+        widget.initialWeekStart ?? WeeklyPlanDates.resolveCurrentWeekStart();
+    _draftId = widget.initialDraftId;
   }
 
   @override
@@ -125,6 +194,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
     _client = widget.apiClient ?? optionalProvider<ApiClient>(context);
     if (_client != null) {
       _api = CoachV2Api(_client!);
+      _weeklyApi = WeeklyPlanApi(_client!);
     }
 
     if (widget.initialPlans != null) {
@@ -241,6 +311,10 @@ class _MealPlansPageState extends State<MealPlansPage> {
           .toList();
 
   DateTime _dateForWeekday(int weekday) {
+    if (_isWeeklyCoachMode || widget.initialWeekStart != null) {
+      final monday = DateTime.parse('${_weekStart}T00:00:00');
+      return monday.add(Duration(days: weekday - 1));
+    }
     final base = metaGymDateOnly(_selectedDate);
     final monday = base.subtract(Duration(days: base.weekday - 1));
     return monday.add(Duration(days: weekday - 1));
@@ -257,9 +331,21 @@ class _MealPlansPageState extends State<MealPlansPage> {
 
   void _resetSelection(List<CoachRecord> items) {
     final today = metaGymDateOnly(DateTime.now());
-    _selectedDate = today;
-    final hasToday = items.any((item) => item['day'] == today.weekday);
-    if (!hasToday) {
+    final weekMonday = (_isWeeklyCoachMode || widget.initialWeekStart != null)
+        ? DateTime.parse('${_weekStart}T00:00:00')
+        : null;
+    _selectedDate = weekMonday ?? today;
+    final hasPreferredDay = weekMonday != null
+        ? (today.isAtSameMomentAs(weekMonday) ||
+                  (today.isAfter(weekMonday) &&
+                      today.isBefore(
+                        weekMonday.add(const Duration(days: 7)),
+                      ))) &&
+              items.any((item) => item['day'] == today.weekday)
+        : items.any((item) => item['day'] == today.weekday);
+    if (hasPreferredDay) {
+      _selectedDate = today;
+    } else {
       final days = items.map((item) => item['day']).whereType<int>().toList()
         ..sort();
       if (days.isNotEmpty) _selectedDate = _dateForWeekday(days.first);
@@ -318,9 +404,13 @@ class _MealPlansPageState extends State<MealPlansPage> {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool forceRefresh = false}) async {
     if (_api == null) return;
     final memberId = widget.memberId;
+    if (_isWeeklyCoachMode && memberId != null) {
+      await _loadWeekly(memberId, forceRefresh: forceRefresh);
+      return;
+    }
     final plans = memberId == null
         ? await _api!.list('/meal-plans/me')
         : [await _api!.get(_path)];
@@ -329,6 +419,106 @@ class _MealPlansPageState extends State<MealPlansPage> {
         : <CoachRecord>[];
     if (!mounted) return;
     _applyPlans(plans, foods);
+  }
+
+  Future<void> _loadWeekly(String memberId, {bool forceRefresh = false}) async {
+    final weeklyApi = _weeklyApi!;
+    final foodsFuture = _foods.isNotEmpty
+        ? Future<List<CoachRecord>>.value(_foods)
+        : _api!.list('/nutrition-foods');
+
+    if (widget.initialDraftId != null &&
+        _weeklyBundle == null &&
+        _draftId == widget.initialDraftId) {
+      try {
+        final loaded = await weeklyApi.getDraft(widget.initialDraftId!);
+        _weekStart = loaded.draft.weekStart;
+      } catch (_) {}
+    }
+
+    final userId = _cacheUserId;
+    final cacheKey = WeeklyPlanCacheKey(
+      userId: userId,
+      memberId: memberId,
+      kind: WeeklyPlanKind.nutrition,
+      weekStart: _weekStart,
+    );
+    final requestToken = WeeklyPlanCache.instance.beginRequest(
+      cacheKey.scopeKey,
+    );
+    if (!forceRefresh) {
+      final cached = WeeklyPlanCache.instance.getBundle(cacheKey);
+      if (cached != null && mounted && _foods.isNotEmpty) {
+        _applyWeeklyBundle(cached, _foods);
+      }
+    }
+
+    final bundleFuture = weeklyApi.getBundle(
+      memberId: memberId,
+      kind: WeeklyPlanKind.nutrition,
+      weekStart: _weekStart,
+    );
+    final foods = await foodsFuture;
+    final bundle = await bundleFuture;
+    if (!WeeklyPlanCache.instance.isLatestRequest(
+      cacheKey.scopeKey,
+      requestToken,
+    )) {
+      return;
+    }
+    WeeklyPlanCache.instance.putBundleIfLatest(cacheKey, requestToken, bundle);
+    if (!mounted) return;
+    _applyWeeklyBundle(bundle, foods);
+  }
+
+  void _applyWeeklyBundle(WeeklyPlanBundle bundle, List<CoachRecord> foods) {
+    final draft = bundle.draft;
+    final pub = bundle.publishedRaw;
+    final sourceItems = draft != null
+        ? draft.nutritionItems
+        : ((pub?['items'] as List? ?? const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList());
+    final title = draft != null
+        ? draft.title
+        : (pub?['title']?.toString() ?? '');
+    final notes = draft != null
+        ? draft.nutritionNotes
+        : (pub != null ? (_extractNotes(pub) ?? '') : '');
+    setState(() {
+      _weeklyBundle = bundle;
+      _editingCurrent = false;
+      _foods = foods;
+      _draftId = draft?.id;
+      _draftRevision = draft?.revision;
+      _baselinePublishedId = pub?['id']?.toString();
+      _title.text = title;
+      _notes.text = notes;
+      _items = sourceItems;
+      _resetSelection(_items);
+      _loaded = true;
+      _initialSnapshotJson = jsonEncode(_snapshotPayload());
+    });
+  }
+
+  void _onWeekChanged(String nextWeekStart) {
+    if (nextWeekStart == _weekStart) return;
+    setState(() {
+      _weekStart = nextWeekStart;
+      _selectedDate = DateTime.parse(nextWeekStart);
+      _weeklyBundle = null;
+      _editingCurrent = false;
+      _draftId = null;
+      _draftRevision = null;
+      _baselinePublishedId = null;
+      _items = [];
+      _title.text = '';
+      _notes.text = '';
+      _initialSnapshotJson = '';
+      _error = null;
+    });
+    _run(() => _load(), retryAction: _MealPlanRetryAction.load);
   }
 
   Future<void> _add() async {
@@ -499,7 +689,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                       Expanded(
                         child: FilledButton(
                           style: FilledButton.styleFrom(
-                            backgroundColor: MetaGymTheme.primary,
+                            backgroundColor: MetaGymTheme.brandOrangeAccessible,
                             foregroundColor: MetaGymTheme.onPrimary,
                             minimumSize: const Size(88, 48),
                             shape: RoundedRectangleBorder(
@@ -583,36 +773,424 @@ class _MealPlansPageState extends State<MealPlansPage> {
     ),
   );
 
-  Future<void> _save() => _run(() async {
-    final title = _effectiveTitle;
-    if (widget.previewMode || _api == null) {
+  Future<void> _save() async {
+    if (_isWeeklyCoachMode) {
+      await _run(
+        () => _saveWeeklyDraftInternal(showToast: true),
+        retryAction: _MealPlanRetryAction.save,
+      );
+      return;
+    }
+    await _run(() async {
+      if (widget.previewMode || _api == null) {
+        if (mounted) {
+          showCoachingSnackBar(
+            context,
+            'Đã lưu Thực đơn 7 ngày (bản xem trước).',
+          );
+        }
+        return;
+      }
+    }, retryAction: _MealPlanRetryAction.save);
+  }
+
+  Future<WeeklyPlanSaveResult?> _saveWeeklyDraftInternal({
+    bool showToast = false,
+  }) async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (weeklyApi == null || memberId == null) return null;
+    final payload = _snapshotPayload();
+    try {
+      final result = await weeklyApi.saveDraft(
+        memberId: memberId,
+        kind: WeeklyPlanKind.nutrition,
+        weekStart: _weekStart,
+        payload: payload,
+        expectedDraftId: _draftId,
+        expectedRevision: _draftRevision,
+        baselinePublishedId: _baselinePublishedId,
+      );
+      _draftId = result.draft.id;
+      _draftRevision = result.draft.revision;
+      _savedAtLeastOnce = true;
+      _initialSnapshotJson = jsonEncode(payload);
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: memberId,
+        kind: WeeklyPlanKind.nutrition,
+      );
+      widget.onDraftSaved?.call(result.draft);
+      await _loadWeekly(memberId, forceRefresh: true);
+      if (mounted && showToast) {
+        showCoachingSnackBar(
+          context,
+          'Đã lưu bản nháp thực đơn. Học viên chưa nhìn thấy bản này.',
+        );
+      }
+      return result;
+    } on ApiException catch (error) {
+      if (error.statusCode == 409 ||
+          error.code == 'DRAFT_CONFLICT' ||
+          error.code == 'DRAFT_ALREADY_EXISTS') {
+        throw ApiException(
+          kind: error.kind,
+          statusCode: error.statusCode,
+          code: error.code,
+          message: 'Bản nháp vừa được cập nhật ở nơi khác hoặc đã chuyển trạng thái. Vui lòng tải lại tuần này.',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _copyPreviousWeek() => _run(() async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (weeklyApi == null || memberId == null) return;
+    final bundle = _weeklyBundle;
+    if (bundle?.draft != null) {
+      final colors = MetaGymColors.of(context);
+      final isLight = Theme.of(context).brightness == Brightness.light;
+      final useSolid =
+          isLight ||
+          widget.useSolidGlassFallback ||
+          MetaGymTheme.isBlurReducedOf(context);
+      final confirmed = await MetaGymNavigation.showDialogOnce<bool>(
+        context: context,
+        barrierColor: colors.scrim,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: useSolid ? colors.surface : colors.overlayGlass,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
+            side: BorderSide(
+              color: useSolid ? colors.border : colors.overlayGlassBorder,
+              width: 1.1,
+            ),
+          ),
+          title: Text(
+            'Thay bản nháp tuần này?',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          content: Text(
+            'Tuần này đã có bản nháp đang soạn. Sao chép từ tuần trước sẽ thay thế bản nháp hiện tại.',
+            style: TextStyle(
+              color: colors.textSecondary,
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              style: TextButton.styleFrom(
+                foregroundColor: colors.textSecondary,
+                minimumSize: const Size(48, 48),
+              ),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                foregroundColor: MetaGymTheme.onPrimary,
+                minimumSize: const Size(48, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                ),
+              ),
+              child: const Text('Sao chép thay thế'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    final draft = bundle?.draft;
+    final publishedId = bundle?.publishedRaw?['id']?.toString();
+    await weeklyApi.copyPreviousWeek(
+      memberId: memberId,
+      kind: WeeklyPlanKind.nutrition,
+      weekStart: _weekStart,
+      expectedDraftId: draft?.id,
+      expectedRevision: draft?.revision,
+      baselinePublishedId: publishedId,
+      replaceExisting: draft != null,
+    );
+    _savedAtLeastOnce = true;
+    WeeklyPlanCache.instance.invalidateMemberKind(
+      userId: _cacheUserId,
+      memberId: memberId,
+      kind: WeeklyPlanKind.nutrition,
+    );
+    await _loadWeekly(memberId, forceRefresh: true);
+    if (mounted) {
+      showCoachingSnackBar(
+        context,
+        'Đã sao chép thực đơn tuần trước vào bản nháp.',
+      );
+    }
+  });
+
+  void _editPublished() {
+    if (_busy || _draftId != null || _baselinePublishedId == null) return;
+    setState(() => _editingCurrent = true);
+  }
+
+  Future<void> _previewAndSendWeekly() async {
+    final weeklyApi = _weeklyApi;
+    final memberId = widget.memberId;
+    if (_busy || weeklyApi == null || memberId == null) return;
+    if (_editingCurrent) {
+      final changes = {
+        'kind': WeeklyPlanKind.nutrition.wire,
+        'weekStart': _weekStart,
+        'baselinePublishedId': _baselinePublishedId,
+        'payload': _snapshotPayload(),
+      };
+      await _run(() async {
+        final preview = await weeklyApi.previewCurrent(memberId, changes);
+        if (!mounted) return;
+        setState(() => _busy = false);
+        final confirmed = await showWeeklyPlanPreviewSheet(
+          context,
+          preview: preview,
+          updating: true,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+        );
+        if (!mounted || confirmed != true) return;
+        setState(() => _busy = true);
+        await weeklyApi.updateCurrent(memberId, changes);
+        if (!mounted) return;
+        _savedAtLeastOnce = true;
+        WeeklyPlanCache.instance.invalidateMemberKind(
+          userId: _cacheUserId,
+          memberId: memberId,
+          kind: WeeklyPlanKind.nutrition,
+        );
+        await _loadWeekly(memberId, forceRefresh: true);
+        if (mounted) {
+          showCoachingSnackBar(context, 'Đã cập nhật thực đơn cho học viên.');
+        }
+      });
+      return;
+    }
+    if (_draftId == null || _isDirty) {
+      await _run(
+        () => _saveWeeklyDraftInternal(showToast: false),
+        retryAction: _MealPlanRetryAction.save,
+      );
+      if (!mounted || _error != null || _draftId == null) return;
+    }
+    WeeklyPlanPreview? preview;
+    await _run(() async {
+      preview = await weeklyApi.previewDraft(_draftId!);
+    });
+    if (!mounted || preview == null) return;
+    final confirmed = await showWeeklyPlanPreviewSheet(
+      context,
+      preview: preview!,
+      useSolidGlassFallback: widget.useSolidGlassFallback,
+    );
+    if (confirmed != true || !mounted) {
       if (mounted) {
         showCoachingSnackBar(
           context,
-          'Đã lưu Thực đơn 7 ngày (bản xem trước).',
+          'Đã giữ bản nháp, học viên chưa nhìn thấy bản này.',
         );
       }
       return;
     }
-    final cleanNotes = _notes.text.trim();
-    await _api!.put(_path, {
-      'title': title,
-      'notes': cleanNotes.isEmpty ? null : cleanNotes,
-      'items': [
-        for (final item in _items)
-          {
-            for (final key in ['day', 'meal', 'foodId', 'grams'])
-              key: item[key],
-          },
-      ],
-    });
-    _retryAction = _MealPlanRetryAction.load;
-    await _load();
-    _retryAction = null;
-    if (mounted) {
-      showCoachingSnackBar(context, 'Đã lưu thực đơn.');
+    final token = '${_draftId!}:${_draftRevision ?? 0}';
+    if (_publishKeyDraftToken != token || _publishIdempotencyKey == null) {
+      _publishKeyDraftToken = token;
+      _publishIdempotencyKey =
+          'pub-${_draftId!}-${_draftRevision ?? 0}-${DateTime.now().microsecondsSinceEpoch}';
     }
-  }, retryAction: _MealPlanRetryAction.save);
+    await _run(() async {
+      await weeklyApi.publishDraft(
+        draftId: _draftId!,
+        expectedRevision: _draftRevision,
+        idempotencyKey: _publishIdempotencyKey!,
+      );
+      _publishKeyDraftToken = null;
+      _publishIdempotencyKey = null;
+      _savedAtLeastOnce = true;
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: memberId,
+        kind: WeeklyPlanKind.nutrition,
+      );
+      await _loadWeekly(memberId, forceRefresh: true);
+      if (mounted) {
+        showCoachingSnackBar(
+          context,
+          'Đã gửi thực đơn tuần ${WeeklyPlanDates.formatRangeVi(_weekStart)} cho học viên.',
+        );
+      }
+    });
+  }
+
+  Future<void> _editGrams(int originalIndex) async {
+    final current = _items[originalIndex];
+    var nextGrams = (current['grams'] as num?)?.toInt();
+    final kcalPer100 = (current['kcalPer100g'] as num?)?.toDouble() ?? 0;
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final confirmedGrams = await showDialog<int>(
+      context: context,
+      barrierColor: colors.scrim,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final estKcal = nextGrams == null
+              ? null
+              : (nextGrams! * kcalPer100 / 100).round();
+          return AlertDialog(
+            backgroundColor: isLight ? colors.surface : colors.overlayGlass,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
+              side: BorderSide(color: colors.overlayGlassBorder, width: 1.1),
+            ),
+            title: Text(
+              current['foodName']?.toString() ?? 'Sửa khẩu phần',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: TextFormField(
+              key: const Key('meal-inline-grams-input'),
+              initialValue: nextGrams?.toString() ?? '',
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontFeatures: MetaGymTheme.tabularFigures,
+              ),
+              decoration: _fieldDecoration(
+                colors,
+                'Khối lượng (gram)',
+                suffixText: estKcal == null ? null : '~$estKcal kcal',
+              ),
+              onChanged: (val) =>
+                  setDialogState(() => nextGrams = int.tryParse(val.trim())),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogCtx),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.textSecondary,
+                  minimumSize: const Size(48, 48),
+                ),
+                child: const Text('Hủy'),
+              ),
+              FilledButton(
+                key: const Key('meal-inline-grams-confirm'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: MetaGymTheme.brandOrangeAccessible,
+                  foregroundColor: MetaGymTheme.onPrimary,
+                  minimumSize: const Size(64, 48),
+                ),
+                onPressed:
+                    nextGrams == null || nextGrams! < 1 || nextGrams! > 10000
+                    ? null
+                    : () => Navigator.pop(dialogCtx, nextGrams),
+                child: const Text('Cập nhật'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmedGrams == null || !mounted) return;
+    setState(() {
+      _items[originalIndex] = {
+        ..._items[originalIndex],
+        'grams': confirmedGrams,
+      };
+    });
+  }
+
+  Future<void> _handlePopAttempt(bool didPop) async {
+    if (didPop || _busy) return;
+    if (!_isWeeklyCoachMode || !_isDirty) {
+      _allowImmediatePop = true;
+      if (mounted) {
+        Navigator.of(context).pop(_savedAtLeastOnce ? 'saved' : null);
+      }
+      return;
+    }
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final useSolid =
+        isLight ||
+        widget.useSolidGlassFallback ||
+        MetaGymTheme.isBlurReducedOf(context);
+    final leave = await MetaGymNavigation.showDialogOnce<bool>(
+      context: context,
+      barrierColor: colors.scrim,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: useSolid ? colors.surface : colors.overlayGlass,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
+          side: BorderSide(
+            color: useSolid ? colors.border : colors.overlayGlassBorder,
+            width: 1.1,
+          ),
+        ),
+        title: Text(
+          'Chưa lưu thay đổi?',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          'Bạn có chỉnh sửa thực đơn chưa lưu. Rời đi sẽ bỏ các thay đổi mới vừa nhập.',
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            style: TextButton.styleFrom(
+              foregroundColor: colors.textSecondary,
+              minimumSize: const Size(48, 48),
+            ),
+            child: const Text('Ở lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
+              minimumSize: const Size(48, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+              ),
+            ),
+            child: const Text('Rời đi'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) {
+      _allowImmediatePop = true;
+      Navigator.of(context).pop(_savedAtLeastOnce ? 'saved' : null);
+    }
+  }
 
   Future<void> _editNotes() async {
     final colors = MetaGymColors.of(context);
@@ -714,7 +1292,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                     child: FilledButton(
                       key: const Key('meal-save-notes-btn'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: MetaGymTheme.primary,
+                        backgroundColor: MetaGymTheme.brandOrangeAccessible,
                         foregroundColor: MetaGymTheme.onPrimary,
                         minimumSize: const Size(88, 48),
                         shape: RoundedRectangleBorder(
@@ -744,7 +1322,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
       _notes.text = updated;
       if (draftTitle.trim().isNotEmpty) _title.text = draftTitle.trim();
     });
-    await _save();
+    if (!_editingCurrent) await _save();
   }
 
   Widget _buildPrinciplesCard(
@@ -780,7 +1358,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
               ),
               if (editable)
                 MetaGymTap(
-                  key: const Key('meal-edit-notes-btn'),
+                  key: const Key('meal-card-edit-notes-btn'),
                   onTap: _busy ? null : _editNotes,
                   borderRadius: BorderRadius.circular(10),
                   child: ConstrainedBox(
@@ -805,9 +1383,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            clean.isNotEmpty
-                ? clean
-                : 'Chưa có ghi chú riêng (lượng nước, cách chế biến, lưu ý dị ứng…).',
+            clean.isNotEmpty ? clean : 'Chưa có ghi chú riêng (lượng nước, cách chế biến, lưu ý dị ứng…).',
             style: TextStyle(
               color: clean.isNotEmpty
                   ? colors.textWarmMuted
@@ -920,103 +1496,143 @@ class _MealPlansPageState extends State<MealPlansPage> {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: colors.canvas,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            MetaGymBackground(useSolidFallback: widget.useSolidGlassFallback),
-            SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _buildHeader(context, colors),
-                  Expanded(
-                    child: RefreshIndicator(
-                      color: MetaGymTheme.primary,
-                      backgroundColor: colors.overlayGlass,
-                      onRefresh: widget.previewMode || _api == null
-                          ? () async {}
-                          : () => _run(_load, retryAction: _MealPlanRetryAction.load),
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          gutter,
-                          4,
-                          gutter,
-                          hasDock ? 118 + media.bottom : media.bottom + 36,
-                        ),
-                        children: [
-                          if (!_loaded && _busy)
-                            MetaGymCalendarPageSkeleton(
-                              solid: widget.useSolidGlassFallback,
-                            )
-                          else if (_busy)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: LinearProgressIndicator(
-                                color: MetaGymTheme.primary,
-                                backgroundColor: colors.metricPanelBg,
+      child: PopScope<Object?>(
+        canPop: _allowImmediatePop,
+        onPopInvokedWithResult: (didPop, _) => _handlePopAttempt(didPop),
+        child: Scaffold(
+          backgroundColor: colors.canvas,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              MetaGymBackground(useSolidFallback: widget.useSolidGlassFallback),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _buildHeader(context, colors),
+                    Expanded(
+                      child: RefreshIndicator(
+                        color: MetaGymTheme.primary,
+                        backgroundColor: colors.overlayGlass,
+                        onRefresh: widget.previewMode || _api == null
+                            ? () async {}
+                            : () => _run(
+                                _load,
+                                retryAction: _MealPlanRetryAction.load,
                               ),
-                            ),
-                          if (_error != null) ...[
-                            CoachingErrorBanner(message: _error!),
-                            if (_api != null &&
-                                !widget.previewMode &&
-                                _retryAction != null) ...[
-                              const SizedBox(height: 8),
-                              CoachingSecondaryButton(
-                                label: 'Thử lại',
-                                onPressed: _busy ? null : _retry,
-                                expand: true,
+                        child: ListView(
+                          key: _isWeeklyCoachMode ? ValueKey(_weekStart) : null,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(
+                            gutter,
+                            4,
+                            gutter,
+                            hasDock ? 24 : media.bottom + 36,
+                          ),
+                          children: [
+                            if (!_loaded && _busy)
+                              MetaGymCalendarPageSkeleton(
+                                solid: widget.useSolidGlassFallback,
+                              )
+                            else if (_busy)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: LinearProgressIndicator(
+                                  color: MetaGymTheme.primary,
+                                  backgroundColor: colors.metricPanelBg,
+                                ),
                               ),
-                              const SizedBox(height: 12),
+                            if (_error != null) ...[
+                              CoachingErrorBanner(message: _error!),
+                              if (_api != null &&
+                                  !widget.previewMode &&
+                                  _retryAction != null) ...[
+                                const SizedBox(height: 8),
+                                CoachingSecondaryButton(
+                                  label: 'Thử lại',
+                                  onPressed: _busy ? null : _retry,
+                                  expand: true,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
                             ],
+                            if (_isWeeklyCoachMode) ...[
+                              if (!_editingCurrent &&
+                                  _weeklyBundle != null &&
+                                  _draftId == null &&
+                                  !_isDirty) ...[
+                                WeeklyPlanOverviewSection(
+                                  bundle: _weeklyBundle!,
+                                  busy: _busy,
+                                  onCreateManual: _add,
+                                  onCopyPreviousWeek: _copyPreviousWeek,
+                                  onOpenDraft: () {},
+                                  onEditPublished: _editPublished,
+                                  onPreviewAndSend: _previewAndSendWeekly,
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                            ],
+                            if ((_loaded || _isWeeklyCoachMode) &&
+                                widget.editable)
+                              ..._buildCoachEditableBody(colors, isLight)
+                            else if (_loaded)
+                              ..._buildMemberViewBody(colors, isLight),
                           ],
-                          if (_loaded && widget.editable)
-                            ..._buildCoachEditableBody(colors, isLight)
-                          else if (_loaded)
-                            ..._buildMemberViewBody(colors, isLight),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            if (hasDock)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Container(
-                  padding: EdgeInsets.fromLTRB(
-                    gutter,
-                    12,
-                    gutter,
-                    media.bottom + 18,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        colors.canvas.withValues(alpha: 0.0),
-                        colors.canvas.withValues(alpha: 0.90),
-                        colors.canvas,
-                      ],
-                      stops: const [0.0, 0.30, 1.0],
-                    ),
-                  ),
-                  child: CoachingPrimaryButton(
-                    label: 'Lưu thực đơn',
-                    icon: Icons.check_rounded,
-                    loading: _busy,
-                    onPressed: _busy ? null : _save,
-                  ),
+                    if (hasDock)
+                      Container(
+                        padding: EdgeInsets.fromLTRB(
+                          gutter,
+                          10,
+                          gutter,
+                          media.bottom + 14,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.canvas,
+                          border: Border(top: BorderSide(color: colors.border)),
+                        ),
+                        child: _isWeeklyCoachMode
+                            ? Row(
+                                children: [
+                                  if (!_editingCurrent) ...[
+                                    Expanded(
+                                      child: CoachingSecondaryButton(
+                                        key: const Key('meal-save-draft-btn'),
+                                        label: 'Lưu bản nháp',
+                                        onPressed: _busy ? null : _save,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  Expanded(
+                                    child: CoachingPrimaryButton(
+                                      key: const Key('meal-preview-send-btn'),
+                                      label: _editingCurrent
+                                          ? 'Xem trước & cập nhật'
+                                          : 'Xem trước & gửi',
+                                      loading: _busy,
+                                      onPressed: _busy
+                                          ? null
+                                          : _previewAndSendWeekly,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : CoachingPrimaryButton(
+                                label: 'Lưu thực đơn',
+                                icon: Icons.check_rounded,
+                                loading: _busy,
+                                onPressed: _busy ? null : _save,
+                              ),
+                      ),
+                  ],
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1024,7 +1640,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
 
   List<Widget> _buildCoachEditableBody(MetaGymColors colors, bool isLight) {
     return [
-      if (_foods.isEmpty)
+      if (_foods.isEmpty && _loaded)
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: Text(
@@ -1032,12 +1648,29 @@ class _MealPlansPageState extends State<MealPlansPage> {
             style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
           ),
         ),
-      ..._buildDaySelectorAndMeals(
-        colors: colors,
-        isLight: isLight,
-        items: _items,
-        editable: true,
-      ),
+      if (_loaded) ...[
+        if (_isWeeklyCoachMode &&
+            (_editingCurrent || _draftId != null || _isDirty))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text(
+              _editingCurrent
+                  ? 'Chỉnh sửa thực đơn · $_effectiveTitle'
+                  : 'Đang soạn · $_effectiveTitle',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        _buildPrinciplesCard(colors, notes: _notes.text, editable: true),
+        ..._buildDaySelectorAndMeals(
+          colors: colors,
+          isLight: isLight,
+          items: _items,
+          editable: true,
+        ),
+      ],
     ];
   }
 
@@ -1246,17 +1879,15 @@ class _MealPlansPageState extends State<MealPlansPage> {
     final dayKcal = dayItems
         .fold<num>(0, (s, item) => s + _itemCalories(item))
         .round();
-    final activeDays = {
-      for (final item in items) item['day'] as int?,
-    }.whereType<int>().toSet();
+    final activeDays = {for (final item in items) item['day'] as int?}
+        .whereType<int>()
+        .toSet();
     final totalKcal = items.fold<num>(0, (s, item) => s + _itemCalories(item));
     final avgKcal = activeDays.isEmpty
         ? 0
         : (totalKcal / activeDays.length).round();
-    final canAdd = editable &&
-        !_busy &&
-        _foods.isNotEmpty &&
-        _items.length < 210;
+    final canAdd =
+        editable && !_busy && _foods.isNotEmpty && _items.length < 210;
 
     final mealKey = _selectedMeal;
     final entries = <({int originalIndex, CoachRecord record})>[];
@@ -1275,10 +1906,27 @@ class _MealPlansPageState extends State<MealPlansPage> {
         selectorKey: const Key('meal-plan-calendar'),
         selectedDate: _selectedDate,
         mode: _calendarMode,
-        onSelectDate: (date) => setState(() {
-          _selectedDate = metaGymDateOnly(date);
-          _selectedMeal = _firstMealFor(items, _selectedDate.weekday);
-        }),
+        onSelectDate: (date) {
+          final clean = metaGymDateOnly(date);
+          final targetWeek = WeeklyPlanDates.weekStartForDate(clean);
+          if (_isWeeklyCoachMode && targetWeek != _weekStart) {
+            if (_busy) return;
+            if (_isDirty) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Hãy lưu thay đổi trước khi đổi tuần.'),
+                ),
+              );
+              return;
+            }
+            _onWeekChanged(targetWeek);
+            return;
+          }
+          setState(() {
+            _selectedDate = clean;
+            _selectedMeal = _firstMealFor(items, _selectedDate.weekday);
+          });
+        },
         onModeChanged: (mode) => setState(() => _calendarMode = mode),
         badgeCountForDay: (day) => {
           for (final item in items)
@@ -1423,7 +2071,23 @@ class _MealPlansPageState extends State<MealPlansPage> {
                           ],
                         ),
                       ),
-                      if (editable)
+                      if (editable) ...[
+                        IconButton(
+                          key: Key('meal-edit-grams-$idx'),
+                          tooltip: 'Sửa khối lượng',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _editGrams(entries[idx].originalIndex),
+                          icon: MetaGymIcon(
+                            MetaGymIcons.commonEdit,
+                            size: 18,
+                            color: colors.primaryText,
+                          ),
+                        ),
                         IconButton(
                           tooltip: 'Bỏ món',
                           constraints: const BoxConstraints(
@@ -1443,6 +2107,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                             color: colors.error,
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),

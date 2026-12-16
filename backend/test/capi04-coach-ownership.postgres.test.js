@@ -15,6 +15,8 @@ import pg from 'pg';
 import { createApp } from '../src/app.js';
 
 const execFileAsync = promisify(execFile);
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const backendDir = fileURLToPath(new URL('..', import.meta.url));
 const secret = 'capi04-coach-ownership-pg-secret-32chars';
@@ -213,9 +215,15 @@ test(
     assert.deepEqual(coachBOutcomes.json.data, []);
     assert.equal((await callApi('GET', `/coach/members/${gainId}/progress/summary`, coachBToken)).status, 403);
     assert.equal(
-      (await callApi('PUT', `/coach/members/${gainId}/training-plans/current`, coachBToken, {
-        title: 'Unauthorized',
-        days: [{ dayNumber: 1, title: 'D1', exercises: [] }],
+      (await callApi('PUT', `/coach/members/${gainId}/weekly-plans/draft`, coachBToken, {
+        kind: 'TRAINING',
+        weekStart: resolveCurrentWeekStart(),
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Unauthorized',
+          days: [{ dayNumber: 1, title: 'D1', exercises: [] }],
+        },
       })).status,
       403,
     );

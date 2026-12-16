@@ -179,6 +179,7 @@ try {
     await remove('member_self_training_days', `DELETE FROM member_self_training_days WHERE member_id = ANY($1::uuid[])`, [testUserIds]);
 
     // 5. Training Plans & Structured Nutrition (bottom-up via derived planIds / planDayIds / guideIds)
+    await remove('coach_weekly_plan_drafts', `DELETE FROM coach_weekly_plan_drafts WHERE member_id = ANY($1::uuid[]) OR coach_id = ANY($1::uuid[]) OR relationship_id = ANY($2::uuid[])`, [testUserIds, relIds]);
     await remove('training_plan_day_meals', `DELETE FROM training_plan_day_meals WHERE plan_day_id = ANY($1::uuid[])`, [planDayIds]);
     await remove('training_plan_exercises', `DELETE FROM training_plan_exercises WHERE plan_day_id = ANY($1::uuid[])`, [planDayIds]);
     await remove('training_plan_days', `DELETE FROM training_plan_days WHERE id = ANY($1::uuid[])`, [planDayIds]);

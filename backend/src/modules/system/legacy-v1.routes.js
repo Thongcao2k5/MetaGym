@@ -11,8 +11,13 @@ export function retireLegacyWrites() {
   router.post('/relationships/:relationshipId/terminations', gone);
   router.post('/coach/termination-requests', gone);
   router.post('/coach/members/:memberId/training-plans', gone);
+  router.post('/coach/members/:memberId/training-plan-drafts', gone);
   router.patch('/coach/training-plans/:planId', gone);
+  router.patch('/coach/training-plan-drafts/:planId', gone);
   router.post('/coach/training-plans/:planId/publications', gone);
+  router.post('/coach/training-plan-drafts/:planId/publications', gone);
+  router.put('/coach/members/:memberId/training-plans/current', gone);
+  router.put('/coach/meal-plans/:memberId', gone);
   router.post('/coach/members/:memberId/nutrition-guides', gone);
   router.patch('/coach/nutrition-guides/:guideId', gone);
   router.post('/coach/training-sessions', gone);

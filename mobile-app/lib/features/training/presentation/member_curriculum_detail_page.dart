@@ -17,20 +17,30 @@ import 'package:meta_gym_app/features/coaching/data/member_coaching_service.dart
 import 'package:meta_gym_app/features/membership/presentation/membership_page.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/member_coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/plan_exercise_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/training_plan_content.dart'
     show trainingSessionPeriodIcon;
+import 'package:meta_gym_app/features/training/presentation/widgets/weekly_plan_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Read-only Member view of the Coach's weekly workout curriculum using the
 /// shared compact Week/Month Hero Calendar without legacy "Ngày 1/2" chips.
 class MemberCurriculumDetailPage extends StatefulWidget {
-  const MemberCurriculumDetailPage({this.id, required this.service, super.key});
+  const MemberCurriculumDetailPage({
+    this.id,
+    required this.service,
+    this.initialWeekStart,
+    this.initialPlanId,
+    super.key,
+  });
 
   final String? id;
   final MemberTrainingService service;
+  final String? initialWeekStart;
+  final String? initialPlanId;
 
   @override
   State<MemberCurriculumDetailPage> createState() =>
@@ -48,11 +58,56 @@ class _MemberCurriculumDetailPageState
 
   DateTime _selectedDate = metaGymDateOnly(DateTime.now());
   MetaGymCalendarMode _calendarMode = MetaGymCalendarMode.week;
+  late String _weekStart;
+  int _loadSeq = 0;
+
+  String? _normalizeWeekParam(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final parsed = WeeklyPlanDates.parseIsoDate(trimmed);
+    if (parsed == null) return null;
+    return WeeklyPlanDates.weekStartForDate(parsed);
+  }
 
   @override
   void initState() {
     super.initState();
+    _weekStart =
+        _normalizeWeekParam(widget.initialWeekStart) ??
+        WeeklyPlanDates.resolveCurrentWeekStart();
+    _selectedDate = DateTime.parse('${_weekStart}T00:00:00');
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void didUpdateWidget(covariant MemberCurriculumDetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextWeek = _normalizeWeekParam(widget.initialWeekStart);
+    if (nextWeek != null && nextWeek != _weekStart) {
+      _onWeekChanged(nextWeek);
+    } else if (widget.initialPlanId != oldWidget.initialPlanId ||
+        widget.id != oldWidget.id) {
+      _load();
+    }
+  }
+
+  void _onWeekChanged(String nextWeekStart, {DateTime? selectedDate}) {
+    if (nextWeekStart == _weekStart) {
+      if (selectedDate != null) {
+        setState(() => _selectedDate = metaGymDateOnly(selectedDate));
+      }
+      return;
+    }
+    setState(() {
+      _weekStart = nextWeekStart;
+      _plan = null;
+      _history = const [];
+      _error = null;
+      _selectedDate = selectedDate != null
+          ? metaGymDateOnly(selectedDate)
+          : DateTime.parse('${nextWeekStart}T00:00:00');
+    });
+    _load();
   }
 
   T? _optional<T>() {
@@ -65,6 +120,8 @@ class _MemberCurriculumDetailPageState
 
   Future<void> _load() async {
     if (!mounted) return;
+    final requestSeq = ++_loadSeq;
+    final targetWeek = _weekStart;
     setState(() {
       _loading = true;
       _error = null;
@@ -73,12 +130,12 @@ class _MemberCurriculumDetailPageState
     });
     try {
       final plan = widget.id == null
-          ? await widget.service.getActive()
+          ? await widget.service.getActive(weekStart: targetWeek)
           : await widget.service.getPlan(widget.id!);
-      if (!mounted) return;
+      if (!mounted || requestSeq != _loadSeq) return;
       if (widget.id == null) {
-        final history = await widget.service.getHistory();
-        if (!mounted) return;
+        final history = await widget.service.getHistory(weekStart: targetWeek);
+        if (!mounted || requestSeq != _loadSeq) return;
         setState(
           () => _history = history
               .where((item) => item.status == 'ARCHIVED' && item.id != plan?.id)
@@ -130,24 +187,36 @@ class _MemberCurriculumDetailPageState
         }
       }
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted && requestSeq == _loadSeq) setState(() => _error = error.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Không tải được giáo trình.');
+      if (mounted && requestSeq == _loadSeq) {
+        setState(() => _error = 'Không tải được giáo trình.');
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && requestSeq == _loadSeq) setState(() => _loading = false);
     }
   }
 
   DateTime _resolveInitialSelectedDate(TrainingPlan plan) {
+    final anchorWeek = widget.id == null
+        ? DateTime.parse('${plan.weekStart ?? _weekStart}T00:00:00')
+        : null;
     final today = metaGymDateOnly(DateTime.now());
-    final hasToday = plan.daysForDate(today).isNotEmpty;
-    if (hasToday || plan.days.isEmpty) {
-      return today;
+    final reference = anchorWeek != null
+        ? ((today.isAtSameMomentAs(anchorWeek) ||
+                (today.isAfter(anchorWeek) &&
+                    today.isBefore(anchorWeek.add(const Duration(days: 7)))))
+            ? today
+            : anchorWeek)
+        : today;
+    final hasRef = plan.daysForDate(reference).isNotEmpty;
+    if (hasRef || plan.days.isEmpty) {
+      return reference;
     }
     final firstWorkout =
         plan.days.where((day) => day.hasWorkoutExercises).firstOrNull ??
         plan.days.first;
-    return _anchorDateForDay(firstWorkout, reference: today);
+    return _anchorDateForDay(firstWorkout, reference: reference);
   }
 
   Future<void> _openExternalUrl(String rawUrl) async {
@@ -223,6 +292,13 @@ class _MemberCurriculumDetailPageState
                   ),
                   children: [
                     _header(context),
+                    if (widget.id == null) ...[
+                      const SizedBox(height: 12),
+                      WeeklyPlanWeekSelector(
+                        weekStart: _weekStart,
+                        onWeekChanged: _onWeekChanged,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     if (_loading && plan == null)
                       const MetaGymCalendarPageSkeleton()
@@ -258,8 +334,9 @@ class _MemberCurriculumDetailPageState
                       _message(
                         icon: Icons.fitness_center_outlined,
                         title: 'Chưa có kế hoạch tập luyện',
-                        body:
-                            'Coach chưa gửi giáo trình tập luyện cho bạn. Khi Coach công bố, nội dung sẽ xuất hiện tại đây.',
+                        body: widget.id == null
+                            ? 'Tuần ${WeeklyPlanDates.formatRangeVi(_weekStart)} chưa có giáo trình được Coach công bố. Khi Coach gửi, nội dung sẽ xuất hiện tại đây.'
+                            : 'Coach chưa gửi giáo trình tập luyện cho bạn. Khi Coach công bố, nội dung sẽ xuất hiện tại đây.',
                       ),
                     ] else ...[
                       if (_paused) ...[
@@ -318,7 +395,10 @@ class _MemberCurriculumDetailPageState
             tooltip: 'Thực đơn Coach',
             onTap: () => MetaGymNavigation.pushOnce<void>(
               context,
-              MetaGymPageRoute(builder: (_) => const MemberCoachNutritionPage()),
+              MetaGymPageRoute(
+                builder: (_) =>
+                    MemberCoachNutritionPage(initialWeekStart: _weekStart),
+              ),
             ),
           ),
         ],
@@ -443,7 +523,15 @@ class _MemberCurriculumDetailPageState
         MetaGymScheduleCalendar(
           selectedDate: _selectedDate,
           mode: _calendarMode,
-          onSelectDate: (date) => setState(() => _selectedDate = date),
+          onSelectDate: (date) {
+            final clean = metaGymDateOnly(date);
+            final targetWeek = WeeklyPlanDates.weekStartForDate(clean);
+            if (widget.id == null && targetWeek != _weekStart) {
+              _onWeekChanged(targetWeek, selectedDate: clean);
+            } else {
+              setState(() => _selectedDate = clean);
+            }
+          },
           onModeChanged: (mode) => setState(() => _calendarMode = mode),
           badgeCountForDay: (day) => plan
               .daysForDate(day)
@@ -452,9 +540,10 @@ class _MemberCurriculumDetailPageState
           badgeColorForDay: (_) => _palette.success,
           stats: [
             MetaGymCalendarStat(
-              label: _calendarMode == MetaGymCalendarMode.week
-                  ? 'Tuần này'
-                  : 'Tháng này',
+              label: WeeklyPlanDates.statPeriodLabelVi(
+                _selectedDate,
+                isWeekMode: _calendarMode == MetaGymCalendarMode.week,
+              ),
               value: '$activeDaysInPeriod buổi',
               accent: _palette.primaryText,
             ),

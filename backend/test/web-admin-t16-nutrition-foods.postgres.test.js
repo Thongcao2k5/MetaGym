@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'web-admin-t16-nutrition-foods-secret-32chars';
@@ -194,12 +195,27 @@ test('T16: Admin nutrition-foods search/filter/pagination, trg_freeze_nutrition_
       const liveFoodId = createdFood.body.data.id;
       createdFoodIds.push(liveFoodId);
 
-      const firstPlan = await call(base, `/coach/meal-plans/${memberId}`, coachToken, 'PUT', {
-        title: 'Thực đơn Tuần 1',
-        items: [{ day: 1, meal: 'LUNCH', foodId: liveFoodId, grams: 200 }],
+      const currentWeek = resolveCurrentWeekStart();
+      const firstDraft = await call(base, `/coach/members/${memberId}/weekly-plans/draft`, coachToken, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Thực đơn Tuần 1',
+          items: [{ day: 1, meal: 'LUNCH', foodId: liveFoodId, grams: 200 }],
+        },
       });
+      assert.equal(firstDraft.status, 200, JSON.stringify(firstDraft.body));
+      const firstPlan = await call(
+        base,
+        `/coach/weekly-plan-drafts/${firstDraft.body.data.draft.id}/publish`,
+        coachToken,
+        'POST',
+        { expectedRevision: 1, idempotencyKey: `t16-p1-${liveFoodId}` },
+      );
       assert.equal(firstPlan.status, 200, JSON.stringify(firstPlan.body));
-      const archivedGuideId = firstPlan.body.data.id;
+      const archivedGuideId = firstPlan.body.data.published.id;
       guideIds.push(archivedGuideId);
 
       // Update food kcal from 165 -> 210 while guide is ACTIVE
@@ -220,19 +236,27 @@ test('T16: Admin nutrition-foods search/filter/pagination, trg_freeze_nutrition_
       assert.equal(coachLive1.status, 200);
       assert.equal(coachLive1.body.data.items[0].kcalPer100g, 210);
 
-      // Archive the first guide -> triggers trg_freeze_nutrition_calories (freezes at 210)
-      await database.query(
-        "UPDATE nutrition_guides SET status = 'ARCHIVED', archived_at = now() WHERE id = $1",
-        [archivedGuideId],
-      );
-
-      // Create a second ACTIVE guide referencing the same food
-      const secondPlan = await call(base, `/coach/meal-plans/${memberId}`, coachToken, 'PUT', {
-        title: 'Thực đơn Tuần 2',
-        items: [{ day: 2, meal: 'DINNER', foodId: liveFoodId, grams: 150 }],
+      // Publish a second draft for the same week -> automatically archives first guide (freezing at 210)
+      const secondDraft = await call(base, `/coach/members/${memberId}/weekly-plans/draft`, coachToken, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: archivedGuideId,
+        payload: {
+          title: 'Thực đơn Tuần 1 (V2)',
+          items: [{ day: 2, meal: 'DINNER', foodId: liveFoodId, grams: 150 }],
+        },
       });
+      assert.equal(secondDraft.status, 200, JSON.stringify(secondDraft.body));
+      const secondPlan = await call(
+        base,
+        `/coach/weekly-plan-drafts/${secondDraft.body.data.draft.id}/publish`,
+        coachToken,
+        'POST',
+        { expectedRevision: 1, idempotencyKey: `t16-p2-${liveFoodId}` },
+      );
       assert.equal(secondPlan.status, 200, JSON.stringify(secondPlan.body));
-      const activeGuideId = secondPlan.body.data.id;
+      const activeGuideId = secondPlan.body.data.published.id;
       guideIds.push(activeGuideId);
 
       // Update food kcal again from 210 -> 300 via Admin PATCH
@@ -315,6 +339,7 @@ test('T16: Admin nutrition-foods search/filter/pagination, trg_freeze_nutrition_
       try {
         await database.query('BEGIN');
         await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [adminId]);
+        await database.query('DELETE FROM coach_weekly_plan_drafts WHERE member_id = $1', [memberId]);
         if (guideIds.length) {
           await database.query('DELETE FROM nutrition_guide_revisions WHERE guide_id = ANY($1::uuid[])', [guideIds]);
           await database.query('DELETE FROM nutrition_guides WHERE id = ANY($1::uuid[])', [guideIds]);

@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 86 THEN
-    RAISE EXCEPTION 'Expected 86 public tables, found %', table_count;
+  IF table_count <> 89 THEN
+    RAISE EXCEPTION 'Expected 89 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -27,6 +27,7 @@ DECLARE
     'workout_log_exercises', 'meal_logs', 'body_measurements',
     'progress_photos', 'progress_comments', 'conversations',
     'conversation_participants', 'messages', 'call_logs', 'ai_conversations',
+    'coach_ai_plan_results', 'coach_weekly_plan_drafts', 'coach_weekly_publish_receipts',
     'ai_messages', 'admin_audit_logs', 'auth_login_rate_limits',
     'auth_password_reset_rate_limits', 'member_journal_entries',
     'member_journal_photos', 'coach_package_plans', 'coach_weekly_slots',
@@ -71,6 +72,7 @@ DECLARE
     'fk_workout_plan_member',
     'fk_message_sender_participant',
     'fk_participant_read_cursor',
+    'fk_weekly_draft_relationship', 'ck_weekly_draft_published_state',
     'fk_ai_reply_conversation', 'uq_member_journal_day',
     'fk_journal_photo_entry_owner', 'fk_journal_photo_media_owner',
     'ck_direct_conversation_pair', 'ck_coach_profiles_member_limit_fixed',
@@ -265,6 +267,45 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Missing 0048 account identity / Coach gender';
   END IF;
+END $$;
+
+DO $$
+DECLARE
+  index_name text;
+BEGIN
+  FOREACH index_name IN ARRAY ARRAY[
+    'uq_coach_weekly_draft_open_key', 'uq_coach_weekly_draft_publish_req',
+    'uq_training_plan_active_member_week', 'uq_nutrition_active_member_week'
+  ] LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_index
+       WHERE indexrelid = to_regclass('public.' || index_name)
+         AND indisvalid AND indisunique
+    ) THEN
+      RAISE EXCEPTION 'Missing valid weekly unique index: %', index_name;
+    END IF;
+  END LOOP;
+END $$;
+
+DO $$
+DECLARE
+  target regclass;
+BEGIN
+  FOREACH target IN ARRAY ARRAY[
+    'public.coach_ai_plan_results'::regclass, 'public.coach_weekly_plan_drafts'::regclass, 'public.coach_weekly_publish_receipts'::regclass
+  ] LOOP
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = target)
+       OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = target)
+       OR EXISTS (SELECT 1 FROM pg_class c, LATERAL aclexplode(c.relacl) a
+                   WHERE c.oid = target AND a.grantee = 0)
+       OR EXISTS (
+         SELECT 1 FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
+          AND (has_table_privilege(oid, target, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+            OR has_any_column_privilege(oid, target, 'SELECT, INSERT, UPDATE'))
+       ) THEN
+      RAISE EXCEPTION 'Unexpected client access or RLS configuration for %', target;
+    END IF;
+  END LOOP;
 END $$;
 
 SELECT 'schema assertions passed' AS result;

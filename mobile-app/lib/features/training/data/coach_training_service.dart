@@ -55,7 +55,7 @@ class CoachTrainingApi implements CoachTrainingService {
     String memberId,
     Map<String, Object?> payload,
   ) async => (await client.post<TrainingPlan>(
-    '/coach/members/${Uri.encodeComponent(memberId)}/training-plans',
+    '/coach/members/${Uri.encodeComponent(memberId)}/training-plan-drafts',
     body: payload,
     decode: TrainingPlan.fromJson,
   )).data;
@@ -63,7 +63,7 @@ class CoachTrainingApi implements CoachTrainingService {
   @override
   Future<TrainingPlan> update(String id, Map<String, Object?> payload) async =>
       (await client.patch<TrainingPlan>(
-        '/coach/training-plans/${Uri.encodeComponent(id)}',
+        '/coach/training-plan-drafts/${Uri.encodeComponent(id)}',
         body: payload,
         decode: TrainingPlan.fromJson,
       )).data;
@@ -71,7 +71,7 @@ class CoachTrainingApi implements CoachTrainingService {
   @override
   Future<TrainingPlan> publish(String id) async =>
       (await client.post<TrainingPlan>(
-        '/coach/training-plans/${Uri.encodeComponent(id)}/publications',
+        '/coach/training-plan-drafts/${Uri.encodeComponent(id)}/publications',
         body: const <String, Object?>{},
         decode: TrainingPlan.fromJson,
       )).data;

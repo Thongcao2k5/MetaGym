@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -8,15 +10,22 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_icon.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
+import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/catalog/presentation/exercise_library_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
+import 'package:meta_gym_app/features/ai/presentation/widgets/ai_formatted_content.dart';
 import 'package:meta_gym_app/features/training/presentation/training_plan_content.dart';
+import 'package:meta_gym_app/features/training/presentation/widgets/weekly_plan_widgets.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 
-String _weekdayShort(int dayNumber) => dayNumber == 7 ? 'CN' : 'T${dayNumber + 1}';
+String _weekdayShort(int dayNumber) =>
+    dayNumber == 7 ? 'CN' : 'T${dayNumber + 1}';
 
 String _weekdayFull(int dayNumber) =>
     dayNumber == 7 ? 'Chủ nhật' : 'Thứ ${dayNumber + 1}';
@@ -30,6 +39,18 @@ class CoachPlanFormPage extends StatefulWidget {
     this.useSolidGlassFallback = false,
     this.initialWeekday,
     this.addSessionWithPeriod,
+    this.aiDraft = false,
+    this.draftSummary,
+    this.onSavePayload,
+    this.saveButtonLabel,
+    this.titleOverride,
+    this.weekStart,
+    this.editingCurrent = false,
+    this.draftId,
+    this.draftRevision,
+    this.baselinePublishedId,
+    this.weeklyPlanApi,
+    this.readOnly = false,
     super.key,
   });
 
@@ -40,6 +61,18 @@ class CoachPlanFormPage extends StatefulWidget {
   final bool useSolidGlassFallback;
   final int? initialWeekday;
   final TrainingSessionPeriod? addSessionWithPeriod;
+  final bool aiDraft;
+  final String? draftSummary;
+  final Future<void> Function(Map<String, Object?> payload)? onSavePayload;
+  final String? saveButtonLabel;
+  final String? titleOverride;
+  final String? weekStart;
+  final bool editingCurrent;
+  final String? draftId;
+  final int? draftRevision;
+  final String? baselinePublishedId;
+  final WeeklyPlanApi? weeklyPlanApi;
+  final bool readOnly;
 
   @override
   State<CoachPlanFormPage> createState() => _CoachPlanFormPageState();
@@ -56,6 +89,37 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   String? _error;
   bool _loading = true;
   bool _busy = false;
+  late String? _draftId;
+  late int? _draftRevision;
+  late String? _baselinePublishedId;
+  late String _initialSnapshotJson;
+  bool _savedAtLeastOnce = false;
+  bool _allowImmediatePop = false;
+  String? _publishKeyDraftToken;
+  String? _publishIdempotencyKey;
+
+  WeeklyPlanApi? get _resolvedWeeklyApi {
+    if (widget.weeklyPlanApi != null) return widget.weeklyPlanApi;
+    final service = widget.service;
+    if (service is CoachTrainingApi) return WeeklyPlanApi(service.client);
+    return null;
+  }
+
+  String get _cacheUserId =>
+      optionalProvider<SessionController>(context)?.user?.id ?? 'coach';
+
+  bool get _isWeeklyMode =>
+      widget.onSavePayload == null &&
+      (widget.weekStart != null || _resolvedWeeklyApi != null);
+
+  String get _effectiveWeekStart =>
+      widget.weekStart ??
+      widget.plan?.weekStart ??
+      WeeklyPlanDates.resolveCurrentWeekStart();
+
+  bool get _isDirty => jsonEncode(_payload()) != _initialSnapshotJson;
+
+  bool get _reviewDraft => widget.aiDraft;
 
   @override
   void initState() {
@@ -107,6 +171,12 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         _selectedSessionIndex = sessions.length - 1;
       }
     }
+    _draftId = widget.draftId;
+    _draftRevision = widget.draftRevision;
+    _baselinePublishedId =
+        widget.baselinePublishedId ??
+        (widget.plan?.status == 'ACTIVE' ? widget.plan?.id : null);
+    _initialSnapshotJson = jsonEncode(_payload());
     _loadExercises();
   }
 
@@ -272,8 +342,9 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   Map<String, Object?> _payload() => {
     'title': _effectivePlanTitle(),
     'goal': _goal.text.trim().isEmpty ? null : _goal.text.trim(),
-    'startDate': null,
-    'endDate': null,
+    if (widget.plan?.aiReviewNotes != null)
+      'aiReviewNotes': widget.plan!.aiReviewNotes,
+    if (!_isWeeklyMode) ...{'startDate': null, 'endDate': null},
     'days': [
       for (var dayIndex = 0; dayIndex < _weekSessions.length; dayIndex++)
         for (
@@ -283,9 +354,13 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         )
           if (_weekSessions[dayIndex][sessionIndex].exercises.isNotEmpty)
             {
-              'dayNumber':
-                  sessionIndex * DateTime.daysPerWeek + (dayIndex + 1),
-              'scheduledDate': null,
+              'dayNumber': sessionIndex * DateTime.daysPerWeek + (dayIndex + 1),
+              'scheduledDate': _isWeeklyMode
+                  ? WeeklyPlanDates.dateForWeekday(
+                      _effectiveWeekStart,
+                      dayIndex + 1,
+                    )
+                  : null,
               'title': _effectiveDayTitle(
                 dayIndex,
                 sessionIndex,
@@ -376,8 +451,10 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     ],
   };
 
-  Future<void> _save() async {
-    if (_busy) return;
+  Future<void> _save() => _saveDraftInternal(popOnSuccess: true);
+
+  Future<bool> _saveDraftInternal({required bool popOnSuccess}) async {
+    if (_busy || widget.readOnly) return false;
     final (errorDay, errorSession, validation) = _validateWithDay();
     if (validation != null) {
       setState(() {
@@ -387,7 +464,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
           _selectedSessionIndex = errorSession ?? 0;
         }
       });
-      return;
+      return false;
     }
     setState(() {
       _busy = true;
@@ -395,19 +472,260 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     });
     try {
       final payload = _payload();
-      final service = widget.service;
-      final saved = service is CoachTrainingApi
-          ? await service.saveCurrent(widget.memberId, payload)
-          : widget.plan == null
+      if (widget.onSavePayload != null) {
+        await widget.onSavePayload!(payload);
+        _initialSnapshotJson = jsonEncode(payload);
+        _savedAtLeastOnce = true;
+        if (popOnSuccess && mounted) {
+          _allowImmediatePop = true;
+          Navigator.pop(context, 'saved');
+        }
+        return true;
+      }
+      final weeklyApi = _resolvedWeeklyApi;
+      if (_isWeeklyMode && weeklyApi != null) {
+        final result = await weeklyApi.saveDraft(
+          memberId: widget.memberId,
+          kind: WeeklyPlanKind.training,
+          weekStart: _effectiveWeekStart,
+          payload: payload,
+          expectedDraftId: _draftId,
+          expectedRevision: _draftRevision,
+          baselinePublishedId: _baselinePublishedId,
+        );
+        _draftId = result.draft.id;
+        _draftRevision = result.draft.revision;
+        _initialSnapshotJson = jsonEncode(payload);
+        _savedAtLeastOnce = true;
+        WeeklyPlanCache.instance.invalidateMemberKind(
+          userId: _cacheUserId,
+          memberId: widget.memberId,
+          kind: WeeklyPlanKind.training,
+        );
+        if (popOnSuccess && mounted) {
+          _allowImmediatePop = true;
+          Navigator.pop(context, result.draft.id);
+        }
+        return true;
+      }
+      final saved = widget.plan == null
           ? await widget.service.create(widget.memberId, payload)
           : await widget.service.update(widget.plan!.id, payload);
-      if (mounted) Navigator.pop(context, saved.id);
+      _initialSnapshotJson = jsonEncode(payload);
+      _savedAtLeastOnce = true;
+      if (popOnSuccess && mounted) {
+        _allowImmediatePop = true;
+        Navigator.pop(context, saved.id);
+      }
+      return true;
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(
+          () => _error =
+              (error.statusCode == 409 ||
+                  error.code == 'DRAFT_CONFLICT' ||
+                  error.code == 'DRAFT_ALREADY_EXISTS')
+              ? 'Bản nháp vừa thay đổi ở nơi khác hoặc đã chuyển trạng thái. Vui lòng quay lại tải lại tuần mới nhất.'
+              : error.message,
+        );
+      }
+      return false;
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Không lưu được giáo trình.');
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _previewAndSendWeekly() async {
+    final weeklyApi = _resolvedWeeklyApi;
+    if (_busy || widget.readOnly || weeklyApi == null) return;
+    if (widget.editingCurrent) {
+      final (_, _, validation) = _validateWithDay();
+      if (validation != null) {
+        setState(() => _error = validation);
+        return;
+      }
+      final changes = {
+        'kind': WeeklyPlanKind.training.wire,
+        'weekStart': _effectiveWeekStart,
+        'baselinePublishedId': widget.baselinePublishedId,
+        'payload': _payload(),
+      };
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        final preview = await weeklyApi.previewCurrent(
+          widget.memberId,
+          changes,
+        );
+        if (!mounted) return;
+        setState(() => _busy = false);
+        final confirmed = await showWeeklyPlanPreviewSheet(
+          context,
+          preview: preview,
+          updating: true,
+          useSolidGlassFallback: widget.useSolidGlassFallback,
+        );
+        if (confirmed != true || !mounted) return;
+        setState(() => _busy = true);
+        await weeklyApi.updateCurrent(widget.memberId, changes);
+        if (!mounted) return;
+        WeeklyPlanCache.instance.invalidateMemberKind(
+          userId: _cacheUserId,
+          memberId: widget.memberId,
+          kind: WeeklyPlanKind.training,
+        );
+        _allowImmediatePop = true;
+        Navigator.pop(context, 'published');
+      } catch (e) {
+        if (mounted) {
+          setState(
+            () => _error = e is ApiException
+                ? e.message
+                : 'Không cập nhật được giáo án.',
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      return;
+    }
+    if (_draftId == null || _isDirty) {
+      final savedOk = await _saveDraftInternal(popOnSuccess: false);
+      if (!savedOk || !mounted || _draftId == null) return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final draftId = _draftId!;
+      final preview = await weeklyApi.previewDraft(draftId);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final confirmed = await showWeeklyPlanPreviewSheet(
+        context,
+        preview: preview,
+        useSolidGlassFallback: widget.useSolidGlassFallback,
+      );
+      if (confirmed != true || !mounted) {
+        if (mounted) {
+          showCoachingSnackBar(
+            context,
+            'Đã giữ bản nháp, học viên chưa nhìn thấy bản này.',
+          );
+        }
+        return;
+      }
+      final token = '$draftId:${_draftRevision ?? 0}';
+      if (_publishKeyDraftToken != token || _publishIdempotencyKey == null) {
+        _publishKeyDraftToken = token;
+        _publishIdempotencyKey =
+            'pub-$draftId-${_draftRevision ?? 0}-${DateTime.now().microsecondsSinceEpoch}';
+      }
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      await weeklyApi.publishDraft(
+        draftId: draftId,
+        expectedRevision: _draftRevision,
+        idempotencyKey: _publishIdempotencyKey!,
+      );
+      WeeklyPlanCache.instance.invalidateMemberKind(
+        userId: _cacheUserId,
+        memberId: widget.memberId,
+        kind: WeeklyPlanKind.training,
+      );
+      if (!mounted) return;
+      _allowImmediatePop = true;
+      Navigator.pop(context, 'published');
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Không lưu được giáo trình.');
+      if (mounted) setState(() => _error = 'Không gửi được giáo trình.');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _handlePopAttempt(bool didPop) async {
+    if (didPop || _busy) return;
+    if (widget.readOnly || !_isDirty) {
+      _allowImmediatePop = true;
+      if (mounted) {
+        Navigator.of(context).pop(_savedAtLeastOnce ? 'saved' : null);
+      }
+      return;
+    }
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final useSolid =
+        isLight ||
+        widget.useSolidGlassFallback ||
+        MetaGymTheme.isBlurReducedOf(context);
+    final leave = await MetaGymNavigation.showDialogOnce<bool>(
+      context: context,
+      barrierColor: colors.scrim,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: useSolid ? colors.surface : colors.overlayGlass,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
+          side: BorderSide(
+            color: useSolid ? colors.border : colors.overlayGlassBorder,
+            width: 1.1,
+          ),
+        ),
+        title: Text(
+          'Chưa lưu thay đổi?',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: Text(
+          widget.editingCurrent
+              ? 'Rời đi sẽ bỏ thay đổi. Giáo án đã gửi vẫn giữ nguyên.'
+              : 'Bạn có chỉnh sửa chưa lưu vào bản nháp. Rời đi sẽ bỏ các thay đổi mới vừa nhập.',
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: 14,
+            height: 1.45,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            style: TextButton.styleFrom(
+              foregroundColor: colors.textSecondary,
+              minimumSize: const Size(48, 48),
+            ),
+            child: const Text('Ở lại'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
+              minimumSize: const Size(48, 48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+              ),
+            ),
+            child: const Text('Rời đi'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) {
+      _allowImmediatePop = true;
+      Navigator.of(context).pop(_savedAtLeastOnce ? 'saved' : null);
     }
   }
 
@@ -634,7 +952,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                           _PickerMuscleFilterChip(
                             label: 'Tất cả',
                             selected: selectedFocusFilter == null,
-                            onTap: () => update(() => selectedFocusFilter = null),
+                            onTap: () =>
+                                update(() => selectedFocusFilter = null),
                           ),
                           for (final focus in selectableMuscleFocuses) ...[
                             const SizedBox(width: 6),
@@ -731,9 +1050,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                               ),
                                             ),
                                             if (item.category != null ||
-                                                item
-                                                    .targetMuscles
-                                                    .isNotEmpty ||
+                                                item.targetMuscles.isNotEmpty ||
                                                 hasVideo) ...[
                                               const SizedBox(height: 2),
                                               Text(
@@ -792,7 +1109,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                                             ),
                                         icon: Icon(
                                           hasVideo
-                                              ? Icons.play_circle_outline_rounded
+                                              ? Icons
+                                                    .play_circle_outline_rounded
                                               : Icons.menu_book_outlined,
                                           size: 20,
                                           color: colors.textSecondary,
@@ -981,17 +1299,29 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
             const SizedBox(width: 11),
           ],
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                height: 1.2,
-              ),
+            child: Row(
+              children: [
+                MetaGymIcon(
+                  MetaGymIcons.actionCoachPlans,
+                  size: 20,
+                  color: MetaGymTheme.brandOrange,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                      height: 1.2,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1007,11 +1337,18 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
-    final pageTitle = widget.plan == null
-        ? 'Tạo giáo trình'
-        : (widget.service is CoachTrainingApi
-              ? 'Cập nhật giáo trình tập'
-              : 'Sửa bản nháp');
+    final pageTitle =
+        widget.titleOverride ??
+        (widget.editingCurrent ? "Chỉnh sửa giáo án" : null) ??
+        (_isWeeklyMode
+            ? (_draftId != null
+                  ? 'Sửa bản nháp · ${WeeklyPlanDates.formatRangeVi(_effectiveWeekStart)}'
+                  : 'Soạn giáo án · ${WeeklyPlanDates.formatRangeVi(_effectiveWeekStart)}')
+            : _reviewDraft
+            ? 'Xem và sửa giáo án AI'
+            : widget.plan == null
+            ? 'Tạo giáo trình'
+            : 'Sửa bản nháp');
 
     final activeDayIndex = _selectedDayIndex.clamp(0, _weekSessions.length - 1);
     final daySessions = _weekSessions[activeDayIndex];
@@ -1025,113 +1362,274 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: colors.canvas,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            MetaGymBackground(useSolidFallback: widget.useSolidGlassFallback),
-            SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _buildHeader(context, colors, pageTitle),
-                  Expanded(
-                    child: _loading
-                        ? const Center(
-                            child: CircularProgressIndicator(
-                              color: MetaGymTheme.primary,
-                            ),
-                          )
-                        : ListView(
-                            key: const Key('coach-plan-form-list'),
-                            padding: EdgeInsets.fromLTRB(
-                              gutter,
-                              4,
-                              gutter,
-                              media.bottom + 40,
-                            ),
-                            children: [
-                              if (_error != null)
-                                CoachingErrorBanner(message: _error!),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _FormSectionHeader(
-                                      svgAsset: MetaGymIcons.mediaDocument,
-                                      icon: Icons.calendar_view_week_rounded,
-                                      title: 'Cấu trúc ngày & bài tập',
-                                      textColor: colors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '$activeDaysCount/7 ngày tập',
-                                    style: TextStyle(
-                                      color: colors.textWarmMuted,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      fontFeatures: MetaGymTheme.tabularFigures,
+      child: PopScope<Object?>(
+        canPop: _allowImmediatePop,
+        onPopInvokedWithResult: (didPop, _) => _handlePopAttempt(didPop),
+        child: Scaffold(
+          backgroundColor: colors.canvas,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              MetaGymBackground(useSolidFallback: widget.useSolidGlassFallback),
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    _buildHeader(context, colors, pageTitle),
+                    Expanded(
+                      child: _loading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                color: MetaGymTheme.primary,
+                              ),
+                            )
+                          : ListView(
+                              key: const Key('coach-plan-form-list'),
+                              padding: EdgeInsets.fromLTRB(
+                                gutter,
+                                4,
+                                gutter,
+                                media.bottom + 40,
+                              ),
+                              children: [
+                                if (_error != null)
+                                  CoachingErrorBanner(message: _error!),
+                                if (_reviewDraft ||
+                                    widget.onSavePayload != null ||
+                                    _isWeeklyMode) ...[
+                                  MetaGymGlassCard(
+                                    solid: widget.useSolidGlassFallback,
+                                    margin: const EdgeInsets.only(bottom: 14),
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            CoachingAvatar(
+                                              fullName:
+                                                  widget.memberName ??
+                                                  'Học viên',
+                                              size: 36,
+                                              round: true,
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    'Học viên: ${widget.memberName ?? 'đã chọn'} • ${widget.editingCurrent
+                                                        ? 'Giáo án đã gửi'
+                                                        : _isWeeklyMode
+                                                        ? 'Bản nháp tuần'
+                                                        : (widget.onSavePayload != null ? 'Chưa gửi' : 'Chưa áp dụng')}',
+                                                    style: TextStyle(
+                                                      color: colors.textPrimary,
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    widget.editingCurrent
+                                                        ? 'Học viên chỉ thấy thay đổi sau khi bạn xác nhận cập nhật.'
+                                                        : (_isWeeklyMode ||
+                                                              widget.onSavePayload !=
+                                                                  null)
+                                                        ? 'Thay đổi chỉ lưu trong bản nháp riêng của Coach cho tới khi bạn bấm Xem trước & gửi.'
+                                                        : 'Kiểm tra nội dung trước khi áp dụng cho học viên.',
+                                                    style: TextStyle(
+                                                      color:
+                                                          colors.textSecondary,
+                                                      fontSize: 12,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        if ((widget.plan?.aiReviewNotes ??
+                                                    widget.draftSummary)
+                                                ?.isNotEmpty ==
+                                            true) ...[
+                                          const SizedBox(height: 12),
+                                          Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color: colors.metricPanelBg,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    MetaGymTheme.radiusInput,
+                                                  ),
+                                              border: Border.all(
+                                                color: colors.metricPanelBorder,
+                                              ),
+                                            ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  'GHI CHÚ & NGUỒN AI',
+                                                  style: TextStyle(
+                                                    color: colors.textSecondary,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0.6,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 6),
+                                                AiFormattedContent(
+                                                  text:
+                                                      widget
+                                                          .plan
+                                                          ?.aiReviewNotes ??
+                                                      widget.draftSummary!,
+                                                  textColor: colors.textPrimary,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                        const SizedBox(height: 12),
+                                        TextField(
+                                          key: const Key('ai-plan-title'),
+                                          controller: _title,
+                                          maxLength: 150,
+                                          style: _fieldTextStyle(colors),
+                                          decoration: _inputDecoration(
+                                            colors,
+                                            labelText: 'Tên giáo án',
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        TextField(
+                                          key: const Key('ai-plan-goal'),
+                                          controller: _goal,
+                                          maxLength: 1000,
+                                          maxLines: 3,
+                                          style: _fieldTextStyle(colors),
+                                          decoration: _inputDecoration(
+                                            colors,
+                                            labelText: 'Mục tiêu giáo án',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  for (var i = 0; i < 7; i++) ...[
-                                    if (i > 0) const SizedBox(width: 4),
+                                Row(
+                                  children: [
                                     Expanded(
-                                      child: _FormDayChip(
-                                        key: Key('plan-form-day-tab-$i'),
-                                        label: _weekdayShort(i + 1),
-                                        selected: activeDayIndex == i,
-                                        hasDot: _weekSessions[i].any(
-                                          (s) => s.exercises.isNotEmpty,
-                                        ),
-                                        onTap: () => setState(() {
-                                          _selectedDayIndex = i;
-                                          _selectedSessionIndex = 0;
-                                        }),
+                                      child: _FormSectionHeader(
+                                        svgAsset: MetaGymIcons.mediaDocument,
+                                        icon: Icons.calendar_view_week_rounded,
+                                        title: 'Cấu trúc ngày & bài tập',
+                                        textColor: colors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '$activeDaysCount/7 ngày tập',
+                                      style: TextStyle(
+                                        color: colors.textWarmMuted,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures:
+                                            MetaGymTheme.tabularFigures,
                                       ),
                                     ),
                                   ],
-                                ],
-                              ),
-                              _buildDayCard(
-                                colors,
-                                isLight,
-                                activeDayIndex,
-                                activeSessionIndex,
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: CoachingSecondaryButton(
-                                      label: 'Xem trước',
-                                      onPressed: _busy ? null : _preview,
-                                    ),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    for (var i = 0; i < 7; i++) ...[
+                                      if (i > 0) const SizedBox(width: 4),
+                                      Expanded(
+                                        child: _FormDayChip(
+                                          key: Key('plan-form-day-tab-$i'),
+                                          label: _weekdayShort(i + 1),
+                                          selected: activeDayIndex == i,
+                                          hasDot: _weekSessions[i].any(
+                                            (s) => s.exercises.isNotEmpty,
+                                          ),
+                                          onTap: () => setState(() {
+                                            _selectedDayIndex = i;
+                                            _selectedSessionIndex = 0;
+                                          }),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                _buildDayCard(
+                                  colors,
+                                  isLight,
+                                  activeDayIndex,
+                                  activeSessionIndex,
+                                ),
+                                const SizedBox(height: 14),
+                                if (!widget.readOnly)
+                                  Row(
+                                    children: [
+                                      if (!widget.editingCurrent) ...[
+                                        Expanded(
+                                          child: CoachingSecondaryButton(
+                                            key: Key(
+                                              _isWeeklyMode
+                                                  ? 'plan-form-save-draft-btn'
+                                                  : 'plan-form-preview-btn',
+                                            ),
+                                            label: _isWeeklyMode
+                                                ? 'Lưu bản nháp'
+                                                : 'Xem trước',
+                                            onPressed: _busy
+                                                ? null
+                                                : (_isWeeklyMode
+                                                      ? _save
+                                                      : _preview),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                      ],
+                                      Expanded(
+                                        child: CoachingPrimaryButton(
+                                          key: Key(
+                                            _isWeeklyMode
+                                                ? 'plan-form-preview-send-btn'
+                                                : 'plan-form-save-btn',
+                                          ),
+                                          label:
+                                              widget.saveButtonLabel ??
+                                              (_isWeeklyMode
+                                                  ? (widget.editingCurrent
+                                                        ? 'Xem trước & cập nhật'
+                                                        : 'Xem trước & gửi')
+                                                  : 'Lưu bản nháp'),
+                                          loading: _busy,
+                                          onPressed: _busy
+                                              ? null
+                                              : (_isWeeklyMode
+                                                    ? _previewAndSendWeekly
+                                                    : _save),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: CoachingPrimaryButton(
-                                      label: widget.service is CoachTrainingApi
-                                          ? 'Lưu giáo trình'
-                                          : 'Lưu bản nháp',
-                                      loading: _busy,
-                                      onPressed: _busy ? null : _save,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                  ),
-                ],
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1332,9 +1830,10 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                     onPressed: _busy
                         ? null
                         : () => setState(() {
-                            final nextPeriod = TrainingSessionPeriod.suggestNext(
-                              sessions.map((item) => item.sessionPeriod),
-                            );
+                            final nextPeriod =
+                                TrainingSessionPeriod.suggestNext(
+                                  sessions.map((item) => item.sessionPeriod),
+                                );
                             sessions.add(
                               _DayDraft(
                                 sessionPeriod: nextPeriod,
@@ -1510,7 +2009,9 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                 ),
                 const SizedBox(height: 8),
                 MetaGymTap(
-                  key: Key('plan-day-muscle-picker-btn-$dayIndex-$sessionIndex'),
+                  key: Key(
+                    'plan-day-muscle-picker-btn-$dayIndex-$sessionIndex',
+                  ),
                   borderRadius: BorderRadius.circular(12),
                   onTap: _busy
                       ? null
@@ -1718,7 +2219,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
                   onPressed: _busy
                       ? null
                       : () => setState(
-                          () => day.exercises.add(_ExerciseDraft(isCustom: true)),
+                          () =>
+                              day.exercises.add(_ExerciseDraft(isCustom: true)),
                         ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: colors.reflection,
@@ -1775,7 +2277,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         ? '$dayIndex-$exerciseIndex'
         : '$dayIndex-s$sessionIndex-$exerciseIndex';
     final hasVideoUrlInNotes = extractExternalUrls(draft.notes.text).isNotEmpty;
-    final hasCustomVideoUrl = extractExternalUrls(draft.videoUrl.text).isNotEmpty;
+    final hasCustomVideoUrl = extractExternalUrls(draft.videoUrl.text)
+        .isNotEmpty;
     final subtleWarmSurface = isLight
         ? colors.surface
         : colors.canvas.withValues(alpha: 0.30);
@@ -1886,10 +2389,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               ),
               IconButton(
                 tooltip: 'Xóa bài tập',
-                constraints: const BoxConstraints(
-                  minWidth: 48,
-                  minHeight: 48,
-                ),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: _busy
                     ? null
                     : () => setState(() {
@@ -2170,8 +2670,7 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
               decoration: _inputDecoration(
                 colors,
                 labelText: 'Ghi chú & link video ngoài (tùy chọn)',
-                hintText:
-                    'Ghi chú kỹ thuật hoặc dán link video (YouTube, Drive...) cho học viên xem',
+                hintText: 'Ghi chú kỹ thuật hoặc dán link video (YouTube, Drive...) cho học viên xem',
               ),
             ),
             if (hasVideoUrlInNotes) ...[

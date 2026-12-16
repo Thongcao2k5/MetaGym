@@ -22,6 +22,7 @@ import 'package:meta_gym_app/features/membership/presentation/membership_page.da
 import 'package:meta_gym_app/features/membership/presentation/widgets/membership_tier_widgets.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_journal_page.dart';
 import 'package:meta_gym_app/features/training/data/member_self_training_api.dart';
+import 'package:meta_gym_app/features/training/data/nutrition_tracking_api.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/data/self_training_icon_store.dart';
 import 'package:meta_gym_app/features/training/domain/member_self_training_day.dart';
@@ -41,6 +42,7 @@ class MemberTrainingHubPage extends StatefulWidget {
     this.coachingService,
     this.trainingService,
     this.selfTrainingApi,
+    this.isActive = true,
     super.key,
   });
 
@@ -49,6 +51,7 @@ class MemberTrainingHubPage extends StatefulWidget {
   final MemberCoachingService? coachingService;
   final MemberTrainingService? trainingService;
   final MemberSelfTrainingApi? selfTrainingApi;
+  final bool isActive;
 
   @override
   State<MemberTrainingHubPage> createState() => _MemberTrainingHubPageState();
@@ -66,6 +69,8 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
   String? _coachName;
   String? _error;
   bool _loading = true;
+  NutritionRecord? _nutritionDay;
+  bool _nutritionFailed = false;
 
   T? _tryRead<T>() {
     try {
@@ -73,6 +78,18 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
     } catch (_) {
       return null;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant MemberTrainingHubPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.isActive && widget.isActive) _reloadOnActivation();
+  }
+
+  Future<void> _reloadOnActivation() async {
+    // A tab switch must not lose its refresh behind an older in-flight read.
+    await _loadInFlight;
+    if (mounted && widget.isActive) await _load(silent: _hasLoadedOnce);
   }
 
   @override
@@ -131,8 +148,19 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
       String? coachName;
       MemberSelfTrainingDay? todaySelfPlan;
       String? todaySelfIconKey;
+      NutritionRecord? nutritionDay;
+      bool nutritionFailed = false;
 
       await Future.wait<void>([
+        if (apiClient != null)
+          () async {
+            try {
+              nutritionDay = await NutritionTrackingApi(apiClient)
+                  .day(DateFormat('yyyy-MM-dd').format(vnNow));
+            } catch (_) {
+              nutritionFailed = true;
+            }
+          }(),
         () async {
           try {
             await _membership!.load();
@@ -205,6 +233,8 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
         _todaySelfPlan = todaySelfPlan;
         _todaySelfIconKey = todaySelfIconKey;
         _coachName = coachName;
+        _nutritionDay = nutritionDay;
+        _nutritionFailed = nutritionFailed;
       });
     } finally {
       if (mounted && _loading) setState(() => _loading = false);
@@ -222,6 +252,27 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
       }
     }
     return null;
+  }
+
+  String get _nutritionSummary {
+    if (_loading) return 'Đang tải nhật ký dinh dưỡng…';
+    if (_nutritionFailed) return 'Chưa tải được nhật ký dinh dưỡng';
+    if (_nutritionDay == null) return 'Mở nhật ký dinh dưỡng';
+    final entries = (_nutritionDay!['entries'] as List? ?? const [])
+        .cast<Map>();
+    if (entries.isEmpty) return 'Chưa ghi bữa ăn hôm nay';
+    final known = entries
+        .where((entry) => (entry['kcal'] ?? entry['calories']) is num)
+        .toList();
+    if (known.isEmpty) return 'Chưa có kcal · ${entries.length} món';
+    final total = known.fold<double>(
+      0,
+      (sum, entry) =>
+          sum + ((entry['kcal'] ?? entry['calories']) as num).toDouble(),
+    );
+    final kcal = NumberFormat.decimalPattern('vi_VN').format(total.round());
+    final partial = known.length < entries.length ? ' đã biết' : '';
+    return '$kcal kcal$partial · ${entries.length} món';
   }
 
   bool get _hadGym =>
@@ -408,6 +459,7 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
                     ),
                     const SizedBox(height: 10),
                     _NutritionTodayCard(
+                      summary: _nutritionSummary,
                       onTap: () => _open(const NutritionTrackingPage()),
                     ),
                     const SizedBox(height: 10),
@@ -574,9 +626,8 @@ class _MemberTrainingHubPageState extends State<MemberTrainingHubPage> {
               coachPaused: coachPaused,
               coachName: _coachName,
               coachInitials: coachInitials,
-              onTap: () => _open(
-                CoachSelectionPage(coachingService: _coaching),
-              ),
+              onTap: () =>
+                  _open(CoachSelectionPage(coachingService: _coaching)),
             ),
           ),
         ],
@@ -855,8 +906,9 @@ class _MembershipBentoCard extends StatelessWidget {
         ? switch (tierKind) {
             MembershipTierKind.diamond => palette.reflection,
             MembershipTierKind.silver => palette.textSecondary,
-            MembershipTierKind.bronze || MembershipTierKind.gold || null =>
-              palette.warning,
+            MembershipTierKind.bronze ||
+            MembershipTierKind.gold ||
+            null => palette.warning,
           }
         : (tierAccentColor ?? const Color(0xFFF5B041));
     final headerLabel = hasGym ? (tierLabel ?? 'GÓI TẬP') : 'GÓI TẬP';
@@ -978,10 +1030,7 @@ class _MembershipBentoCard extends StatelessWidget {
                   hadGym ? 'Gia hạn để tiếp tục' : 'Chọn gói để bắt đầu',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 11,
-                  ),
+                  style: TextStyle(color: palette.textSecondary, fontSize: 11),
                 ),
               ],
             ],
@@ -1142,7 +1191,11 @@ class _CoachBentoCard extends StatelessWidget {
                           color: palette.reflection.withValues(alpha: 0.38),
                         ),
                       ),
-                      child: MetaGymSvgIcon(MetaGymIcons.settingPersonalInfo, size: 16, fallbackIcon: Icons.person_outline_rounded),
+                      child: MetaGymSvgIcon(
+                        MetaGymIcons.settingPersonalInfo,
+                        size: 16,
+                        fallbackIcon: Icons.person_outline_rounded,
+                      ),
                     ),
                   const SizedBox(width: 7),
                   Expanded(
@@ -1250,15 +1303,10 @@ class _StatusDot extends StatelessWidget {
 }
 
 class _MiniProgressBar extends StatelessWidget {
-  const _MiniProgressBar({
-    required this.progress,
-    required this.colors,
-    this.height = 4,
-  });
+  const _MiniProgressBar({required this.progress, required this.colors});
 
   final double progress;
   final List<Color> colors;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -1267,7 +1315,7 @@ class _MiniProgressBar extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(999),
       child: Container(
-        height: height,
+        height: 4,
         color: isLight ? const Color(0xFFDCE4EE) : const Color(0x22FFFFFF),
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
@@ -1299,7 +1347,11 @@ class _ServiceErrorPanel extends StatelessWidget {
       children: [
         Row(
           children: [
-            MetaGymSvgIcon(MetaGymIcons.stateWarning, size: 20, fallbackIcon: Icons.warning_amber_rounded),
+            MetaGymSvgIcon(
+              MetaGymIcons.stateWarning,
+              size: 20,
+              fallbackIcon: Icons.warning_amber_rounded,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -1325,7 +1377,11 @@ class _ServiceErrorPanel extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
             ),
           ),
-          icon: const MetaGymSvgIcon(MetaGymIcons.commonRefresh, size: 18, fallbackIcon: Icons.refresh_rounded),
+          icon: const MetaGymSvgIcon(
+            MetaGymIcons.commonRefresh,
+            size: 18,
+            fallbackIcon: Icons.refresh_rounded,
+          ),
           label: const Text(
             'Thử lại',
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -1338,9 +1394,10 @@ class _ServiceErrorPanel extends StatelessWidget {
 
 /// Dinh dưỡng hôm nay card with 48x48 accessible right action target.
 class _NutritionTodayCard extends StatelessWidget {
-  const _NutritionTodayCard({required this.onTap});
+  const _NutritionTodayCard({required this.onTap, required this.summary});
 
   final VoidCallback onTap;
+  final String summary;
 
   @override
   Widget build(BuildContext context) {
@@ -1378,7 +1435,7 @@ class _NutritionTodayCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '1.840 / 2.400 kcal · Đạm 140/160g',
+                      summary,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1416,7 +1473,7 @@ class _NutritionTodayCard extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          '77%',
+                          'Nhật ký',
                           maxLines: 1,
                           style: TextStyle(
                             color: palette.success,
@@ -1431,15 +1488,6 @@ class _NutritionTodayCard extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          const Padding(
-            padding: EdgeInsets.only(right: 4),
-            child: _MiniProgressBar(
-              progress: 0.77,
-              height: 5,
-              colors: [MetaGymTheme.success, Color(0xFF59E59A)],
-            ),
           ),
         ],
       ),
@@ -1800,7 +1848,11 @@ class _SvgIconWell extends StatelessWidget {
                   border: Border.all(color: MetaGymTheme.primary, width: 1),
                 ),
                 alignment: Alignment.center,
-                child: const MetaGymSvgIcon(MetaGymIcons.settingPrivacyLock, size: 9, fallbackIcon: Icons.lock_rounded),
+                child: const MetaGymSvgIcon(
+                  MetaGymIcons.settingPrivacyLock,
+                  size: 9,
+                  fallbackIcon: Icons.lock_rounded,
+                ),
               ),
             ),
         ],

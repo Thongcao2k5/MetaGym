@@ -880,15 +880,18 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
       showCoachingSnackBar(context, 'Chi tiết giáo trình cần kết nối dịch vụ.');
       return;
     }
+    final openWeeklyHub =
+        widget.service is CoachTrainingApi && plan.status != 'ARCHIVED';
     await MetaGymNavigation.pushOnce<void>(
       context,
       MetaGymPageRoute(
         builder: (_) => CoachPlanDetailPage(
-          id: plan.id,
+          id: openWeeklyHub ? null : plan.id,
+          initialWeekStart: openWeeklyHub ? plan.weekStart : null,
           service: widget.service!,
           memberId: widget.member.memberId,
           memberName: widget.member.memberFullName,
-          readOnly: widget.member.status != 'ACTIVE',
+          readOnly: widget.member.status != 'ACTIVE' || plan.status == 'ARCHIVED',
           useSolidGlassFallback: widget.useSolidGlassFallback,
         ),
       ),
@@ -902,6 +905,24 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
     if (widget.member.status != 'ACTIVE') return;
     if (widget.service == null) {
       showCoachingSnackBar(context, 'Soạn giáo trình cần kết nối dịch vụ.');
+      return;
+    }
+    if (widget.service is CoachTrainingApi) {
+      await MetaGymNavigation.pushOnce<void>(
+        context,
+        MetaGymPageRoute(
+          builder: (_) => CoachPlanDetailPage(
+            service: widget.service!,
+            memberId: widget.member.memberId,
+            memberName: widget.member.memberFullName,
+            readOnly: false,
+            useSolidGlassFallback: widget.useSolidGlassFallback,
+          ),
+        ),
+      );
+      if (mounted && !widget.previewMode && widget.initialPlans == null) {
+        await _load();
+      }
       return;
     }
     final id = await MetaGymNavigation.pushOnce<String>(
@@ -1037,12 +1058,7 @@ class _CoachMemberPlansPageState extends State<CoachMemberPlansPage> {
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
 
-    final visiblePlans = _plans
-        .where(
-          (plan) =>
-              widget.service is! CoachTrainingApi || plan.status != 'DRAFT',
-        )
-        .toList();
+    final visiblePlans = _plans;
     final activePlan = visiblePlans
         .where((p) => p.status == 'ACTIVE')
         .firstOrNull;

@@ -20,6 +20,7 @@ class MemberSelfTrainingApi {
     required String? startTime,
     required String notes,
     required List<SelfTrainingExercise> exercises,
+    bool deduplicate = false,
   }) async => (await client.post<MemberSelfTrainingDay>(
     '/member/self-training-days',
     body: {
@@ -28,6 +29,7 @@ class MemberSelfTrainingApi {
       'startTime': startTime,
       'notes': notes,
       'exercises': exercises.map((item) => item.toJson()).toList(),
+      if (deduplicate) 'deduplicate': true,
     },
     decode: MemberSelfTrainingDay.fromJson,
   )).data;

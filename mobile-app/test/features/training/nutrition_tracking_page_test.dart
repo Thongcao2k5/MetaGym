@@ -129,7 +129,7 @@ class Fixture implements NutritionTrackingApi {
     {'id': 'food-rice', 'name': 'Cơm gạo lứt', 'kcalPer100g': 110},
   ];
   @override
-  Future<void> add(NutritionRecord item) async {
+  Future<bool> add(NutritionRecord item) async {
     saveAttempts++;
     if (state == 'empty' &&
         saveAttempts == 1 &&
@@ -139,6 +139,7 @@ class Fixture implements NutritionTrackingApi {
     if (failOnFirstSave && saveAttempts == 1) throw Exception('save failed');
     savedItem = item;
     addedItems.add(item);
+    return false;
   }
 
   bool failOnFirstSave = false;

@@ -409,6 +409,7 @@ void main() {
       expect(find.text('META GYM · COACH'), findsNothing);
       expect(find.text('Thông báo'), findsOneWidget);
       final targetCard = find.byKey(const Key('notification-card-cnoti-001'));
+      await tester.scrollUntilVisible(targetCard, 180, scrollable: find.byType(Scrollable).first);
       expect(targetCard, findsOneWidget);
 
       // First tap marks unread notification as read.

@@ -50,11 +50,9 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
-      - name: Backend syntax and unit tests
+      - name: Backend syntax
         working-directory: backend
-        run: |
-          npm run check
-          npm test
+        run: npm run check
       - name: Apply all migrations and verify repeat execution
         working-directory: backend
         run: |
@@ -62,6 +60,9 @@ jobs:
           npm run db:migrate
       - name: Verify schema
         run: psql -X "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql
+      - name: Backend tests with migrated PostgreSQL
+        working-directory: backend
+        run: TEST_DATABASE_URL="$DATABASE_URL" npm test
 
   deploy:
     name: Request Render deploy

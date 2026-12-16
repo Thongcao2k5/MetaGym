@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 
 /// Chế độ mô phỏng trạng thái UI toàn app khi chạy Demo Offline.
 enum DemoUiStateMode {
@@ -1067,6 +1068,73 @@ class LocalDemoInterceptor extends Interceptor {
     if (path == '/coach/members' && method == 'GET') {
       return (store.coachMembers, 200);
     }
+    if (path.startsWith('/coach/members/') && path.contains('/weekly-plans')) {
+      final memberId = Uri.decodeComponent(path.split('/')[3]);
+      if (path.endsWith('/weekly-plans') && method == 'GET') {
+        final kind =
+            (options.queryParameters['kind']?.toString() ?? 'TRAINING')
+                .toUpperCase();
+        final weekStart =
+            options.queryParameters['weekStart']?.toString() ??
+            WeeklyPlanDates.resolveCurrentWeekStart();
+        return (store.weeklyBundleFor(memberId, kind, weekStart), 200);
+      }
+      if (method == 'POST' &&
+          (path.endsWith('/weekly-plans/current/preview') ||
+              path.endsWith('/weekly-plans/current/update'))) {
+        final kind = body['kind'] as String;
+        final week = body['weekStart'] as String;
+        final bundle = store.weeklyBundleFor(memberId, kind, week);
+        final current = bundle['published'];
+        if (current is! Map ||
+            current['id'] != body['baselinePublishedId'] ||
+            bundle['draft'] != null) {
+          return (
+            const {
+              'error': {
+                'code': 'STALE_WEEK_STATE',
+                'message': 'Giáo án vừa thay đổi. Hãy tải lại tuần này.',
+              },
+            },
+            409,
+          );
+        }
+        final staged = store.saveWeeklyDraft(memberId, body);
+        final id = staged['draft']['id'] as String;
+        try {
+          if (path.endsWith('/preview')) {
+            return (store.previewWeeklyDraft(id), 200);
+          }
+          return (store.publishWeeklyDraft(id, body), 200);
+        } finally {
+          store.weeklyDrafts.remove('$memberId:$kind:$week');
+        }
+      }
+      if (path.endsWith('/weekly-plans/draft') && method == 'PUT') {
+        return (store.saveWeeklyDraft(memberId, body), 200);
+      }
+      if (path.endsWith('/weekly-plans/draft/copy-previous') &&
+          method == 'POST') {
+        return (store.copyPreviousWeeklyDraft(memberId, body), 200);
+      }
+      if (path.endsWith('/weekly-plans/draft/from-published') &&
+          method == 'POST') {
+        return (store.ensureWeeklyDraftFromPublished(memberId, body), 200);
+      }
+    }
+    if (path.startsWith('/coach/weekly-plan-drafts/')) {
+      final parts = path.split('/').where((s) => s.isNotEmpty).toList();
+      final draftId = parts.length >= 3 ? Uri.decodeComponent(parts[2]) : '';
+      if (path.endsWith('/preview') && method == 'GET') {
+        return (store.previewWeeklyDraft(draftId), 200);
+      }
+      if (path.endsWith('/publish') && method == 'POST') {
+        return (store.publishWeeklyDraft(draftId, body), 200);
+      }
+      if (method == 'GET') {
+        return (store.getWeeklyDraftDetail(draftId), 200);
+      }
+    }
     if (path.startsWith('/coach/members/') && method == 'GET') {
       final memberId = Uri.decodeComponent(path.split('/')[3]);
       if (path.endsWith('/training-plans/current')) {
@@ -1155,13 +1223,13 @@ class LocalDemoInterceptor extends Interceptor {
 
     // --- Training Plans & Self-Training ---
     if (path == '/training-plans/me/active' && method == 'GET') {
-      return (store.activeTrainingPlan.isEmpty ? null : store.activeTrainingPlan, 200);
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      return (store.memberActiveTrainingForWeek(weekStart), 200);
     }
     if (path == '/training-plans/me/history' && method == 'GET') {
-      return (
-        <Object?>[if (store.activeTrainingPlan.isNotEmpty) store.activeTrainingPlan],
-        200,
-      );
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      final items = store.memberHistoryTrainingForWeek(weekStart);
+      return (items, 200);
     }
     if (path.startsWith('/training-plans/') && method == 'GET') {
       final id = Uri.decodeComponent(path.split('/').last);
@@ -1229,11 +1297,8 @@ class LocalDemoInterceptor extends Interceptor {
     }
     if (path == '/meal-plans/me' && method == 'GET') {
       final memberId = currentUser['id'] as String?;
-      final existing = memberId == null ? null : store.coachMealPlans[memberId];
-      if (existing != null && existing['id'] != null) {
-        return (<Object?>[existing], 200);
-      }
-      return (<Object?>[store.coachMealPlan()], 200);
+      final weekStart = options.queryParameters['weekStart']?.toString();
+      return (store.memberMealPlansForWeek(memberId, weekStart), 200);
     }
     if (path.startsWith('/coach/nutrition-guides/') &&
         (method == 'PATCH' || method == 'PUT')) {
@@ -1801,6 +1866,9 @@ class _LocalDemoStore {
   final List<Map<String, dynamic>> adminBroadcasts;
   final Map<String, List<Map<String, dynamic>>> coachTrainingPlans;
   final Map<String, Map<String, dynamic>> coachMealPlans;
+  final Map<String, Map<String, dynamic>> weeklyDrafts = {};
+  final Map<String, Map<String, dynamic>> weeklyPublishedTraining = {};
+  final Map<String, Map<String, dynamic>> weeklyPublishedNutrition = {};
   final List<Map<String, dynamic>> calls;
   final List<Map<String, dynamic>> newsArticles = _createDemoNewsArticles();
   final Map<String, dynamic> loyaltyAccount;
@@ -5128,6 +5196,365 @@ class _LocalDemoStore {
     return saved;
   }
 
+  String _currentWeek() => WeeklyPlanDates.resolveCurrentWeekStart();
+
+  Map<String, dynamic>? _publishedTrainingForWeek(
+    String memberId,
+    String weekStart,
+  ) {
+    final key = '$memberId:$weekStart';
+    if (weeklyPublishedTraining.containsKey(key)) {
+      return weeklyPublishedTraining[key];
+    }
+    if (weekStart == _currentWeek()) {
+      final active = trainingPlansFor(
+        memberId,
+      ).where((p) => p['status'] == 'ACTIVE').firstOrNull;
+      if (active != null && active.isNotEmpty) {
+        return {
+          ...active,
+          'weekStart': weekStart,
+        };
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? _publishedNutritionForWeek(
+    String memberId,
+    String weekStart,
+  ) {
+    final key = '$memberId:$weekStart';
+    if (weeklyPublishedNutrition.containsKey(key)) {
+      return weeklyPublishedNutrition[key];
+    }
+    if (weekStart == _currentWeek()) {
+      final existing = coachMealPlans[memberId];
+      if (existing != null && existing['id'] != null) {
+        return {
+          ...existing,
+          'weekStart': weekStart,
+          'notes': existing['notes'] ?? '',
+          'items': existing['items'] ?? const <Object?>[],
+        };
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> weeklyBundleFor(
+    String memberId,
+    String kind,
+    String weekStart,
+  ) {
+    final normalizedKind = kind.toUpperCase();
+    final draft = weeklyDrafts['$memberId:$normalizedKind:$weekStart'];
+    final published = normalizedKind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    final prevWeek = WeeklyPlanDates.adjacentWeekStart(weekStart, -1);
+    final prevPub = normalizedKind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, prevWeek)
+        : _publishedTrainingForWeek(memberId, prevWeek);
+    final member = coachMembers
+        .where((m) => m['memberId'] == memberId || m['id'] == memberId)
+        .firstOrNull;
+    final hasPrev = prevPub != null;
+    final memberName =
+        member?['memberFullName']?.toString() ?? 'Học viên';
+    return {
+      'member': {
+        'memberId': memberId,
+        'fullName': memberName,
+        'healthNotes': member?['healthNotes'],
+        'injuryNotes': member?['injuryNotes'],
+        'dietaryPreferences': member?['dietaryPreferences'],
+      },
+      'relationshipId': member?['relationshipId'] ?? 'rel-demo-1',
+      'relationshipStatus': member?['status'] ?? 'ACTIVE',
+      'kind': normalizedKind,
+      'weekStart': weekStart,
+      'weekEnd': WeeklyPlanDates.weekEndFor(weekStart),
+      'isCurrentWeek': weekStart == _currentWeek(),
+      'isFutureWeek': WeeklyPlanDates.isFutureWeek(weekStart),
+      'draft': draft,
+      'published': published,
+      'canCopyPreviousWeek': hasPrev,
+      'previousWeekStart': prevWeek,
+      if (!hasPrev)
+        'copyDisabledReason': 'Tuần trước chưa có dữ liệu để sao chép.',
+      'healthWarnings': const <Object?>[],
+      'hasBlockingDanger': false,
+      'legacyUnmappedCount': 0,
+    };
+  }
+
+  Map<String, dynamic> saveWeeklyDraft(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final rawPayload = body['payload'] is Map
+        ? Map<String, dynamic>.from(body['payload'] as Map)
+        : <String, dynamic>{};
+    final normalizedPayload = kind == 'NUTRITION'
+        ? {
+            'title': rawPayload['title'] ?? 'Thực đơn tuần',
+            'notes': rawPayload['notes'] ?? '',
+            'items': _enrichDemoNutritionItems(rawPayload['items']),
+          }
+        : {
+            ...rawPayload,
+            'title': rawPayload['title'] ?? 'Giáo án tuần',
+            'days': _normalizeDays(rawPayload['days']),
+          };
+    final key = '$memberId:$kind:$weekStart';
+    final existing = weeklyDrafts[key];
+    final nextRev = ((existing?['revision'] as num?)?.toInt() ?? 0) + 1;
+    final draft = <String, dynamic>{
+      'id': existing?['id'] ?? 'wd-$kind-$weekStart-${DateTime.now().millisecondsSinceEpoch}',
+      'relationshipId': 'rel-demo-1',
+      'memberId': memberId,
+      'coachId': 'coach-demo-1',
+      'kind': kind,
+      'weekStart': weekStart,
+      'status': 'OPEN',
+      'source': existing?['source'] ?? 'MANUAL',
+      'title': normalizedPayload['title'] ?? 'Bản nháp tuần',
+      'payload': normalizedPayload,
+      'revision': nextRev,
+      'baselinePublishedId':
+          body['baselinePublishedId'] ?? existing?['baselinePublishedId'],
+      'healthCheckStatus': 'CLEAR',
+      'healthWarnings': const <Object?>[],
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    weeklyDrafts[key] = draft;
+    return {
+      'draft': draft,
+      'healthCheck': {'status': 'CLEAR', 'warnings': const <Object?>[]},
+    };
+  }
+
+  List<Map<String, dynamic>> _enrichDemoNutritionItems(Object? rawItems) {
+    final foodMap = <String, Map<String, dynamic>>{
+      for (final f in nutritionFoods) f['id'].toString(): f,
+    };
+    return (rawItems as List? ?? const []).whereType<Map>().map((raw) {
+      final item = Map<String, dynamic>.from(raw);
+      final food = foodMap[item['foodId']?.toString() ?? ''];
+      final grams = (item['grams'] as num?)?.toDouble() ?? 100;
+      final kcalPer100 =
+          (item['kcalPer100g'] as num?)?.toDouble() ??
+          (food?['kcalPer100g'] as num?)?.toDouble() ??
+          100;
+      return {
+        ...item,
+        'foodName': item['foodName'] ?? food?['name'] ?? 'Thực phẩm',
+        'kcalPer100g': kcalPer100,
+        'kcal': item['kcal'] ?? (grams * kcalPer100 / 100),
+      };
+    }).toList();
+  }
+
+  Map<String, dynamic> copyPreviousWeeklyDraft(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final prevWeek = WeeklyPlanDates.adjacentWeekStart(weekStart, -1);
+    final prev = kind == 'NUTRITION'
+        ? (_publishedNutritionForWeek(memberId, prevWeek) ??
+              _publishedNutritionForWeek(memberId, _currentWeek()))
+        : (_publishedTrainingForWeek(memberId, prevWeek) ??
+              _publishedTrainingForWeek(memberId, _currentWeek()));
+    final payload = prev == null
+        ? (kind == 'NUTRITION'
+              ? {'title': 'Thực đơn tuần', 'notes': '', 'items': <Object?>[]}
+              : {'title': 'Giáo án tuần', 'days': <Object?>[]})
+        : (kind == 'NUTRITION'
+              ? {
+                  'title': prev['title'] ?? 'Thực đơn sao chép',
+                  'notes': prev['notes'] ?? '',
+                  'items': prev['items'] ?? const <Object?>[],
+                }
+              : {
+                  'title': prev['title'] ?? 'Giáo án sao chép',
+                  'goal': prev['goal'],
+                  'days': prev['days'] ?? const <Object?>[],
+                });
+    return saveWeeklyDraft(memberId, {
+      'kind': kind,
+      'weekStart': weekStart,
+      'payload': payload,
+      if (body.containsKey('expectedDraftId'))
+        'expectedDraftId': body['expectedDraftId'],
+      if (body.containsKey('expectedRevision'))
+        'expectedRevision': body['expectedRevision'],
+      if (body.containsKey('baselinePublishedId'))
+        'baselinePublishedId': body['baselinePublishedId'],
+      if (body.containsKey('replaceExisting'))
+        'replaceExisting': body['replaceExisting'],
+    });
+  }
+
+  Map<String, dynamic> ensureWeeklyDraftFromPublished(
+    String memberId,
+    Map<String, dynamic> body,
+  ) {
+    final kind = (body['kind']?.toString() ?? 'TRAINING').toUpperCase();
+    final weekStart = body['weekStart']?.toString() ?? _currentWeek();
+    final key = '$memberId:$kind:$weekStart';
+    if (weeklyDrafts.containsKey(key)) {
+      return {
+        'draft': weeklyDrafts[key],
+        'healthCheck': {'status': 'CLEAR', 'warnings': const <Object?>[]},
+      };
+    }
+    final pub = kind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    final payload = pub == null
+        ? <String, dynamic>{}
+        : (kind == 'NUTRITION'
+              ? {
+                  'title': pub['title'] ?? 'Thực đơn tuần',
+                  'notes': pub['notes'] ?? '',
+                  'items': pub['items'] ?? const <Object?>[],
+                }
+              : {
+                  'title': pub['title'] ?? 'Giáo án tuần',
+                  'goal': pub['goal'],
+                  'days': pub['days'] ?? const <Object?>[],
+                });
+    return saveWeeklyDraft(memberId, {
+      'kind': kind,
+      'weekStart': weekStart,
+      'baselinePublishedId': pub?['id'],
+      'payload': payload,
+    });
+  }
+
+  Map<String, dynamic>? _findDraftRecord(String draftId) {
+    for (final draft in weeklyDrafts.values) {
+      if (draft['id'] == draftId) return draft;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> getWeeklyDraftDetail(String draftId) {
+    final draft = _findDraftRecord(draftId) ?? weeklyDrafts.values.firstOrNull;
+    if (draft == null) return const {};
+    final memberId = draft['memberId'] as String;
+    final kind = draft['kind'] as String;
+    final weekStart = draft['weekStart'] as String;
+    final pub = kind == 'NUTRITION'
+        ? _publishedNutritionForWeek(memberId, weekStart)
+        : _publishedTrainingForWeek(memberId, weekStart);
+    return {
+      'draft': draft,
+      'published': pub,
+      'memberName': coachMembers
+          .where((m) => m['memberId'] == memberId)
+          .firstOrNull?['memberFullName'] ?? 'Học viên',
+      'relationshipStatus': 'ACTIVE',
+      'healthDeclaration': const <String, dynamic>{},
+    };
+  }
+
+  Map<String, dynamic> previewWeeklyDraft(String draftId) {
+    final detail = getWeeklyDraftDetail(draftId);
+    final draft = detail['draft'] as Map<String, dynamic>? ?? const {};
+    final weekStart = draft['weekStart']?.toString() ?? _currentWeek();
+    final memberId = draft['memberId']?.toString() ?? 'member-demo-1';
+    final kind = draft['kind']?.toString() ?? 'TRAINING';
+    return {
+      'draft': draft,
+      'member': {
+        'memberId': memberId,
+        'fullName': detail['memberName'] ?? 'Học viên',
+      },
+      'kind': kind,
+      'weekStart': weekStart,
+      'weekEnd': WeeklyPlanDates.weekEndFor(weekStart),
+      'weekLabel': WeeklyPlanDates.formatRangeVi(weekStart),
+      'currentPublished': detail['published'],
+      'healthWarnings': const <Object?>[],
+      'hasBlockingDanger': false,
+      'isEmpty': false,
+      'canPublish': true,
+    };
+  }
+
+  Map<String, dynamic> publishWeeklyDraft(
+    String draftId,
+    Map<String, dynamic> body,
+  ) {
+    final draft = _findDraftRecord(draftId) ?? weeklyDrafts.values.firstOrNull;
+    if (draft == null) return const {};
+    final memberId = draft['memberId'] as String;
+    final kind = (draft['kind'] as String).toUpperCase();
+    final weekStart = draft['weekStart'] as String;
+    final payload = Map<String, dynamic>.from(draft['payload'] as Map);
+    final pubId = 'pub-$kind-$weekStart-${DateTime.now().millisecondsSinceEpoch}';
+    final published = <String, dynamic>{
+      ...payload,
+      'id': pubId,
+      'memberId': memberId,
+      'weekStart': weekStart,
+      'status': 'ACTIVE',
+      'version': 1,
+      'publishedAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (kind == 'NUTRITION') {
+      weeklyPublishedNutrition['$memberId:$weekStart'] = published;
+      if (weekStart == _currentWeek()) {
+        coachMealPlans[memberId] = published;
+      }
+    } else {
+      weeklyPublishedTraining['$memberId:$weekStart'] = published;
+      if (weekStart == _currentWeek() &&
+          (coachMembers.isEmpty ||
+              coachMembers.first['memberId'] == memberId)) {
+        activeTrainingPlan
+          ..clear()
+          ..addAll(published);
+      }
+    }
+    weeklyDrafts.remove('$memberId:$kind:$weekStart');
+    return {
+      'published': published,
+      'draft': {...draft, 'status': 'PUBLISHED'},
+      'notificationCreated': true,
+    };
+  }
+
+  Map<String, dynamic>? memberActiveTrainingForWeek(String? weekStart) {
+    final targetWeek = weekStart ?? _currentWeek();
+    final memberId = coachMembers.isEmpty
+        ? 'member-demo-1'
+        : coachMembers.first['memberId'] as String;
+    return _publishedTrainingForWeek(memberId, targetWeek);
+  }
+
+  List<Object?> memberHistoryTrainingForWeek(String? weekStart) {
+    final active = memberActiveTrainingForWeek(weekStart);
+    return <Object?>[if (active != null && active.isNotEmpty) active];
+  }
+
+  List<Object?> memberMealPlansForWeek(String? memberId, String? weekStart) {
+    final resolvedId =
+        memberId ??
+        (coachMembers.isEmpty
+            ? 'member-demo-1'
+            : coachMembers.first['memberId'] as String);
+    final targetWeek = weekStart ?? _currentWeek();
+    final plan = _publishedNutritionForWeek(resolvedId, targetWeek);
+    return <Object?>[if (plan != null && plan.isNotEmpty) plan];
+  }
+
   Map<String, dynamic> gymVisitMonth() => {
     'visits': gymVisits,
     'visitedDays': gymVisits.length,
@@ -6275,6 +6702,8 @@ class _LocalDemoStore {
     };
     final lower = content.toLowerCase();
     final String replyContent;
+    Map<String, dynamic>? workoutSuggestion;
+    Map<String, dynamic>? mealSuggestion;
     if (isCoach) {
       if (lower.contains('vai') || lower.contains('thay thế')) {
         replyContent =
@@ -6293,17 +6722,126 @@ class _LocalDemoStore {
             'Trợ lý AI Coach đã ghi nhận yêu cầu "$content". Anh có thể điều chỉnh khối lượng tập ở mức **RPE 7.5–8**, ưu tiên kỹ thuật kiểm soát pha hạ 2–3 giây và theo dõi phản hồi khớp sau 48h cho học viên.';
       }
     } else {
-      replyContent =
+      final isProtein = lower.contains('protein') || lower.contains('đạm');
+      final isMeal =
+          lower.contains('thực đơn') ||
           lower.contains('ăn') ||
-              lower.contains('dinh dưỡng') ||
-              lower.contains('calo')
-          ? 'Gợi ý dinh dưỡng từ Meta AI (chế độ Demo Offline):\n• Mục tiêu hôm nay: 2.400 kcal · 180g Protein.\n• Trước tập 60 phút: 150g khoai lang + 100g ức gà hoặc 1 muỗng Whey + chuối.\n• Sau tập 45 phút: bổ sung ngay 30g đạm nhanh và 500ml nước lọc.'
-          : lower.contains('lịch') ||
-                lower.contains('tập') ||
-                lower.contains('ngực') ||
-                lower.contains('chân')
-          ? 'Gợi ý tập luyện từ Meta AI (chế độ Demo Offline):\n• Khởi động khớp vai & hông 8 phút.\n• Tập trung 4 hiệp chính ở mức RPE 8, nghỉ 90 giây giữa hiệp.\n• Ghi lại mức tạ sau buổi tập để theo dõi tiến độ tăng sức mạnh nhé!'
-          : 'Meta AI đã nhận câu hỏi "$content". Dựa trên hồ sơ hiện tại của bạn (72.1kg · 17.5% mỡ · mục tiêu tăng cơ nạc), hãy duy trì đều 4 buổi/tuần, giữ kỹ thuật chuẩn và đạt đủ 180g protein hôm nay nhé!';
+          lower.contains('dinh dưỡng') ||
+          lower.contains('calo') ||
+          lower.contains('kcal');
+      final isWorkout =
+          lower.contains('bài tập') ||
+          lower.contains('lịch') ||
+          lower.contains('tập') ||
+          lower.contains('ngực') ||
+          lower.contains('chân') ||
+          lower.contains('người mới');
+
+      if (isProtein) {
+        replyContent =
+            'Với cân nặng **72 kg** và mục tiêu **Tăng cơ nạc**, bạn nên nạp khoảng **137g protein/ngày** (~1.9g/kg) cùng ~2.550 kcal/ngày.\n• Chia đều 3–4 bữa, mỗi bữa 30–40g protein (150g ức gà ≈ 35g, 2 trứng ≈ 12g, 1 muỗng Whey ≈ 24g).';
+      } else if (isMeal &&
+          !lower.contains('bài tập') &&
+          !lower.contains('lịch tập')) {
+        mealSuggestion = <String, dynamic>{
+          'title': 'Thực đơn mẫu Tăng cơ (72 kg)',
+          'totalCalories': 2550,
+          'proteinGrams': 137,
+          'meals': [
+            {
+              'mealType': 'BREAKFAST',
+              'mealName': '2 trứng ốp la + 2 lát bánh mì nguyên cám + chuối + sữa',
+              'estimatedCalories': 560,
+              'notes': 'Giàu đạm & tinh bột chậm',
+            },
+            {
+              'mealType': 'LUNCH',
+              'mealName': '150g ức gà áp chảo + 2 chén cơm + rau xanh',
+              'estimatedCalories': 720,
+              'notes': 'Bữa chính ~35g protein',
+            },
+            {
+              'mealType': 'SNACK',
+              'mealName': '1 củ khoai lang vừa + 1 hộp sữa chua Hy Lạp',
+              'estimatedCalories': 290,
+              'notes': 'Ăn trước tập 60 phút',
+            },
+            {
+              'mealType': 'DINNER',
+              'mealName': '150g cá hồi/bò nạc + 1.5 chén cơm + salad',
+              'estimatedCalories': 690,
+              'notes': 'Phục hồi cơ bắp buổi tối',
+            },
+          ],
+        };
+        replyContent =
+            '### Thực đơn & dinh dưỡng mẫu Tăng cơ (72 kg · ~2.550 kcal · 137g Protein/ngày)\n• **Sáng**: 2 trứng ốp la + 2 lát bánh mì nguyên cám + 1 chuối + 250ml sữa ít đường.\n• **Trưa**: 150g ức gà áp chảo + 2 chén cơm + rau xanh.\n• **Trước tập (60 phút)**: 1 củ khoai lang vừa + 1 hộp sữa chua Hy Lạp.\n• **Tối**: 150g cá hồi/bò nạc + 1.5 chén cơm + salad.\n\n👇 Bấm nút **"Đưa vào dinh dưỡng hôm nay"** bên dưới để lưu các bữa vào nhật ký Dinh dưỡng.';
+      } else if (isWorkout) {
+        final isBeginner =
+            lower.contains('mới') || lower.contains('bắt đầu');
+        workoutSuggestion = isBeginner
+            ? <String, dynamic>{
+                'title': 'Full Body Nền Tảng (Người mới 60–75kg)',
+                'notes': 'Khởi động 5 phút · Nghỉ 75 giây giữa mỗi hiệp.',
+                'exercises': [
+                  {
+                    'name': 'Leg Press (Đạp đùi máy)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Incline Dumbbell Press (Đẩy ngực trên)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Seated Cable Row (Ngồi kéo lưng)',
+                    'sets': 3,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Lateral Raise (Bay vai tạ đơn)',
+                    'sets': 3,
+                    'reps': '12-15',
+                  },
+                ],
+              }
+            : <String, dynamic>{
+                'title': 'Upper Body Tăng Cơ (Ngực · Lưng · Vai)',
+                'notes': 'Nghỉ 90 giây cho bài đa khớp · Ghi lại mức tạ sau buổi.',
+                'exercises': [
+                  {
+                    'name': 'Barbell Bench Press (Đẩy ngực đòn)',
+                    'sets': 4,
+                    'reps': '8-10',
+                  },
+                  {
+                    'name': 'Lat Pulldown (Kéo xô cáp)',
+                    'sets': 4,
+                    'reps': '10-12',
+                  },
+                  {
+                    'name': 'Dumbbell Shoulder Press (Đẩy vai)',
+                    'sets': 3,
+                    'reps': '10',
+                  },
+                  {
+                    'name': 'Cable Face Pull (Vai sau)',
+                    'sets': 3,
+                    'reps': '15',
+                  },
+                ],
+              };
+        final exList = (workoutSuggestion['exercises'] as List)
+            .cast<Map<String, dynamic>>()
+            .map((e) => '• **${e['name']}**: ${e['sets']} hiệp × ${e['reps']}')
+            .join('\n');
+        replyContent =
+            '### ${workoutSuggestion['title']}\n$exList\n\nBạn có thể bấm nút **"Đưa vào tập luyện"** ngay bên dưới để thêm buổi tập này vào Lịch tự tập của mình.';
+      } else {
+        replyContent =
+            'Meta AI đã nhận câu hỏi "$content". Dựa trên hồ sơ hiện tại của bạn (72.1kg · mục tiêu tăng cơ nạc), hãy duy trì đều 4 buổi/tuần và đạt đủ 137g protein hôm nay nhé!';
+      }
     }
     final replyId = 'ai-a-${DateTime.now().millisecondsSinceEpoch + 1}';
     final replyAt = DateTime.now()
@@ -6315,6 +6853,8 @@ class _LocalDemoStore {
       'role': 'ASSISTANT',
       'status': 'COMPLETED',
       'content': replyContent,
+      'workoutSuggestion': ?workoutSuggestion,
+      'mealSuggestion': ?mealSuggestion,
       'createdAt': replyAt,
     };
     list.addAll([userMsg, replyMsg]);
@@ -6324,6 +6864,8 @@ class _LocalDemoStore {
       'reply': {
         'id': replyId,
         'content': replyContent,
+        'workoutSuggestion': ?workoutSuggestion,
+        'mealSuggestion': ?mealSuggestion,
         'createdAt': replyAt,
       },
     };

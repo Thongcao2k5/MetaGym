@@ -347,7 +347,7 @@ test('T13: Coach lock incident queue, Member WAIT/REFUND choice, eligible coache
          SELECT $1,
                 ((d.day + make_interval(mins => s.start_minute)) AT TIME ZONE 'Asia/Ho_Chi_Minh'),
                 'Chặn lịch dài ngày trong cửa sổ gói chờ'
-         FROM generate_series($2::date + 60, $2::date + 89, interval '1 day') AS d(day)
+         FROM generate_series(($2::date + 60)::timestamp, ($2::date + 89)::timestamp, interval '1 day') AS d(day)
          JOIN coach_weekly_slots s ON s.coach_id = $1 AND s.weekday = EXTRACT(ISODOW FROM d.day)
          ON CONFLICT DO NOTHING`,
         [coachFId, todayVn],

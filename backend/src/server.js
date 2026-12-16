@@ -1,7 +1,9 @@
+import { createAiNutritionDrafterFromEnv } from './config/providers.js';
 import 'dotenv/config';
 import path from 'node:path';
 
 import { createApp } from './app.js';
+import { createAiWebSearcherFromEnv } from './modules/communication/ai-web-research.js';
 import { createDatabasePool } from './config/database.js';
 import { createRealtimeFromEnv } from './config/realtime.js';
 import { createFcmFromEnv } from './config/fcm.js';
@@ -12,6 +14,7 @@ import { createZalopayFromEnv } from './config/zalopay.js';
 import { createVietqrFromEnv } from './config/vietqr.js';
 import {
   createAiResponderFromEnv,
+  createAiPlanDrafterFromEnv,
   createCallTokenProviderFromEnv,
   createPasswordResetSenderFromEnv,
 } from './config/providers.js';
@@ -100,6 +103,9 @@ const app = createApp({
   imageStorage,
   sendPasswordResetCode: createPasswordResetSenderFromEnv(),
   aiResponder: createAiResponderFromEnv(),
+  aiWebSearcher: createAiWebSearcherFromEnv(),
+  aiNutritionDrafter: createAiNutritionDrafterFromEnv(),
+  aiPlanDrafter: createAiPlanDrafterFromEnv(),
   callTokenProvider: createCallTokenProviderFromEnv(),
   liveKit: createLiveKitFromEnv(),
 });

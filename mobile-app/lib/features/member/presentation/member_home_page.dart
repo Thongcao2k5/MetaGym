@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
@@ -142,6 +143,15 @@ class _MemberHomePageState extends State<MemberHomePage>
     }
   }
 
+  void _openAiWorkspace() {
+    unawaited(
+      MetaGymNavigation.pushOnce<void>(
+        context,
+        MetaGymAiLaunchRoute<void>(builder: (_) => const AiConversationsPage()),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUserId = context.watch<SessionController>().user?.id ?? '';
@@ -150,11 +160,20 @@ class _MemberHomePageState extends State<MemberHomePage>
     // 5 tabs in exact order: Trang chủ · Tập luyện · AI · Tin nhắn · Hồ sơ
     final pages = [
       MemberDashboardView(
-        onNavigateTab: (index) => setState(() => _index = index),
+        onNavigateTab: (index) {
+          if (index == 2) {
+            _openAiWorkspace();
+            return;
+          }
+          setState(() => _index = index);
+        },
         bottomPadding: bottomPadding,
       ),
-      MemberTrainingHubPage(bottomPadding: bottomPadding),
-      AiConversationsPage(bottomPadding: bottomPadding),
+      MemberTrainingHubPage(
+        bottomPadding: bottomPadding,
+        isActive: _index == 1,
+      ),
+      const SizedBox.shrink(),
       ConversationsPage(
         currentUserId: currentUserId,
         bottomPadding: bottomPadding,
@@ -172,6 +191,10 @@ class _MemberHomePageState extends State<MemberHomePage>
           currentIndex: _index,
           warmGlass: true,
           onTap: (value) {
+            if (value == 2) {
+              _openAiWorkspace();
+              return;
+            }
             if (value == _index) return;
             setState(() => _index = value);
             if (value == 0) {

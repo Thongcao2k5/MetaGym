@@ -71,10 +71,41 @@ String _withQueryParam(String baseRoute, String paramName, String? value) {
       .toString();
 }
 
+String? _extractMetadataParam(AppNotification item, List<String> keys) {
+  final meta = item.metadata;
+  for (final key in keys) {
+    final raw = meta[key]?.toString().trim();
+    if (raw != null && raw.isNotEmpty) return raw;
+  }
+  return null;
+}
+
 String _enrichRouteParams(String route, AppNotification item) {
   final uri = Uri.tryParse(route);
   if (uri == null) return route;
   final kind = item.kind.toUpperCase();
+  if (uri.path == '/member/features/training' ||
+      uri.path == '/member/features/nutrition') {
+    var enriched = _withQueryParam(
+      route,
+      'weekStart',
+      _extractMetadataParam(item, const ['weekStart', 'week_start']),
+    );
+    enriched = _withQueryParam(
+      enriched,
+      'planId',
+      _extractEntityParam(
+        item,
+        const ['planId', 'plan_id', 'guideId', 'guide_id'],
+      ),
+    );
+    enriched = _withQueryParam(
+      enriched,
+      'kind',
+      _extractMetadataParam(item, const ['kind', 'planKind', 'plan_kind']),
+    );
+    return enriched;
+  }
   if (uri.path == '/member/features/payments') {
     return _withQueryParam(
       route,
@@ -167,12 +198,12 @@ String? resolveNotificationRoute(AppNotification item, UserRole? role) {
   if (kind == 'TRAINING_PLAN_UPDATED') {
     return isCoach
         ? _enrichRouteParams('/coach/features/members', item)
-        : '/member/features/training';
+        : _enrichRouteParams('/member/features/training', item);
   }
   if (kind == 'NUTRITION_UPDATED' || kind == 'MEAL_PLAN_UPDATED') {
     return isCoach
         ? _enrichRouteParams('/coach/features/members', item)
-        : '/member/features/nutrition';
+        : _enrichRouteParams('/member/features/nutrition', item);
   }
   if (kind == 'NEW_MESSAGE') {
     return _enrichRouteParams(

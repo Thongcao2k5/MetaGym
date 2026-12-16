@@ -15,7 +15,11 @@ abstract interface class AiService {
   );
 }
 
-class AiApi implements AiService {
+abstract interface class AiConversationSearchService {
+  Future<List<AiConversation>> searchConversations(String query, int page);
+}
+
+class AiApi implements AiService, AiConversationSearchService {
   const AiApi(this.client);
   final ApiClient client;
 
@@ -27,6 +31,20 @@ class AiApi implements AiService {
         decode: (value) =>
             (value as List).map(AiConversation.fromJson).toList(),
       )).data;
+
+  @override
+  Future<List<AiConversation>> searchConversations(
+    String query,
+    int page,
+  ) async => (await client.get<List<AiConversation>>(
+    '/ai-conversations',
+    queryParameters: {
+      'page': page,
+      'pageSize': 20,
+      if (query.isNotEmpty) 'q': query,
+    },
+    decode: (value) => (value as List).map(AiConversation.fromJson).toList(),
+  )).data;
 
   @override
   Future<AiConversation> create() async => (await client.post<AiConversation>(
@@ -59,6 +77,22 @@ class AiApi implements AiService {
         decode: (value) => (value as List).map(AiMessage.fromJson).toList(),
       )).data;
 
+  Future<AiAnswerResult> sendCoachAction(
+    String conversationId,
+    String content,
+    String requestId,
+    Map<String, Object?> action,
+  ) async => (await client.post<AiAnswerResult>(
+    '/ai-conversations/${Uri.encodeComponent(conversationId)}/messages',
+    body: {
+      'content': content,
+      'clientRequestId': requestId,
+      'coachAction': action,
+    },
+    receiveTimeout: const Duration(seconds: 120),
+    decode: AiAnswerResult.fromJson,
+  )).data;
+
   @override
   Future<AiAnswerResult> sendQuestion(
     String conversationId,
@@ -67,6 +101,7 @@ class AiApi implements AiService {
   ) async => (await client.post<AiAnswerResult>(
     '/ai-conversations/${Uri.encodeComponent(conversationId)}/messages',
     body: {'content': content, 'clientRequestId': clientRequestId},
+    receiveTimeout: const Duration(seconds: 120),
     decode: AiAnswerResult.fromJson,
   )).data;
 }

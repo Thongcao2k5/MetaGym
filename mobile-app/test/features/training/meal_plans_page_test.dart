@@ -39,10 +39,21 @@ void main() {
       expect(find.text('Thực đơn tuần'), findsNothing);
       expect(find.text('+ Chọn món'), findsNothing);
       // Initial selection jumps to the first day/meal that has dishes (T2 · Trưa).
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('meal-panel-LUNCH')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.byKey(const Key('meal-panel-LUNCH')), findsOneWidget);
       expect(find.text('Ức gà áp chảo'), findsOneWidget);
 
+      await tester.scrollUntilVisible(
+        find.text('Thêm món (T2)'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(find.text('Thêm món (T2)'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Thêm món (T2)'));
       await tester.pumpAndSettle();
       expect(find.text('Thêm món vào thực đơn'), findsOneWidget);
@@ -65,12 +76,13 @@ void main() {
       expect(find.byKey(const Key('meal-panel-BREAKFAST')), findsOneWidget);
       expect(find.text('Chưa có món ăn cho bữa này.'), findsOneWidget);
 
-      await tester.ensureVisible(find.text('Lưu thực đơn'));
-      await tester.tap(find.text('Lưu thực đơn'));
+      await tester.ensureVisible(find.text('Lưu bản nháp'));
+      await tester.tap(find.text('Lưu bản nháp'));
       await tester.pumpAndSettle();
 
       expect(adapter.savedCount, 1);
       expect(adapter.lastSavedTitle, 'Thực đơn tăng cơ');
+      expect(adapter.legacyPutHits, isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
@@ -112,6 +124,7 @@ void main() {
 class _MealPlanAdapter implements HttpClientAdapter {
   int savedCount = 0;
   String? lastSavedTitle;
+  final List<String> legacyPutHits = [];
 
   @override
   Future<ResponseBody> fetch(
@@ -121,26 +134,67 @@ class _MealPlanAdapter implements HttpClientAdapter {
   ) async {
     if (options.method == 'PUT' &&
         options.path == '/coach/meal-plans/member-1') {
+      legacyPutHits.add(options.path);
+      return ResponseBody.fromString(
+        jsonEncode({'error': {'code': 'LEGACY_DIRECT_PUBLISH_DISABLED', 'message': 'Disabled'}}),
+        410,
+        headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+      );
+    }
+    if (options.method == 'PUT' &&
+        options.path == '/coach/members/member-1/weekly-plans/draft') {
       savedCount++;
-      final body = options.data;
-      if (body is Map) lastSavedTitle = body['title'] as String?;
-      return _json({'id': 'mp-1', 'title': 'Thực đơn tăng cơ', 'items': []});
+      final body = options.data as Map;
+      final payload = body['payload'] as Map? ?? const {};
+      lastSavedTitle = payload['title'] as String?;
+      final weekStart = body['weekStart']?.toString() ?? '2026-12-14';
+      return _json({
+        'draft': {
+          'id': 'nut-draft-1',
+          'relationshipId': 'rel-1',
+          'memberId': 'member-1',
+          'coachId': 'coach-1',
+          'kind': 'NUTRITION',
+          'weekStart': weekStart,
+          'weekEnd': '2026-12-20',
+          'status': 'OPEN',
+          'source': 'MANUAL',
+          'title': lastSavedTitle ?? 'Thực đơn tăng cơ',
+          'payload': payload,
+          'revision': savedCount,
+        },
+        'hasBlockingDanger': false,
+      });
     }
     final Object data = switch (options.path) {
-      '/coach/meal-plans/member-1' => {
-        'id': 'mp-1',
-        'title': 'Thực đơn tăng cơ',
-        'status': 'ACTIVE',
-        'items': [
-          {
-            'day': 1,
-            'meal': 'LUNCH',
-            'foodId': 'f-1',
-            'foodName': 'Ức gà áp chảo',
-            'kcalPer100g': 165,
-            'grams': 150,
-          },
-        ],
+      '/coach/members/member-1/weekly-plans' => {
+        'member': {'memberId': 'member-1', 'fullName': 'Nguyễn Minh Quân'},
+        'relationshipStatus': 'ACTIVE',
+        'kind': 'NUTRITION',
+        'weekStart': options.queryParameters['weekStart'] ?? '2026-12-14',
+        'weekEnd': '2026-12-20',
+        'isCurrentWeek': true,
+        'isFutureWeek': false,
+        'canCopyPreviousWeek': false,
+        'previousWeekStart': '2026-12-07',
+        'healthWarnings': const <Object>[],
+        'hasBlockingDanger': false,
+        'draft': null,
+        'published': {
+          'id': 'mp-1',
+          'title': 'Thực đơn tăng cơ',
+          'status': 'ACTIVE',
+          'items': [
+            {
+              'day': 1,
+              'meal': 'LUNCH',
+              'foodId': 'f-1',
+              'foodName': 'Ức gà áp chảo',
+              'kcalPer100g': 165,
+              'grams': 150,
+            },
+          ],
+        },
       },
       '/meal-plans/me' => [
         {

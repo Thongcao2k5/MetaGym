@@ -1,7 +1,9 @@
+import { createCoachAiWorkspacesRouter } from './modules/communication/coach-ai-workspaces.routes.js';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import { createCoachAiPlansRouter } from './modules/communication/coach-ai-plans.routes.js';
 
 import { createAuthRouter, createPasswordResetsRouter } from './modules/auth/index.js';
 import {
@@ -37,6 +39,7 @@ import {
 } from './modules/media/index.js';
 import {
   createTrainingRouter,
+  createWeeklyPlansRouter,
   createMemberSelfTrainingRouter,
   createCatalogRouter,
 } from './modules/training/index.js';
@@ -106,6 +109,9 @@ export function createApp({
   loginRateLimiter = createDatabaseLoginRateLimiter({ database }),
   sendPasswordResetCode,
   aiResponder,
+  aiWebSearcher,
+  aiPlanDrafter,
+  aiNutritionDrafter,
   callTokenProvider,
   liveKit,
   realtime,
@@ -218,6 +224,7 @@ export function createApp({
   app.use('/api/v1', createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCatalogRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createStructuredNutritionRouter({ database, jwtSecret, realtime, fcm }));
+  app.use('/api/v1', createWeeklyPlansRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createTrainingRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createSessionsRouter({ database, jwtSecret }));
   app.use('/api/v1', createRealtimeRouter({ database, jwtSecret, realtime }));
@@ -229,7 +236,9 @@ export function createApp({
   app.use('/api/v1', createMemberSelfTrainingRouter({ database, jwtSecret }));
   app.use('/api/v1', createGymVisitsRouter({ database, jwtSecret, identifyFaceForCheckin: faceId?.identifyForCheckin }));
   app.use('/api/v1', createDashboardRouter({ database, jwtSecret }));
-  app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder }));
+  app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder, aiWebSearcher, aiPlanDrafter, aiNutritionDrafter }));
+  app.use('/api/v1', createCoachAiWorkspacesRouter({database,jwtSecret,realtime,fcm}));
+  app.use('/api/v1', createCoachAiPlansRouter({ database, jwtSecret, aiPlanDrafter, aiWebSearcher }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));
   app.use('/api/v1', createPaymentsRouter({ database, jwtSecret, vnpay, momo, zalopay, vietqr, preferredPaymentGateway,
     authorizeFaceIdPayment: faceId?.authorizePayment,

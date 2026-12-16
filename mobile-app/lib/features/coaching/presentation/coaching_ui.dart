@@ -667,6 +667,14 @@ class CoachingPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = MetaGymColors.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final disabledBg = isLight
+        ? colors.surfaceRaised
+        : Color.alphaBlend(
+            Colors.white.withValues(alpha: 0.06),
+            colors.surface,
+          );
     return MetaGymActionButton(
       label: label,
       icon: icon,
@@ -678,8 +686,8 @@ class CoachingPrimaryButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: MetaGymTheme.brandOrangeAccessible,
         foregroundColor: MetaGymTheme.onPrimary,
-        disabledBackgroundColor: const Color(0xFF3A2924),
-        disabledForegroundColor: Colors.white60,
+        disabledBackgroundColor: disabledBg,
+        disabledForegroundColor: colors.textSecondary,
         minimumSize: const Size(double.infinity, 48),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
         shape: RoundedRectangleBorder(

@@ -57,6 +57,7 @@ class CoachMemberDetail extends CoachMemberSummary {
     this.fitnessGoal,
     this.healthNotes,
     this.injuryNotes,
+    this.dietaryPreferences,
     this.heightCm,
     this.weightKg,
     this.bodyFatPercent,
@@ -84,6 +85,7 @@ class CoachMemberDetail extends CoachMemberSummary {
       fitnessGoal: member['fitnessGoal'] as String?,
       healthNotes: member['healthNotes'] as String?,
       injuryNotes: member['injuryNotes'] as String?,
+      dietaryPreferences: member['dietaryPreferences'] as String?,
       heightCm: (member['heightCm'] as num?)?.toDouble(),
       weightKg: (member['weightKg'] as num?)?.toDouble(),
       bodyFatPercent: (member['bodyFatPercent'] as num?)?.toDouble(),
@@ -96,6 +98,7 @@ class CoachMemberDetail extends CoachMemberSummary {
   final String? fitnessGoal;
   final String? healthNotes;
   final String? injuryNotes;
+  final String? dietaryPreferences;
   final double? heightCm;
   final double? weightKg;
   final double? bodyFatPercent;

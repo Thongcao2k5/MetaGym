@@ -400,7 +400,7 @@ void main() {
           ),
           label: '3.4 CoachPlanFormPage',
           verifyPerViewport: (isDark) async {
-            expect(find.text('Cập nhật giáo trình tập'), findsOneWidget);
+            expect(find.textContaining('Soạn giáo án ·'), findsOneWidget);
             expect(find.text('Thông tin giáo trình'), findsNothing);
             expect(find.byKey(const Key('plan-title')), findsNothing);
             expect(find.byKey(const Key('plan-goal')), findsNothing);
@@ -419,11 +419,12 @@ void main() {
             );
             expect(find.text('Cấu trúc ngày & bài tập'), findsOneWidget);
             await tester.scrollUntilVisible(
-              find.text('Lưu giáo trình'),
+              find.text('Xem trước & gửi'),
               220,
               scrollable: formScroll,
             );
-            expect(find.text('Lưu giáo trình'), findsOneWidget);
+            expect(find.text('Lưu bản nháp'), findsOneWidget);
+            expect(find.text('Xem trước & gửi'), findsOneWidget);
           },
         );
 
@@ -523,18 +524,17 @@ void main() {
         await tester.enterText(notesField, 'Hạ tạ chậm 3 giây');
 
         await tester.scrollUntilVisible(
-          find.text('Lưu giáo trình'),
+          find.text('Lưu bản nháp'),
           200,
           scrollable: formScroll,
         );
-        await tester.ensureVisible(find.text('Lưu giáo trình'));
+        await tester.ensureVisible(find.text('Lưu bản nháp'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Lưu giáo trình'));
+        await tester.tap(find.text('Lưu bản nháp'));
         await tester.pumpAndSettle();
         expect(adapter.savedTrainingCurrentCount, 1);
-        expect(adapter.lastTrainingPayload?['startDate'], isNull);
-        expect(adapter.lastTrainingPayload?['endDate'], isNull);
         final savedDays = adapter.lastTrainingPayload?['days'] as List;
+        expect((savedDays.first as Map)['scheduledDate'], isNotNull);
         final savedFirstEx =
             (savedDays.first as Map)['exercises'].first as Map;
         expect(savedFirstEx['restSeconds'], 75);
@@ -691,13 +691,13 @@ void main() {
         );
 
         await tester.scrollUntilVisible(
-          find.text('Lưu giáo trình'),
+          find.text('Lưu bản nháp'),
           200,
           scrollable: formScroll2,
         );
-        await tester.ensureVisible(find.text('Lưu giáo trình'));
+        await tester.ensureVisible(find.text('Lưu bản nháp'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Lưu giáo trình'));
+        await tester.tap(find.text('Lưu bản nháp'));
         await tester.pumpAndSettle();
 
         final multiSessionDays = adapter.lastTrainingPayload?['days'] as List;
@@ -738,10 +738,10 @@ void main() {
           label: '4.2 MealPlansPage Coach',
           verifyPerViewport: (isDark) async {
             expect(find.text('Thiết kế thực đơn'), findsOneWidget);
-            // Weekly hero card & principles card removed; schedule calendar replaces day chips.
+            // Weekly hero card & principles card render cleanly without legacy 'Chế độ Coach' banner.
             expect(find.text('Thực đơn tuần'), findsNothing);
             expect(find.text('Chế độ Coach'), findsNothing);
-            expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsNothing);
+            expect(find.text('Nguyên tắc & Ghi chú ăn uống'), findsOneWidget);
             expect(find.byKey(const Key('meal-edit-notes-btn')), findsOneWidget);
             expect(find.byKey(const Key('meal-plan-calendar')), findsOneWidget);
             expect(find.text('TB kcal/ngày'), findsOneWidget);
@@ -842,11 +842,40 @@ class _Group3CoachApiAdapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.method == 'PUT' &&
-        options.path == '/coach/members/m-1/training-plans/current') {
-      savedTrainingCurrentCount++;
+        (options.path == '/coach/members/m-1/training-plans/current' ||
+            options.path == '/coach/members/m-1/weekly-plans/draft')) {
       final raw = options.data;
-      if (raw is Map) {
-        lastTrainingPayload = Map<String, dynamic>.from(raw);
+      final rawMap = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final kind = (rawMap['kind']?.toString() ?? 'TRAINING').toUpperCase();
+      final payload = rawMap['payload'] is Map
+          ? Map<String, dynamic>.from(rawMap['payload'] as Map)
+          : rawMap;
+      if (kind == 'NUTRITION') {
+        lastMealPlanPayload = payload;
+      } else {
+        savedTrainingCurrentCount++;
+        lastTrainingPayload = payload;
+      }
+      if (options.path.endsWith('/weekly-plans/draft')) {
+        return _json({
+          'draft': {
+            'id': kind == 'NUTRITION' ? 'draft-nut-g3-1' : 'draft-g3-1',
+            'relationshipId': 'rel-1',
+            'memberId': 'm-1',
+            'coachId': 'coach-1',
+            'kind': kind,
+            'weekStart': rawMap['weekStart'] ?? '2026-12-14',
+            'weekEnd': '2026-12-20',
+            'status': 'OPEN',
+            'source': 'MANUAL',
+            'title': payload['title'] ?? 'Bản nháp',
+            'payload': payload,
+            'revision': kind == 'NUTRITION' ? 1 : savedTrainingCurrentCount,
+          },
+          'hasBlockingDanger': false,
+        });
       }
       return _json(_activePlanJson());
     }
@@ -921,6 +950,58 @@ class _Group3CoachApiAdapter implements HttpClientAdapter {
             'grams': 200,
           },
         ],
+      },
+      '/coach/members/m-4/meal-plans' => <String, dynamic>{},
+      '/coach/members/m-1/weekly-plans' => {
+        'member': {
+          'memberId': 'm-1',
+          'memberName': 'Nguyễn Minh Quân',
+          'relationshipStatus': 'ACTIVE',
+        },
+        'kind': options.queryParameters['kind']?.toString() ?? 'TRAINING',
+        'weekStart': options.queryParameters['weekStart']?.toString() ?? '',
+        'weekEnd': '',
+        'isCurrentWeek': true,
+        'isFutureWeek': false,
+        'isEditable': true,
+        'canCopyPreviousWeek': false,
+        'published': options.queryParameters['kind'] == 'NUTRITION'
+            ? {
+                'id': 'mp-1',
+                'title': 'Thực đơn Tăng cơ · Tuần 4',
+                'notes':
+                    lastMealPlanPayload?['notes'] ??
+                    'Uống tối thiểu 2,5 lít nước/ngày.',
+                'status': 'ACTIVE',
+                'items': [
+                  {
+                    'day': 1,
+                    'meal': 'LUNCH',
+                    'foodId': 'f-1',
+                    'foodName': 'Ức gà áp chảo',
+                    'kcalPer100g': 165,
+                    'grams': 200,
+                  },
+                ],
+              }
+            : _activePlanJson(),
+        'draft': null,
+      },
+      '/coach/members/m-4/weekly-plans' => {
+        'member': {
+          'memberId': 'm-4',
+          'memberName': 'Đỗ Khánh Linh',
+          'relationshipStatus': 'ACTIVE',
+        },
+        'kind': options.queryParameters['kind']?.toString() ?? 'TRAINING',
+        'weekStart': options.queryParameters['weekStart']?.toString() ?? '',
+        'weekEnd': '',
+        'isCurrentWeek': true,
+        'isFutureWeek': false,
+        'isEditable': true,
+        'canCopyPreviousWeek': false,
+        'published': null,
+        'draft': null,
       },
       '/coach/meal-plans/m-4' => <String, dynamic>{},
       '/nutrition-foods' => [

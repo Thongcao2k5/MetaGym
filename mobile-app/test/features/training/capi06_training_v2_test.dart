@@ -9,13 +9,19 @@ import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
+import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
+import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
 
 void main() {
+  setUp(() {
+    WeeklyPlanCache.instance.clearAll();
+  });
+
   testWidgets(
-    'CAPI-06: CoachMemberPlansPage preserves plans on 503 refresh error, recovers on retry, hides DRAFT, and gates PAUSED/ENDED write CTAs',
+    'CAPI-06: CoachMemberPlansPage preserves plans on refresh error, shows saved drafts, and gates PAUSED/ENDED write CTAs',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -44,10 +50,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // V2 hides DRAFT plans, shows ACTIVE & ARCHIVED, shows update CTA (not create)
+      // Saved drafts remain discoverable with the real API adapter.
       expect(find.text('Giáo án V2 Active'), findsWidgets);
       expect(find.text('Giáo án V1 Archived'), findsOneWidget);
-      expect(find.text('Nháp V1 ẩn'), findsNothing);
+      expect(find.text('Nháp V1 ẩn'), findsOneWidget);
       expect(find.byKey(const Key('member-plans-update-btn')), findsOneWidget);
       expect(find.byKey(const Key('member-plans-create-btn')), findsNothing);
       expect(find.byKey(const Key('member-plans-header-add')), findsNothing);
@@ -132,9 +138,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(CoachPlanDetailPage), findsOneWidget);
       expect(find.text('Không tải được giáo trình.'), findsNothing);
-      expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
-      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+      expect(find.text('Chỉnh sửa qua bản nháp riêng'), findsNothing);
+      expect(find.byKey(const Key('weekly-edit-published-btn')), findsNothing);
 
       // 2. Fresh ACTIVE member -> open ACTIVE plan -> detail loads & edit controls present
       await tester.pumpWidget(
@@ -161,9 +167,8 @@ void main() {
       await tester.tap(find.text('Giáo án V2 Active').last);
       await tester.pumpAndSettle();
       expect(find.byType(CoachPlanDetailPage), findsOneWidget);
-      expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
-      expect(find.text('Chỉnh sửa giáo trình'), findsOneWidget);
+      expect(find.byKey(const Key('weekly-edit-published-btn')), findsOneWidget);
 
       // 3. Fresh ACTIVE member -> open ARCHIVED plan -> detail is read-only
       await tester.pumpWidget(
@@ -192,7 +197,7 @@ void main() {
       expect(find.byType(CoachPlanDetailPage), findsOneWidget);
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
-      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
+      expect(find.byKey(const Key('weekly-edit-published-btn')), findsNothing);
     },
   );
 
@@ -223,12 +228,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Giáo án V2 Active'), findsNothing);
-      expect(find.textContaining('Barbell Squat'), findsOneWidget);
       expect(find.text('Bữa ăn'), findsNothing);
       expect(find.text('Lịch ăn'), findsNothing);
       expect(find.byKey(const Key('plan-detail-header-edit')), findsNothing);
-      expect(find.byKey(const Key('plan-detail-edit-active-btn')), findsOneWidget);
+      expect(find.byKey(const Key('weekly-edit-published-btn')), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-history')), findsOneWidget);
 
       // Open ARCHIVED history sheet and open read-only archived plan
@@ -241,10 +244,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ngày 1'), findsOneWidget);
       expect(find.textContaining('Barbell Squat'), findsOneWidget);
-      expect(find.text('Chỉnh sửa giáo trình'), findsNothing);
-      expect(find.byKey(const Key('plan-detail-create-btn')), findsNothing);
+      expect(find.byKey(const Key('weekly-edit-published-btn')), findsNothing);
+      expect(find.byKey(const Key('weekly-create-manual-btn')), findsNothing);
 
-      // 2. Empty plans -> renders empty state + Tạo giáo trình CTA, hides history button
+      // 2. Empty plans -> renders empty state + Create manual CTA, hides history button
       adapter.emptyPlans = true;
       await tester.pumpWidget(
         MaterialApp(
@@ -259,19 +262,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Chưa có giáo trình tập luyện'), findsOneWidget);
-      expect(find.byKey(const Key('plan-detail-create-btn')), findsOneWidget);
+      expect(find.byKey(const Key('weekly-create-manual-btn')), findsOneWidget);
       expect(find.byKey(const Key('plan-detail-header-history')), findsNothing);
     },
   );
 
   testWidgets(
-    'CAPI-06: CoachPlanFormPage with CoachTrainingApi saves via PUT /current with catalog exercise and never calls retired V1 POST/publish',
+    'CAPI-06: CoachPlanFormPage with CoachTrainingApi saves draft via PUT /weekly-plans/draft with catalog exercise and never calls retired V1 POST/PATCH or PUT /current',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
+      final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
       final adapter = _Capi06MockAdapter();
       final api = ApiClient.withAdapter(
         config: ApiConfig.fromValues(environment: 'local'),
@@ -286,6 +289,7 @@ void main() {
             memberId: 'member-1',
             memberName: 'Nguyễn Thanh Bình',
             service: service,
+            weekStart: currentWeek,
           ),
         ),
       );
@@ -297,10 +301,6 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
-
-      expect(find.text('Thông tin giáo trình'), findsNothing);
-      expect(find.byKey(const Key('plan-title')), findsNothing);
-      expect(find.byKey(const Key('plan-goal')), findsNothing);
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('day-title-0')),
@@ -321,23 +321,24 @@ void main() {
       await tester.enterText(find.byKey(const Key('exercise-reps-0-0')), '10');
 
       await tester.scrollUntilVisible(
-        find.text('Lưu giáo trình'),
+        find.byKey(const Key('plan-form-save-draft-btn')),
         250,
         scrollable: listFinder,
       );
-      await tester.tap(find.text('Lưu giáo trình'));
+      await tester.tap(find.byKey(const Key('plan-form-save-draft-btn')));
       await tester.pumpAndSettle();
 
       expect(adapter.legacyWriteHits, isEmpty);
-      expect(adapter.savedCurrentPayloads.length, 1);
-      final sent = adapter.savedCurrentPayloads.first;
+      expect(adapter.savedWeeklyDraftPayloads.length, 1);
+      final sent = adapter.savedWeeklyDraftPayloads.first;
       expect(sent['title'], 'Giáo trình Nguyễn Thanh Bình');
-      expect(sent['startDate'], isNull);
-      expect(sent['endDate'], isNull);
       final days = sent['days'] as List;
       final firstDay = days.first as Map;
       expect(firstDay['dayNumber'], 1);
-      expect(firstDay['scheduledDate'], isNull);
+      expect(
+        firstDay['scheduledDate'],
+        WeeklyPlanDates.dateForWeekday(currentWeek, 1),
+      );
       expect(firstDay['meals'], isNull);
       expect(firstDay['exercises'][0]['exerciseId'], 'ex-squat');
     },
@@ -347,7 +348,7 @@ void main() {
 class _Capi06MockAdapter implements HttpClientAdapter {
   bool failGetPlans = false;
   bool emptyPlans = false;
-  final List<Map<String, dynamic>> savedCurrentPayloads = [];
+  final List<Map<String, dynamic>> savedWeeklyDraftPayloads = [];
   final List<String> legacyWriteHits = [];
 
   ResponseBody _ok(Object? data) => ResponseBody.fromString(
@@ -371,6 +372,87 @@ class _Capi06MockAdapter implements HttpClientAdapter {
         410,
         headers: {Headers.contentTypeHeader: ['application/json']},
       );
+    }
+    if (options.path.endsWith('/training-plans/current') && options.method == 'PUT') {
+      legacyWriteHits.add('PUT ${options.path}');
+      return ResponseBody.fromString(
+        jsonEncode({
+          'error': {'code': 'LEGACY_DIRECT_PUBLISH_DISABLED', 'message': 'Retired'},
+        }),
+        410,
+        headers: {Headers.contentTypeHeader: ['application/json']},
+      );
+    }
+    if (options.path.endsWith('/weekly-plans') && options.method == 'GET') {
+      final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
+      final isPaused = options.path.contains('member-paused');
+      final pub = emptyPlans
+          ? null
+          : {
+              'id': 'plan-act',
+              'title': 'Giáo án V2 Active',
+              'status': 'ACTIVE',
+              'weekStart': currentWeek,
+              'version': 2,
+              'days': [
+                {
+                  'dayNumber': 1,
+                  'scheduledDate': currentWeek,
+                  'title': 'Ngày 1',
+                  'exercises': [
+                    {
+                      'exerciseId': 'ex-squat',
+                      'exerciseName': 'Barbell Squat',
+                      'displayOrder': 1,
+                      'sets': 4,
+                      'reps': '10',
+                    },
+                  ],
+                  'meals': <Object>[],
+                },
+              ],
+            };
+      return _ok({
+        'member': {
+          'memberId': isPaused ? 'member-paused' : 'member-1',
+          'fullName': isPaused ? 'Võ Thu Hạnh' : 'Nguyễn Thanh Bình',
+        },
+        'relationshipStatus': isPaused ? 'PAUSED' : 'ACTIVE',
+        'kind': 'TRAINING',
+        'weekStart': currentWeek,
+        'weekEnd': WeeklyPlanDates.weekEndFor(currentWeek),
+        'isCurrentWeek': true,
+        'isFutureWeek': false,
+        'published': pub,
+        'draft': null,
+        'canCopyPreviousWeek': false,
+        'previousWeekStart': WeeklyPlanDates.adjacentWeekStart(currentWeek, -1),
+        'healthWarnings': const <Object>[],
+        'hasBlockingDanger': false,
+      });
+    }
+    if (options.path.endsWith('/weekly-plans/draft') && options.method == 'PUT') {
+      final body = Map<String, dynamic>.from(options.data as Map);
+      final payload = Map<String, dynamic>.from(body['payload'] as Map);
+      savedWeeklyDraftPayloads.add(payload);
+      final currentWeek = body['weekStart'].toString();
+      return _ok({
+        'draft': {
+          'id': 'draft-capi06',
+          'relationshipId': 'rel-act',
+          'memberId': 'member-1',
+          'coachId': 'coach-1',
+          'kind': 'TRAINING',
+          'weekStart': currentWeek,
+          'weekEnd': WeeklyPlanDates.weekEndFor(currentWeek),
+          'status': 'OPEN',
+          'source': 'MANUAL',
+          'title': payload['title'],
+          'payload': payload,
+          'revision': 1,
+        },
+        'hasBlockingDanger': false,
+      });
     }
     if (options.path.endsWith('/training-plans') && options.method == 'GET') {
       if (failGetPlans) {
@@ -412,10 +494,11 @@ class _Capi06MockAdapter implements HttpClientAdapter {
     if (options.path.startsWith('/training-plans/') && options.method == 'GET') {
       final id = options.path.split('/').last;
       final isArchived = id == 'plan-arch';
+      final isDraft = id == 'plan-draft';
       return _ok({
         'id': id,
-        'title': isArchived ? 'Giáo án V1 Archived' : 'Giáo án V2 Active',
-        'status': isArchived ? 'ARCHIVED' : 'ACTIVE',
+        'title': isDraft ? 'Nháp V1 ẩn' : isArchived ? 'Giáo án V1 Archived' : 'Giáo án V2 Active',
+        'status': isDraft ? 'DRAFT' : isArchived ? 'ARCHIVED' : 'ACTIVE',
         'version': isArchived ? 1 : 2,
         'days': [
           {
@@ -445,17 +528,6 @@ class _Capi06MockAdapter implements HttpClientAdapter {
           'status': 'ACTIVE',
         },
       ]);
-    }
-    if (options.path.endsWith('/training-plans/current') && options.method == 'PUT') {
-      final body = Map<String, dynamic>.from(options.data as Map);
-      savedCurrentPayloads.add(body);
-      return _ok({
-        'id': 'plan-new-v3',
-        'title': body['title'],
-        'status': 'ACTIVE',
-        'version': 3,
-        'days': body['days'],
-      });
     }
     return _ok(<Object>[]);
   }

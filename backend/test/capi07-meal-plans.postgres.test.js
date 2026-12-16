@@ -7,6 +7,8 @@ import pg from 'pg';
 
 import { createApp } from '../src/app.js';
 
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'capi07-meal-plans-pg-secret-32chars';
 
@@ -68,6 +70,7 @@ test(
       const cleanup = new pg.Pool({ connectionString: databaseUrl });
       try {
         await cleanup.query(`DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId, activeMemberId, pausedMemberId, endedMemberId]]);
+        await cleanup.query(`DELETE FROM coach_weekly_plan_drafts WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]);
         await cleanup.query(`DELETE FROM nutrition_guide_revisions WHERE guide_id IN
           (SELECT id FROM nutrition_guides WHERE coach_id = ANY($1::uuid[]))`, [[coachAId, coachBId]]);
         await cleanup.query(`DELETE FROM nutrition_guides WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]);
@@ -128,42 +131,84 @@ test(
     assert.ok(returnedFoodIds.has(foodOatsId));
     assert.ok(!returnedFoodIds.has(foodHiddenId));
 
-    // 2. Hidden food / missing food / invalid payload -> 422 without saving
+    const currentWeek = resolveCurrentWeekStart();
+    // 2. Hidden food / missing food / invalid payload -> 422/400 without saving; legacy PUT returns 410
     assert.equal(
       (await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachAToken, 'PUT', {
-        title: 'Invalid Hidden Food',
-        items: [{ day: 1, meal: 'LUNCH', foodId: foodHiddenId, grams: 200 }],
+        title: 'Legacy Put',
+        items: [{ day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 200 }],
+      })).status,
+      410,
+    );
+    assert.equal(
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Invalid Hidden Food',
+          items: [{ day: 1, meal: 'LUNCH', foodId: foodHiddenId, grams: 200 }],
+        },
       })).status,
       422,
     );
     assert.equal(
-      (await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachAToken, 'PUT', {
-        title: 'Invalid Missing Food',
-        items: [{ day: 1, meal: 'LUNCH', foodId: randomUUID(), grams: 200 }],
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Invalid Missing Food',
+          items: [{ day: 1, meal: 'LUNCH', foodId: randomUUID(), grams: 200 }],
+        },
       })).status,
       422,
     );
     assert.equal(
-      (await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachAToken, 'PUT', {
-        title: 'Invalid Grams',
-        items: [{ day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 0 }],
+      (await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Invalid Grams',
+          items: [{ day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 0 }],
+        },
       })).status,
       422,
     );
 
-    // 3. Coach A saves structured meal plan (add 2 items) -> Member & PG match grams & kcal
-    const save1 = await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachAToken, 'PUT', {
-      title: 'Thực đơn CAPI07 V1',
-      notes: 'Uống 2.5L nước/ngày',
-      items: [
-        { day: 1, meal: 'BREAKFAST', foodId: foodOatsId, grams: 100 },
-        { day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 200 },
-      ],
+    // 3. Coach A saves draft then publishes -> Member & PG match grams & kcal
+    const draft1 = await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+      kind: 'NUTRITION',
+      weekStart: currentWeek,
+      payload: {
+        title: 'Thực đơn CAPI07 V1',
+        notes: 'Uống 2.5L nước/ngày',
+        items: [
+          { day: 1, meal: 'BREAKFAST', foodId: foodOatsId, grams: 100 },
+          { day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 200 },
+        ],
+      },
+      expectedDraftId: null,
+      baselinePublishedId: null,
     });
-    assert.equal(save1.status, 200);
-    assert.equal(save1.json.data.items.length, 2);
-    assert.equal(save1.json.data.items[0].kcalPer100g, 389);
-    assert.equal(save1.json.data.items[1].kcalPer100g, 165);
+    assert.equal(draft1.status, 200);
+    assert.equal(draft1.json.data.draft.payload.items.length, 2);
+    assert.equal(draft1.json.data.draft.payload.items[0].kcalPer100g, 389);
+    assert.equal(draft1.json.data.draft.payload.items[1].kcalPer100g, 165);
+    assert.equal((await callApi(baseUrl, '/meal-plans/me', memberToken, 'GET')).json.data.length, 0);
+
+    const pub1 = await callApi(
+      baseUrl,
+      `/coach/weekly-plan-drafts/${draft1.json.data.draft.id}/publish`,
+      coachAToken,
+      'POST',
+      { expectedRevision: 1, idempotencyKey: 'capi07-pub-1' },
+    );
+    assert.equal(pub1.status, 200);
 
     const memberMe1 = await callApi(baseUrl, '/meal-plans/me', memberToken, 'GET');
     assert.equal(memberMe1.status, 200);
@@ -171,25 +216,40 @@ test(
     assert.equal(memberMe1.json.data[0].title, 'Thực đơn CAPI07 V1');
     assert.equal(memberMe1.json.data[0].items.length, 2);
 
-    // 4. Coach A edits grams & deletes 1 item -> Member & PG reflect updated items
-    const save2 = await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachAToken, 'PUT', {
-      title: 'Thực đơn CAPI07 V2',
-      notes: 'Đã điều chỉnh gram đạm',
-      items: [
-        { day: 2, meal: 'DINNER', foodId: foodChickenId, grams: 250 },
-      ],
+    // 4. Coach A edits grams & deletes 1 item via draft -> publish -> Member & PG reflect updated items
+    const draft2 = await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachAToken, 'PUT', {
+      kind: 'NUTRITION',
+      weekStart: currentWeek,
+      payload: {
+        title: 'Thực đơn CAPI07 V2',
+        notes: 'Đã điều chỉnh gram đạm',
+        items: [
+          { day: 2, meal: 'DINNER', foodId: foodChickenId, grams: 250 },
+        ],
+      },
+      expectedDraftId: null,
+      baselinePublishedId: pub1.json.data.published.id,
     });
-    assert.equal(save2.status, 200);
-    assert.equal(save2.json.data.items.length, 1);
-    assert.equal(save2.json.data.items[0].grams, 250);
-    assert.equal(save2.json.data.items[0].day, 2);
-    assert.equal(save2.json.data.items[0].meal, 'DINNER');
+    assert.equal(draft2.status, 200);
+    const pub2 = await callApi(
+      baseUrl,
+      `/coach/weekly-plan-drafts/${draft2.json.data.draft.id}/publish`,
+      coachAToken,
+      'POST',
+      { expectedRevision: 1, idempotencyKey: 'capi07-pub-2' },
+    );
+    assert.equal(pub2.status, 200);
+    assert.equal(pub2.json.data.published.items.length, 1);
+    assert.equal(pub2.json.data.published.items[0].grams, 250);
+    assert.equal(pub2.json.data.published.items[0].day, 2);
+    assert.equal(pub2.json.data.published.items[0].meal, 'DINNER');
 
     const memberMe2 = await callApi(baseUrl, '/meal-plans/me', memberToken, 'GET');
     assert.equal(memberMe2.status, 200);
-    assert.equal(memberMe2.json.data[0].items.length, 1);
-    assert.equal(memberMe2.json.data[0].items[0].grams, 250);
-    assert.equal(memberMe2.json.data[0].items[0].kcalPer100g, 165);
+    const activeV2 = memberMe2.json.data.find((g) => g.status === 'ACTIVE');
+    assert.equal(activeV2.items.length, 1);
+    assert.equal(activeV2.items[0].grams, 250);
+    assert.equal(activeV2.items[0].kcalPer100g, 165);
 
     const { rows: dbRows } = await database.query(
       `SELECT title, meal_items FROM nutrition_guides WHERE member_id = $1 AND status = 'ACTIVE'`,
@@ -202,13 +262,19 @@ test(
 
     // 5. PAUSED, ENDED, Coach B, and Member writes blocked; retired V1 returns 410
     const sampleBody = {
-      title: 'Blocked Write',
-      items: [{ day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 150 }],
+      kind: 'NUTRITION',
+      weekStart: currentWeek,
+      expectedDraftId: null,
+      baselinePublishedId: null,
+      payload: {
+        title: 'Blocked Write',
+        items: [{ day: 1, meal: 'LUNCH', foodId: foodChickenId, grams: 150 }],
+      },
     };
-    assert.equal((await callApi(baseUrl, `/coach/meal-plans/${pausedMemberId}`, coachAToken, 'PUT', sampleBody)).status, 403);
-    assert.equal((await callApi(baseUrl, `/coach/meal-plans/${endedMemberId}`, coachAToken, 'PUT', sampleBody)).status, 403);
-    assert.equal((await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, coachBToken, 'PUT', sampleBody)).status, 403);
-    assert.equal((await callApi(baseUrl, `/coach/meal-plans/${activeMemberId}`, memberToken, 'PUT', sampleBody)).status, 403);
+    assert.equal((await callApi(baseUrl, `/coach/members/${pausedMemberId}/weekly-plans/draft`, coachAToken, 'PUT', sampleBody)).status, 403);
+    assert.equal((await callApi(baseUrl, `/coach/members/${endedMemberId}/weekly-plans/draft`, coachAToken, 'PUT', sampleBody)).status, 403);
+    assert.equal((await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, coachBToken, 'PUT', sampleBody)).status, 403);
+    assert.equal((await callApi(baseUrl, `/coach/members/${activeMemberId}/weekly-plans/draft`, memberToken, 'PUT', sampleBody)).status, 403);
     assert.equal(
       (await callApi(baseUrl, `/coach/members/${activeMemberId}/nutrition-guides`, coachAToken, 'POST', {
         title: 'Legacy V1 Guide',

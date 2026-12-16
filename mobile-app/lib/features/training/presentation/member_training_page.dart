@@ -8,13 +8,23 @@ import 'package:provider/provider.dart';
 /// The detail layout also owns the empty state when the Coach has not yet
 /// published a plan. Gym attendance belongs to the Training hub, not here.
 class MemberTrainingPage extends StatelessWidget {
-  const MemberTrainingPage({this.service, this.bottomPadding, super.key});
+  const MemberTrainingPage({
+    this.service,
+    this.bottomPadding,
+    this.initialWeekStart,
+    this.initialPlanId,
+    super.key,
+  });
 
   final MemberTrainingService? service;
   final double? bottomPadding;
+  final String? initialWeekStart;
+  final String? initialPlanId;
 
   @override
   Widget build(BuildContext context) => MemberCurriculumDetailPage(
     service: service ?? context.read<MemberTrainingService>(),
+    initialWeekStart: initialWeekStart,
+    initialPlanId: initialPlanId,
   );
 }

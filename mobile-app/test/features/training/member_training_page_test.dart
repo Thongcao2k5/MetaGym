@@ -89,14 +89,14 @@ class _TrainingFixture implements MemberTrainingService {
   );
 
   @override
-  Future<TrainingPlan?> getActive() async {
+  Future<TrainingPlan?> getActive({String? weekStart}) async {
     loads++;
     if (failFirst && loads == 1) throw StateError('Không tải được giáo trình.');
     return empty ? null : active;
   }
 
   @override
-  Future<List<TrainingPlan>> getHistory() async => empty
+  Future<List<TrainingPlan>> getHistory({String? weekStart}) async => empty
       ? const []
       : [
           active,

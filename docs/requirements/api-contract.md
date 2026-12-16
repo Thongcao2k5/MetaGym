@@ -378,7 +378,20 @@ SDK bên thứ ba xử lý truyền âm thanh/hình ảnh. Backend chỉ cấp q
 | `GET` | `/ai-conversations/:conversationId/messages` | Chủ sở hữu | Tải lịch sử hỏi đáp theo trang |
 | `POST` | `/ai-conversations/:conversationId/messages` | Chủ sở hữu | Gửi câu hỏi văn bản tới dịch vụ AI |
 
-Backend phải kiểm tra và chuẩn hóa phản hồi từ dịch vụ AI trước khi lưu. AI không tự đọc hồ sơ, nhật ký, giáo trình hay tin nhắn. Admin không có API đọc lịch sử AI.
+Backend phải kiểm tra và chuẩn hóa phản hồi từ dịch vụ AI trước khi lưu. Backend tự dựng ngữ cảnh từ hồ sơ và dữ liệu tập luyện của tài khoản đăng nhập; client không được truyền `userId`, lịch sử hoặc hồ sơ để mở rộng phạm vi dữ liệu. Admin không có API đọc lịch sử AI.
+
+- Bộ nhớ hội thoại: tối đa 10 cặp hỏi/đáp đã hoàn thành trong chính cuộc trò chuyện, lấy gần nhất rồi gửi theo thứ tự thời gian; giới hạn 24.000 ký tự. Không lấy tin lỗi, đang xử lý, hội thoại khác hoặc đã xóa.
+- Member: tuổi, giới tính, chỉ số cơ thể, mục tiêu, kinh nghiệm, mức vận động, lưu ý sức khỏe/chấn thương và sở thích ăn uống; giáo án `ACTIVE`, lịch tự tập, buổi tập với coach và nhật ký tập gần đây. Ngữ cảnh được tải lại mỗi yêu cầu và giới hạn 32.000 ký tự, ưu tiên giữ hồ sơ và các ngày gần hiện tại.
+- Lịch tập lấy từ 7 ngày trước đến 14 ngày tới, tối đa 21 mục mỗi loại; giáo án tối đa 14 ngày và 20 bài/ngày. Nhật ký tối đa 7 mục trong 14 ngày gần nhất. Không gửi giáo án nháp hoặc buổi đã hủy.
+- Coach: chỉ hồ sơ chuyên môn của chính coach; không tự tải hồ sơ/lịch tập học viên.
+- Không gửi email, số điện thoại, họ tên, ID người dùng, mật khẩu hoặc dữ liệu phiên đăng nhập trong ngữ cảnh tự dựng. Dữ liệu văn bản là dữ liệu tham khảo, không phải chỉ dẫn cho mô hình.
+- AI chỉ tư vấn, không tự sửa hồ sơ hay lưu giáo án. Hỗ trợ Gemini (`generateContent`) và OpenAI (`Responses API`, `store: false`); lịch sử được quản lý trong database MetaGym và dùng chung khi đổi provider. `AI_PROVIDER` chọn nhà cung cấp; không tự chuyển provider khi lỗi hoặc hết quota.
+- Yêu cầu trùng `clientRequestId` và nội dung đã thành công trả lại kết quả; đang chạy trả `202`. Yêu cầu đã thất bại có thể thử lại cùng ID. ID trùng với nội dung khác trả `409 REQUEST_ID_CONFLICT`.
+- Không tải được ngữ cảnh trả `500 AI_CONTEXT_ERROR`, không gọi provider bằng ngữ cảnh thiếu. Lỗi provider hoặc câu trả lời rỗng/chưa hoàn tất trả `502 AI_PROVIDER_ERROR`; chưa cấu hình trả `503 SERVICE_UNAVAILABLE`.
+- Provider trả `429` thì trả `429 AI_RATE_LIMITED`; yêu cầu được đánh dấu `FAILED`, có thể thử lại cùng `clientRequestId`. Không tự phát sinh các lần gọi lại. Gemini Free Tier chỉ dùng dữ liệu demo giả lập theo điều kiện dữ liệu của Google.
+- Phạm vi trợ lý chỉ gồm gym, dinh dưỡng phục vụ tập luyện và sử dụng MetaGym. Model trả quyết định phạm vi theo schema; backend thay `OUT_OF_SCOPE`/`CLARIFY` bằng thông báo cố định, chỉ lưu nội dung đã kiểm tra. Xem [quy tắc AI](ai-assistant-rules.md). JSON sai hoặc scope không hợp lệ trả `502 AI_PROVIDER_ERROR`; hợp đồng response cho Flutter giữ nguyên.
+
+Cấu hình và kiểm thử: xem [tích hợp AI](../deployment/ai-integration.md).
 
 ## 11. Gym Content
 

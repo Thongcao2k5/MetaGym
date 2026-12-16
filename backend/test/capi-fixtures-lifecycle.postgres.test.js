@@ -15,9 +15,12 @@ import pg from 'pg';
 
 import { createStructuredNutritionRouter } from '../src/modules/nutrition/structured-nutrition.routes.js';
 import { createTrainingRouter } from '../src/modules/training/training.routes.js';
+import { createWeeklyPlansRouter } from '../src/modules/training/weekly-plans.routes.js';
 import { redeemLoyaltyReward } from '../src/services/loyalty.js';
 
 const execFileAsync = promisify(execFile);
+import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const backendDir = fileURLToPath(new URL('..', import.meta.url));
 const secret = 'capi-fixture-lifecycle-pg-secret-32chars';
@@ -158,6 +161,7 @@ test(
     const app = express();
     app.use(express.json());
     app.use('/api/v1', createTrainingRouter({ database, jwtSecret: secret }));
+    app.use('/api/v1', createWeeklyPlansRouter({ database, jwtSecret: secret }));
     app.use('/api/v1', createStructuredNutritionRouter({ database, jwtSecret: secret }));
     const server = app.listen(0, '127.0.0.1');
     await new Promise((resolve) => server.once('listening', resolve));
@@ -235,37 +239,64 @@ test(
     const gainStudent = fullSeed1.members.find((m) => m.email === 'gain@coachtest.metagym.local');
     const coachToken = tokenFor(coachId, 'COACH');
 
-    const savePlanRes = await fetch(`${baseUrl}/coach/members/${newStudent.id}/training-plans/current`, {
+    const currentWeek = resolveCurrentWeekStart();
+    const savePlanDraftRes = await fetch(`${baseUrl}/coach/members/${newStudent.id}/weekly-plans/draft`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${coachToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: 'Runtime Random UUID Plan',
-        goal: 'A2 test',
-        days: [
-          {
-            dayNumber: 1,
-            title: 'Runtime Day',
-            exercises: [
-              { exerciseId: controlExerciseId, displayOrder: 1, sets: 3, reps: '12' },
-            ],
-            meals: [
-              { displayOrder: 1, mealType: 'LUNCH', scheduledTime: '12:00', title: 'Runtime Random Meal' },
-            ],
-          },
-        ],
+        kind: 'TRAINING',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Runtime Random UUID Plan',
+          goal: 'A2 test',
+          days: [
+            {
+              dayNumber: 1,
+              title: 'Runtime Day',
+              exercises: [
+                { exerciseId: controlExerciseId, displayOrder: 1, sets: 3, reps: '12' },
+              ],
+              meals: [
+                { displayOrder: 1, mealType: 'LUNCH', scheduledTime: '12:00', title: 'Runtime Random Meal' },
+              ],
+            },
+          ],
+        },
       }),
+    });
+    assert.equal(savePlanDraftRes.status, 200);
+    const savePlanDraftJson = await savePlanDraftRes.json();
+    const savePlanRes = await fetch(`${baseUrl}/coach/weekly-plan-drafts/${savePlanDraftJson.data.draft.id}/publish`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${coachToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 1, idempotencyKey: `capi-fix-plan-${newStudent.id}` }),
     });
     assert.equal(savePlanRes.status, 200);
 
     const foodRow = (await database.query(`SELECT id FROM nutrition_foods WHERE id::text LIKE 'c0ac2026-%' LIMIT 1`)).rows[0];
-    const saveMealRes = await fetch(`${baseUrl}/coach/meal-plans/${gainStudent.id}`, {
+    const saveMealDraftRes = await fetch(`${baseUrl}/coach/members/${gainStudent.id}/weekly-plans/draft`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${coachToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        title: 'Runtime Meal Plan V2',
-        notes: 'A2 runtime guide revision test',
-        items: [{ day: 1, meal: 'DINNER', foodId: foodRow.id, grams: 200 }],
+        kind: 'NUTRITION',
+        weekStart: currentWeek,
+        expectedDraftId: null,
+        baselinePublishedId: null,
+        payload: {
+          title: 'Runtime Meal Plan V2',
+          notes: 'A2 runtime guide revision test',
+          items: [{ day: 1, meal: 'DINNER', foodId: foodRow.id, grams: 200 }],
+        },
       }),
+    });
+    assert.equal(saveMealDraftRes.status, 200);
+    const saveMealDraftJson = await saveMealDraftRes.json();
+    const saveMealRes = await fetch(`${baseUrl}/coach/weekly-plan-drafts/${saveMealDraftJson.data.draft.id}/publish`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${coachToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 1, idempotencyKey: `capi-fix-meal-${gainStudent.id}` }),
     });
     assert.equal(saveMealRes.status, 200);
 
