@@ -26,7 +26,7 @@ test('Groq training fits a populated catalog without losing safety, IDs or curre
   assert.equal(result.scope, 'CLARIFY');
   assert.deepEqual(sent.student, context.student);
   assert.deepEqual(sent.catalog.map(c => [c.id, c.name, c.safetyNotes]),
-    context.catalog.map(c => [c.id, c.name, c.safetyNotes]));
+    context.catalog.map((c, i) => [`E${i + 1}`, c.name, c.safetyNotes]));
   assert.deepEqual(context, original);
 });
 
@@ -70,7 +70,7 @@ test('Groq regenerates GYM with a missing plan and stops after three invalid gen
   await assert.rejects(createAiNutritionDrafterFromEnv(env, async () => {
     calls++;
     return response({ scope: 'GYM', answer: 'Đã tạo', plan: null });
-  })({ content: 'Tạo thực đơn' }), /GROQ_JSON_GENERATION_FAILED/);
+  })({ content: 'Tạo thực đơn' }), error => error.apiCode === 'AI_INVALID_OUTPUT' && error.status === 502);
   assert.equal(calls, 3);
 });
 

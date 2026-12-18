@@ -3,7 +3,10 @@ import { AI_DOMAIN_INSTRUCTIONS, AI_SCOPE_GEMINI_SCHEMA, AI_SCOPE_JSON_SCHEMA,
   parseAiScopedResponse } from '../modules/communication/ai-policy.js';
 import { COACH_AI_PLAN_INSTRUCTIONS, COACH_AI_PLAN_JSON_SCHEMA, COACH_AI_PLAN_GEMINI_SCHEMA,
   parseCoachAiPlanResponse } from '../modules/communication/coach-ai-plan-contract.js';
-import { isTransientAiError, withAiRetry } from './ai-retry.js';
+import { groqRateLimitDelayMs, isTransientAiError, withAiRetry } from './ai-retry.js';
+import { derivePlanRequirements, validatePlanRequirements } from '../modules/communication/coach-ai-plan-requirements.js';
+import { validateAiPlanWithinWeek } from '../modules/communication/coach-ai-plan-contract.js';
+import { validateAiNutritionWithinWeek } from '../modules/communication/coach-ai-nutrition-contract.js';
 
 const requestTimeoutMs = 15_000;
 
@@ -177,6 +180,36 @@ function groqStrictSchema(schema) {
   return result;
 }
 
+// Short opaque references reduce UUID copying errors and prompt tokens. Only
+// exact references from this request are resolved; never match an invented name.
+function groqPlanCatalog(question, schema) {
+  const kind = schema === COACH_AI_PLAN_JSON_SCHEMA ? 'TRAINING'
+    : schema === COACH_AI_NUTRITION_JSON_SCHEMA ? 'NUTRITION' : null;
+  const catalog = question.context?.catalog;
+  const outputSchema = groqStrictSchema(schema);
+  if (!kind || !Array.isArray(catalog) || !catalog.length) return { question, outputSchema, kind };
+  const ids = new Map(catalog.map((item, index) => [`${kind === 'TRAINING' ? 'E' : 'F'}${index + 1}`, item.id]));
+  const refs = new Map([...ids].map(([ref, id]) => [id, ref]));
+  const property = kind === 'TRAINING' ? 'exerciseId' : 'foodId';
+  const planSchema = outputSchema.properties.plan.anyOf.find(item => item.type === 'object');
+  const itemSchema = kind === 'TRAINING' ? planSchema.properties.days.items.properties.exercises.items
+    : planSchema.properties.items.items;
+  itemSchema.properties[property] = { type: 'string', enum: [...ids.keys()] };
+  const current = structuredClone(question.context.student?.currentPlan ?? null);
+  if (kind === 'TRAINING') for (const day of current?.days ?? []) {
+    for (const exercise of day.exercises ?? []) exercise.exerciseId = refs.get(exercise.exerciseId) ?? exercise.exerciseId;
+  }
+  else for (const item of current?.items ?? []) item.foodId = refs.get(item.foodId) ?? item.foodId;
+  return {
+    kind, outputSchema, ids, property,
+    names: new Map(catalog.map(item => [refs.get(item.id), item.name])),
+    question: { ...question, context: { ...question.context,
+      ...(question.context.student ? { student: { ...question.context.student, currentPlan: current } } : {}),
+      catalog: catalog.map(({ instructions, ...item }) => ({ ...item, id: refs.get(item.id) })),
+    } },
+  };
+}
+
 function createGroqResponder({ apiKey, model, maxOutputTokens,
   maxInputChars, fetchImpl, instructions = aiInstructions,
   schema = AI_SCOPE_JSON_SCHEMA, parse = parseAiScopedResponse }) {
@@ -185,15 +218,31 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
     // of them with a weekly plan exceeds Groq's free-tier input quota. Preserve
     // every catalog ID/name, safety note, health profile and existing plan.
     const context = question.context;
-    const compactQuestion = schema === COACH_AI_PLAN_JSON_SCHEMA && Array.isArray(context?.catalog)
-      ? { ...question, context: { ...context, catalog: context.catalog.map(
-        ({ instructions, ...exercise }) => exercise,
-      ) } } : question;
-    const messages = aiInput(compactQuestion);
+    const prepared = groqPlanCatalog(question, schema);
+    const { kind } = prepared;
+    const requirements = kind ? context?.planRequirements
+      ?? derivePlanRequirements(question.content, kind, context?.focusSingleWeekday) : null;
+    // Ask rather than fabricate a daily energy prescription. A follow-up target
+    // stays in Coach task.instructions and is validated on the next generation.
+    if (kind === 'NUTRITION' && context?.catalog?.length && !requirements.dailyKcal
+      && !requirements.focusSingleWeekday) {
+      return { scope: 'CLARIFY', answer: 'Coach muốn đặt mục tiêu bao nhiêu kcal mỗi ngày cho học viên? Mình sẽ dùng mục tiêu bạn xác nhận và năng lượng thực phẩm trong app để lên khẩu phần; không tự suy ra từ bệnh nền.', plan: null,
+        provider: 'GROQ', modelName: model };
+    }
+    const messages = aiInput(prepared.question);
     assertPromptBudget(messages, instructions, maxInputChars);
     let repairJson = false;
+    let correction = '';
+    let attempts = 0;
     const groqFetch = async (url, options) => {
       const response = await fetchImpl(url, options);
+      if (response.status === 429 && !response.headers?.get('retry-after')) {
+        const retryAfterMs = groqRateLimitDelayMs(response.headers);
+        if (retryAfterMs !== undefined) {
+          await response.body?.cancel().catch(() => {});
+          throw Object.assign(new Error('UPSTREAM_HTTP_429'), { status: 429, retryAfterMs });
+        }
+      }
       if (response.status === 400) {
         const body = await response.clone().json().catch(() => null);
         if (body?.error?.code === 'json_validate_failed') {
@@ -207,7 +256,11 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
     };
     try {
       return await withAiRetry(async (timeoutMs) => {
-        const attemptInstructions = instructions + (repairJson
+        attempts++;
+        const attemptInstructions = instructions + (prepared.ids
+          ? '\nDùng đúng mã ngắn E1/E2 hoặc F1/F2 trong catalog làm exerciseId/foodId. Server tự ánh xạ sang ID app; không xuất UUID hoặc tên thay mã.' : '')
+          + (requirements ? `\nRàng buộc từ Coach: ${JSON.stringify(requirements)}. Ngày nghỉ không được thêm vào days như buổi tập. Với thực đơn, tự tính mỗi ngày bằng tổng grams × kcalPer100g / 100; đủ các ngày/bữa yêu cầu, trong ±10% mục tiêu. Nếu không đáp ứng được bằng catalog, trả CLARIFY và plan null, hỏi rõ phần thiếu.` : '')
+          + (correction ? `\nTạo lại đề xuất để sửa lỗi đã kiểm tra: ${correction}` : '') + (repairJson
           ? '\nTạo lại JSON đúng schema. dayNumber, sets, restSeconds, day và grams là số nguyên JSON, không phải chuỗi. Mảng chỉ có object đúng schema, không thêm chuỗi rỗng; mỗi dayNumber chỉ xuất hiện một lần. Với scope GYM phải có plan là object; thiếu dữ liệu thì CLARIFY và plan null. Không đổi yêu cầu hoặc dữ liệu của Coach.'
           : '');
         assertPromptBudget(messages, attemptInstructions, maxInputChars);
@@ -217,7 +270,7 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
             ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
             messages: [{ role: 'system', content: attemptInstructions }, ...messages],
             response_format: { type: 'json_schema', json_schema: {
-              name: 'metagym_answer', strict: true, schema: groqStrictSchema(schema),
+              name: 'metagym_answer', strict: true, schema: prepared.outputSchema,
             } },
           }, apiKey, timeoutMs);
         const choice = payload.choices?.[0];
@@ -226,10 +279,73 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
           throw new Error('AI_RESPONSE_INCOMPLETE');
         }
         let parsed;
-        try { parsed = parse(choice.message.content); }
+        try {
+          let value = choice.message.content;
+          if (prepared.ids) {
+            value = JSON.parse(value);
+            const items = kind === 'TRAINING'
+              ? (Array.isArray(value?.plan?.days) ? value.plan.days.flatMap(day => Array.isArray(day?.exercises) ? day.exercises : []) : [])
+              : value?.plan?.items;
+            if (Array.isArray(items)) for (const item of items) {
+              if (item && typeof item === 'object' && prepared.ids.has(item[prepared.property])) {
+                item[prepared.property] = prepared.ids.get(item[prepared.property]);
+              }
+            }
+            // Opaque references are transport details, never product copy.
+            const displayText = text => typeof text === 'string'
+              ? text.replace(/\b[EF][1-9]\d*\b/g, ref => prepared.names.get(ref) ?? ref) : text;
+            if (value && typeof value === 'object') value.answer = displayText(value.answer);
+            if (value?.plan && typeof value.plan === 'object') {
+              for (const key of ['title', 'goal', 'notes']) if (key in value.plan) value.plan[key] = displayText(value.plan[key]);
+              if (Array.isArray(value.plan.days)) for (const day of value.plan.days) {
+                if (!day || typeof day !== 'object') continue;
+                for (const key of ['title', 'notes']) if (key in day) day[key] = displayText(day[key]);
+                if (Array.isArray(day.exercises)) for (const exercise of day.exercises) {
+                  if (exercise && typeof exercise === 'object' && 'notes' in exercise) exercise.notes = displayText(exercise.notes);
+                }
+              }
+            }
+          }
+          parsed = parse(value);
+          if (kind && parsed.scope === 'GYM' && context?.catalog?.length) {
+            const allowed = new Set(context.catalog.map(item => item.id));
+            const items = kind === 'TRAINING' ? parsed.plan.days.flatMap(day => day.exercises) : parsed.plan.items;
+            if (items.some(item => !allowed.has(item[prepared.property]))) {
+              correction = 'CATALOG_ID: chỉ chọn mã chính xác có trong catalog.';
+              throw new Error('GROQ_PLAN_VALIDATION_FAILED');
+            }
+            if (context.targetWeekStart) {
+              if (kind === 'TRAINING') validateAiPlanWithinWeek(parsed.plan, context.targetWeekStart);
+              else validateAiNutritionWithinWeek(parsed.plan, context.targetWeekStart);
+            }
+            const issues = validatePlanRequirements(parsed.plan, { kind, requirements, catalog: context.catalog });
+            if (issues.length) {
+              correction = issues.slice(0, 8).join(' ');
+              throw new Error('GROQ_PLAN_VALIDATION_FAILED');
+            }
+          }
+        }
         catch (error) {
-          if (['NUTRITION_PLAN_REQUIRED', 'AI_PLAN_INVALID'].includes(error?.message)) {
+          if (['NUTRITION_PLAN_REQUIRED', 'NUTRITION_PLAN_INVALID', 'AI_PLAN_INVALID'].includes(error?.message)
+            || (kind && (error?.name === 'ZodError' || error instanceof SyntaxError
+              || error?.message?.startsWith('AI_PLAN_') || error?.message === 'GROQ_PLAN_VALIDATION_FAILED'))) {
             repairJson = true;
+            const schemaIssues = error?.name === 'ZodError' ? error.issues.slice(0, 8).map(issue => ({
+              code: issue.code,
+              path: issue.path.filter(key => typeof key === 'number' || [
+                'scope', 'answer', 'plan', 'weekStart', 'title', 'goal', 'notes', 'days',
+                'dayNumber', 'scheduledDate', 'exercises', 'exerciseId', 'sets', 'reps',
+                'restSeconds', 'items', 'day', 'meal', 'foodId', 'grams',
+              ].includes(key)).join('.'),
+              ...(issue.minimum !== undefined ? { minimum: issue.minimum } : {}),
+              ...(issue.maximum !== undefined ? { maximum: issue.maximum } : {}),
+              ...(issue.expected ? { expected: issue.expected } : {}),
+            })) : undefined;
+            if (schemaIssues) correction = `SCHEMA: ${JSON.stringify(schemaIssues)}. Sửa kiểu dữ liệu/giới hạn, không ép kiểu hoặc giữ output lỗi.`;
+            console.warn(JSON.stringify({ event: 'groq_output_rejected', model, kind, attempt: attempts,
+              ...(schemaIssues ? { schemaIssues } : {}),
+              failure: error?.message === 'GROQ_PLAN_VALIDATION_FAILED' ? 'PLAN_REQUIREMENTS'
+                : error?.name === 'ZodError' ? 'SCHEMA' : error instanceof SyntaxError ? 'JSON' : 'PLAN_STRUCTURE' }));
             throw new Error('GROQ_JSON_GENERATION_FAILED');
           }
           throw error;
@@ -243,6 +359,16 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
           || error?.message === 'GROQ_JSON_GENERATION_FAILED',
       });
     } catch (error) {
+      console.warn(JSON.stringify({ event: 'groq_request_failed', model, kind, attempts,
+        httpStatus: Number.isInteger(error?.status) ? error.status : null,
+        failure: error?.message === 'GROQ_JSON_GENERATION_FAILED' ? 'INVALID_OUTPUT'
+          : ['TimeoutError', 'AbortError'].includes(error?.name) ? 'TIMEOUT'
+          : error?.message === 'AI_RESPONSE_INCOMPLETE' ? 'INCOMPLETE' : 'UPSTREAM' }));
+      if (kind && error?.message === 'GROQ_JSON_GENERATION_FAILED') {
+        throw Object.assign(new Error('AI chưa tạo được giáo án hợp lệ sau các lần thử. Hãy thử lại hoặc bổ sung yêu cầu; chưa có giáo án nào được lưu.'), {
+          status: 502, apiCode: 'AI_INVALID_OUTPUT',
+        });
+      }
       if (error?.status === 413 && !error.apiCode) {
         throw Object.assign(new Error('Yêu cầu AI vượt giới hạn dữ liệu của nhà cung cấp. Hãy chia nhỏ yêu cầu hoặc giảm số ngày cần chỉnh.'), {
           status: 413, apiCode: 'AI_PROMPT_BUDGET_EXCEEDED',

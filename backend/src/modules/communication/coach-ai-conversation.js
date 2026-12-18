@@ -22,6 +22,7 @@ import {
   validateAiNutritionWithinWeek,
 } from './coach-ai-nutrition-contract.js';
 import { analyzeCoachWebIntent, formatAiWebReplyWithSources } from './ai-web-research.js';
+import { derivePlanRequirements } from './coach-ai-plan-requirements.js';
 
 export function workflowError(status, code, message, details = {}) {
   return Object.assign(new Error(message), { status, apiCode: code, details });
@@ -484,6 +485,7 @@ export async function resolveCoachPlanTurn({
         ...(singleDayTarget ? { focusSingleWeekday: singleDayTarget } : {}),
         student: { profile, currentPlan, previousWeekPlan },
         catalog,
+        planRequirements: derivePlanRequirements(instruction, kind, singleDayTarget),
         ...(research ? { webResearch: research } : {}),
       };
 

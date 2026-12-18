@@ -1,6 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
 const transientStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+export function groqRateLimitDelayMs(headers) {
+  const requestReset = headers?.get('x-ratelimit-remaining-requests') === '0';
+  const raw = headers?.get(requestReset ? 'x-ratelimit-reset-requests' : 'x-ratelimit-reset-tokens');
+  if (!raw || !/^(?:\d+(?:\.\d+)?(?:ms|s|m|h))+$/.test(raw)) return undefined;
+  const units = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+  const delay = [...raw.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)]
+    .reduce((sum, match) => sum + Number(match[1]) * units[match[2]], 0);
+  // Small clock/network margin; withAiRetry still enforces the shared deadline.
+  return Number.isFinite(delay) ? Math.ceil(delay) + 250 : undefined;
+}
 export function isTransientAiError(error) {
   return transientStatuses.has(error?.status)
     || ['TimeoutError', 'AbortError'].includes(error?.name)
