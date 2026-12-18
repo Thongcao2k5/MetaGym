@@ -99,3 +99,4 @@ test('nutrition query failures are not silently treated as an empty journal', as
     return { rows: [] };
   } }, { id: 'member', role: 'MEMBER' }), /Nutrition unavailable/);
 });
+test('nutrition log aggregate survives context trimming and never converts unknown calories to zero',async()=>{const database={query:async(sql)=>sql.includes('FROM meal_logs')?{rows:Array.from({length:100},(_,i)=>({date:'2026-12-18',mealName:'Synthetic',notes:'x'.repeat(500),calories:i===0?null:200}))}:{rows:[]}};const c=await loadAiUserContext(database,{id:'member',role:'MEMBER'},new Date('2026-12-18T12:00:00Z'));assert.ok(c.nutrition.entries.length<100);assert.deepEqual(c.nutrition.logSummary.days,[{date:'2026-12-18',recordedItems:100,knownCalories:19800,unknownCalories:1}]);assert.equal(c.nutrition.logSummary.queryLimitReached,true);});

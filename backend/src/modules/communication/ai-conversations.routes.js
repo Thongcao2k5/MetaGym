@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { createAuthentication } from '../users/users.routes.js';
 import { loadAiHistory, loadAiUserContext } from './ai-context.js';
+import { guardMemberNutritionReply } from './member-nutrition-evidence.js';
 import { scheduledWorkoutReply } from './ai-scheduled-workout.js';
 import {
   buildAiCacheKey,
@@ -848,6 +849,7 @@ export function createAiConversationsRouter({
           }
         }
       }
+      reply = guardMemberNutritionReply({ reply, question: content, context, history });
     } catch (error) {
       await markAttemptFailed(database, messageId, attemptToken);
       if (error?.apiCode) {

@@ -178,6 +178,16 @@ export async function loadAiUserContext(database, user, now = new Date()) {
   context.recentWorkouts = workouts.rows;
   const mealPlan = mealPlans.rows[0];
   context.nutrition = {
+    // Keep arithmetic for all fetched logs before individual detail rows are
+    // trimmed. These are recorded items, not proof of meals eaten/compliance.
+    logSummary: { queryLimitReached: meals.rows.length >= 100,
+      days: Object.values(meals.rows.reduce((days, item) => {
+        const day = days[item.date] ??= { date: item.date, recordedItems: 0, knownCalories: 0, unknownCalories: 0 };
+        day.recordedItems++;
+        if (item.calories == null) day.unknownCalories++;
+        else day.knownCalories += Number(item.calories);
+        return days;
+      }, {})) },
     activePlan: mealPlan ? { title: text(mealPlan.title, 150), content: text(mealPlan.content, 4000),
       items: nutritionItems(mealPlan.items) } : null,
     days: nutritionDays.rows.map((day) => ({ date: day.date,
