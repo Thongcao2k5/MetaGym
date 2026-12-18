@@ -191,8 +191,9 @@ function createGeminiResponder({ apiKey, model, maxOutputTokens, maxInputChars =
           maxOutputTokens,
           responseMimeType: 'application/json',
           responseSchema: geminiSchema,
-          // Keep demo chat responsive on the default model. Other models use their defaults.
-          ...(model.startsWith('gemini-3.8-flash') ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
+          // Bound reasoning latency on the supported Flash models. Custom models retain defaults.
+          ...(/^(?:gemini-3\.5-flash|gemini-3\.8-flash)(?:$|-)/.test(model)
+            ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
         },
       }, undefined, timeoutMs, { 'x-goog-api-key': apiKey });
       } catch (error) {
