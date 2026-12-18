@@ -3,9 +3,15 @@ import 'package:meta_gym_app/features/auth/data/auth_service.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 
 class AuthApi implements AuthService {
-  const AuthApi(this._client);
+  const AuthApi(
+    this._client, {
+    this.loginReceiveTimeout = defaultLoginReceiveTimeout,
+  });
+
+  static const Duration defaultLoginReceiveTimeout = Duration(seconds: 60);
 
   final ApiClient _client;
+  final Duration loginReceiveTimeout;
 
   @override
   Future<AuthSession> login({
@@ -15,6 +21,7 @@ class AuthApi implements AuthService {
     final result = await _client.post<AuthSession>(
       '/auth/sessions',
       body: {'email': email.trim(), 'password': password},
+      receiveTimeout: loginReceiveTimeout,
       decode: AuthSession.fromJson,
     );
     return result.data;

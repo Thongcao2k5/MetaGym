@@ -18,13 +18,15 @@ class ApiException implements Exception {
     this.code,
     this.statusCode,
     this.details = const {},
-  });
+    bool? isTimeout,
+  }) : isTimeout = isTimeout ?? (code == 'REQUEST_TIMEOUT');
 
   final ApiExceptionKind kind;
   final String message;
   final String? code;
   final int? statusCode;
   final Map<String, dynamic> details;
+  final bool isTimeout;
 
   factory ApiException.fromDio(DioException exception) {
     final statusCode = exception.response?.statusCode;
@@ -43,6 +45,9 @@ class ApiException implements Exception {
       _ => ApiExceptionKind.request,
     };
 
+    final isTimeout =
+        kind == ApiExceptionKind.network && _isTimeoutFailure(exception);
+
     final fallbackMessage = switch (kind) {
       ApiExceptionKind.network =>
         'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.',
@@ -57,17 +62,26 @@ class ApiException implements Exception {
       ApiExceptionKind.validation => 'Dữ liệu gửi lên không hợp lệ.',
       ApiExceptionKind.server =>
         'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.',
+      _ when statusCode == 429 =>
+        'Bạn đã thử quá nhiều lần. Vui lòng đợi một lát rồi thử lại.',
       _ => 'Yêu cầu không thể thực hiện.',
     };
 
+    final trimmedMessage = error.message?.trim();
+    final resolvedMessage =
+        kind == ApiExceptionKind.server ||
+            trimmedMessage == null ||
+            trimmedMessage.isEmpty
+        ? fallbackMessage
+        : error.message!;
+
     return ApiException(
       kind: kind,
-      message: kind == ApiExceptionKind.server
-          ? fallbackMessage
-          : error.message ?? fallbackMessage,
-      code: error.code,
+      message: resolvedMessage,
+      code: error.code ?? (isTimeout ? 'REQUEST_TIMEOUT' : null),
       statusCode: statusCode,
       details: error.details,
+      isTimeout: isTimeout,
     );
   }
 
@@ -75,11 +89,18 @@ class ApiException implements Exception {
   String toString() => 'ApiException($kind, $code, $statusCode)';
 }
 
-bool _isNetworkFailure(DioException exception) {
+bool _isTimeoutFailure(DioException exception) {
   return switch (exception.type) {
     DioExceptionType.connectionTimeout ||
     DioExceptionType.sendTimeout ||
-    DioExceptionType.receiveTimeout ||
+    DioExceptionType.receiveTimeout => true,
+    _ => false,
+  };
+}
+
+bool _isNetworkFailure(DioException exception) {
+  if (_isTimeoutFailure(exception)) return true;
+  return switch (exception.type) {
     DioExceptionType.connectionError => true,
     DioExceptionType.unknown when exception.response == null => true,
     _ => false,

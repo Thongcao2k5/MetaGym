@@ -184,13 +184,16 @@ class WeeklyPlanApi {
 
   Future<void> updateCurrent(
     String memberId,
-    Map<String, dynamic> changes,
-  ) async {
+    Map<String, dynamic> changes, {
+    String? idempotencyKey,
+  }) async {
     await client.post(
       '/coach/members/$memberId/weekly-plans/current/update',
       body: {
         ...changes,
-        'idempotencyKey': 'update-${DateTime.now().microsecondsSinceEpoch}',
+        'idempotencyKey':
+            idempotencyKey ??
+            'update-${DateTime.now().microsecondsSinceEpoch}',
       },
       decode: WeeklyPlanPublishResult.fromJson,
     );

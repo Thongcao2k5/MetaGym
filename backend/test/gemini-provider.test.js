@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAiResponderFromEnv } from '../src/config/providers.js';
+import {
+  createAiNutritionDrafterFromEnv,
+  createAiPlanDrafterFromEnv,
+  createAiResponderFromEnv,
+} from '../src/config/providers.js';
+import { resolveCoachPlanTurn } from '../src/modules/communication/coach-ai-conversation.js';
 
 function success(extra = {}) {
   return { responseId: 'gemini-response-123',
@@ -42,7 +47,7 @@ test('Gemini sends profile and chronological chat with native model roles and he
     selfTraining: [{ title: 'Buổi lưng hôm nay' }] };
   const result = await responder({ content: 'Tăng cơ', context, history });
   assert.equal(request.url,
-    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
   assert.equal(request.options.headers['x-goog-api-key'], 'gemini-secret');
   assert.equal(request.options.headers.authorization, undefined);
   assert.ok(request.options.signal instanceof AbortSignal);
@@ -64,10 +69,102 @@ test('Gemini sends profile and chronological chat with native model roles and he
   assert.equal(request.body.generationConfig.candidateCount, 1);
   assert.equal(request.body.generationConfig.responseMimeType, 'application/json');
   assert.deepEqual(request.body.generationConfig.responseSchema.required, ['scope', 'answer']);
-  assert.deepEqual(request.body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  assert.equal(request.body.generationConfig.thinkingConfig, undefined);
   assert.deepEqual(result, { content: 'Tập vừa sức.\nGiữ đúng kỹ thuật.',
-    provider: 'GEMINI', modelName: 'gemini-3.8-flash', providerRequestId: 'gemini-response-123',
+    provider: 'GEMINI', modelName: 'gemini-3.5-flash', providerRequestId: 'gemini-response-123',
     inputTokens: 120, outputTokens: 40, safetyCategory: 'GYM' });
+});
+
+test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MODEL to gemini-3.5-flash without LOW thinkingConfig', async () => {
+  for (const modelEnv of [undefined, '', '   ', 'models/gemini-3.5-flash', '  models/gemini-3.5-flash  ']) {
+    let request;
+    const responder = createAiResponderFromEnv({
+      GEMINI_API_KEY: 'key',
+      ...(modelEnv !== undefined ? { GEMINI_MODEL: modelEnv } : {}),
+    }, async (url, options) => {
+      request = { url, body: JSON.parse(options.body) };
+      return json(success());
+    });
+    const result = await responder({ content: 'Tư vấn lịch tập 3 buổi/tuần' });
+    assert.equal(request.url,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
+    assert.equal(request.body.generationConfig.maxOutputTokens, 6000);
+    assert.equal(request.body.generationConfig.thinkingConfig, undefined);
+    assert.equal(result.modelName, 'gemini-3.5-flash');
+  }
+});
+
+test('Gemini explicit gemini-3.8-flash override retains LOW thinkingConfig and 2000 default budget', async () => {
+  let body;
+  const responder = createAiResponderFromEnv({
+    GEMINI_API_KEY: 'key',
+    GEMINI_MODEL: 'models/gemini-3.8-flash',
+  }, async (url, options) => {
+    assert.match(url, /\/gemini-3\.8-flash:generateContent$/);
+    body = JSON.parse(options.body);
+    return json(success());
+  });
+  const result = await responder({ content: 'Tập thế nào?' });
+  assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  assert.equal(body.generationConfig.maxOutputTokens, 2000);
+  assert.equal(result.modelName, 'gemini-3.8-flash');
+});
+
+test('AI_MAX_OUTPUT_TOKENS and AI_PLAN_MAX_OUTPUT_TOKENS remain independent across chat and plan/nutrition drafters', async () => {
+  const configs = [];
+  const env = {
+    AI_PROVIDER: 'gemini',
+    GEMINI_API_KEY: 'key',
+    AI_MAX_OUTPUT_TOKENS: '1024',
+    AI_PLAN_MAX_OUTPUT_TOKENS: '4096',
+  };
+  const captureFetch = (payload) => async (_url, options) => {
+    configs.push(JSON.parse(options.body).generationConfig.maxOutputTokens);
+    return json({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(payload) }] } }],
+    });
+  };
+
+  await createAiResponderFromEnv(env, captureFetch({ scope: 'GYM', answer: 'Chat ok' }))({ content: 'Chat' });
+  await createAiPlanDrafterFromEnv(env, captureFetch({
+    scope: 'GYM',
+    answer: 'Plan ok',
+    plan: {
+      title: 'Tăng cơ',
+      goal: 'Tăng cơ',
+      days: [{
+        dayNumber: 1,
+        title: 'Ngực',
+        notes: 'Khởi động',
+        exercises: [{
+          exerciseId: '11111111-1111-4111-8111-111111111111',
+          sets: 3,
+          reps: '10',
+          restSeconds: 60,
+          notes: 'Chậm',
+        }],
+      }],
+    },
+  }))({ content: 'Plan' });
+  await createAiNutritionDrafterFromEnv(
+    { ...env, AI_PLAN_MAX_OUTPUT_TOKENS: '8000' },
+    captureFetch({
+      scope: 'GYM',
+      answer: 'Nutrition ok',
+      plan: {
+        title: 'Thực đơn',
+        notes: 'Đủ đạm',
+        items: [{
+          day: 1,
+          meal: 'LUNCH',
+          foodId: '22222222-2222-4222-8222-222222222222',
+          grams: 150,
+        }],
+      },
+    }),
+  )({ content: 'Nutrition' });
+
+  assert.deepEqual(configs, [1024, 4096, 6000]);
 });
 
 test('explicit provider selection never falls back to OpenAI when Gemini lacks a key', () => {
@@ -111,61 +208,150 @@ test('Gemini supports custom model IDs without imposing default-model thinking s
   assert.equal(answer.outputTokens, undefined);
 });
 
-test('Gemini rejects blocked, unfinished, empty and thought-only responses', async () => {
+test('Gemini rejects blocked, unfinished, empty, thought-only and invalid JSON responses without retrying', async () => {
   const candidate = success().candidates[0];
-  for (const payload of [
-    {}, { candidates: [] }, { error: { code: 400 } },
-    success({ promptFeedback: { blockReason: 'SAFETY' } }),
-    ...['MAX_TOKENS', 'SAFETY', 'RECITATION', undefined].map((finishReason) => success({
-      candidates: [{ ...candidate, finishReason }],
-    })),
-    success({ candidates: [{ ...candidate, safetyRatings: [{ blocked: true }] }] }),
-    success({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: ' ' }] } }] }),
-    success({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Hidden', thought: true }] } }] }),
+  for (const [responseFactory, expectedError] of [
+    [() => json({}), /AI_RESPONSE_INCOMPLETE/],
+    [() => json({ candidates: [] }), /AI_RESPONSE_INCOMPLETE/],
+    [() => json({ error: { code: 400 } }), /AI_RESPONSE_INCOMPLETE/],
+    [() => json(success({ promptFeedback: { blockReason: 'SAFETY' } })), /AI_RESPONSE_INCOMPLETE/],
+    ...['MAX_TOKENS', 'SAFETY', 'RECITATION', undefined].map((finishReason) => [
+      () => json(success({ candidates: [{ ...candidate, finishReason }] })),
+      /AI_RESPONSE_INCOMPLETE/,
+    ]),
+    [() => json(success({ candidates: [{ ...candidate, safetyRatings: [{ blocked: true }] }] })), /AI_RESPONSE_INCOMPLETE/],
+    [() => json(success({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: ' ' }] } }] })), /AI_RESPONSE_INCOMPLETE/],
+    [() => json(success({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Hidden', thought: true }] } }] })), /AI_RESPONSE_INCOMPLETE/],
+    [() => json(success({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{not-valid-json' }] } }] })), /AI_SCOPE_INVALID/],
+    [() => new Response('not-json-body', { status: 200, headers: { 'content-type': 'application/json' } }), SyntaxError],
   ]) {
-    const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'key' }, async () => json(payload));
-    await assert.rejects(() => responder({ content: 'Test' }), /AI_RESPONSE_INCOMPLETE/);
+    let calls = 0;
+    const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'key' }, async () => {
+      calls += 1;
+      return responseFactory();
+    });
+    await assert.rejects(() => responder({ content: 'Test' }), expectedError);
+    assert.equal(calls, 1);
   }
 });
 
 test('Gemini quota and upstream errors retain status without exposing upstream details or credentials', async () => {
   for (const status of [429, 403, 503]) {
     const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'private-key' },
-      async () => json({ error: { message: 'private provider details' } }, status));
+      async () => new Response(JSON.stringify({ error: { message: 'private provider details private-key' } }), {
+        status,
+        headers: { 'content-type': 'application/json', ...(status === 429 || status === 503 ? { 'retry-after': '120' } : {}) },
+      }));
     await assert.rejects(() => responder({ content: 'Test' }), (error) => {
       assert.equal(error.status, status);
       assert.equal(error.message, `UPSTREAM_HTTP_${status}`);
+      assert.doesNotMatch(error.message, /private-key|private provider details/);
       return true;
     });
   }
 });
 
-test('Gemini retries 503 and transport timeout then returns one parsed response', async () => {
-  for (const failure of [() => json({},503), () => { throw new DOMException('slow','TimeoutError'); }]) {
-    let calls=0;
-    const responder=createAiResponderFromEnv({GEMINI_API_KEY:'key',GEMINI_MODEL:'gemini-3.5-flash'},async()=>{
-      if (++calls===1) return failure();
+test('Gemini retries 429, 503, network disconnect and transport timeout then returns one parsed response', async () => {
+  for (const failure of [
+    () => new Response('{}', { status: 429, headers: { 'retry-after': '0' } }),
+    () => new Response('{}', { status: 503, headers: { 'retry-after': '0' } }),
+    () => { throw new TypeError('fetch failed'); },
+    () => { throw new DOMException('slow', 'TimeoutError'); },
+  ]) {
+    let calls = 0;
+    const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'key' }, async () => {
+      if (++calls === 1) return failure();
       return json(success());
     });
-    const result=await responder({content:'Đánh giá dinh dưỡng trong app'});
-    assert.equal(calls,2); assert.equal(result.provider,'GEMINI');
-    assert.equal(result.modelName,'gemini-3.5-flash');
+    const result = await responder({ content: 'Đánh giá dinh dưỡng trong app' });
+    assert.equal(calls, 2);
+    assert.equal(result.provider, 'GEMINI');
+    assert.equal(result.modelName, 'gemini-3.5-flash');
   }
 });
 
-test('Gemini honors Retry-After seconds and HTTP dates without waiting beyond the generation budget', async () => {
-  for (const retryAfter of ['120', new Date(Date.now()+120000).toUTCString()]) {
-    let calls=0;
-    const responder=createAiResponderFromEnv({GEMINI_API_KEY:'private-key'},async()=>{
-      calls++;
-      return new Response('private upstream detail',{status:503,headers:{'retry-after':retryAfter}});
-    });
-    await assert.rejects(responder({content:'Hướng dẫn tập luyện'}),error=>{
-      assert.equal(error.status,503);
-      assert.ok(error.retryAfterMs>90000);
-      assert.equal(error.message,'UPSTREAM_HTTP_503');
-      return true;
-    });
-    assert.equal(calls,1);
+test('Gemini honors Retry-After seconds and HTTP dates on 429 and 503 without exceeding the 90s budget', async () => {
+  for (const status of [429, 503]) {
+    for (const retryAfter of ['120', new Date(Date.now() + 120_000).toUTCString()]) {
+      let calls = 0;
+      const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'private-key' }, async () => {
+        calls++;
+        return new Response('private upstream detail', { status, headers: { 'retry-after': retryAfter } });
+      });
+      await assert.rejects(responder({ content: 'Hướng dẫn tập luyện' }), (error) => {
+        assert.equal(error.status, status);
+        assert.ok(error.retryAfterMs > 90_000);
+        assert.equal(error.message, `UPSTREAM_HTTP_${status}`);
+        return true;
+      });
+      assert.equal(calls, 1);
+    }
   }
+});
+
+test('resolveCoachPlanTurn and Gemini drafters have zero nested retry loops (<= 3 fetch calls)', async () => {
+  let trainingFetchCalls = 0;
+  let nutritionFetchCalls = 0;
+  const database = {
+    async query(sql) {
+      if (sql.includes('FROM coach_relationships')) {
+        return { rows: [{ id: 'rel-1', name: 'Học viên A', profile: { fitnessGoal: 'Tăng cơ' } }] };
+      }
+      if (sql.includes('FROM exercises')) {
+        return { rows: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Squat', instructions: '', safetyNotes: '' }] };
+      }
+      if (sql.includes('FROM nutrition_foods')) {
+        return { rows: [{ id: '22222222-2222-4222-8222-222222222222', name: 'Ức gà', kcalPer100g: 165 }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const aiPlanDrafter = createAiPlanDrafterFromEnv({ GEMINI_API_KEY: 'key' }, async () => {
+    trainingFetchCalls += 1;
+    return new Response('busy', { status: 503, headers: { 'retry-after': '120' } });
+  });
+  const aiNutritionDrafter = createAiNutritionDrafterFromEnv({ GEMINI_API_KEY: 'key' }, async () => {
+    nutritionFetchCalls += 1;
+    return new Response('quota', { status: 429, headers: { 'retry-after': '120' } });
+  });
+
+  await assert.rejects(() => resolveCoachPlanTurn({
+    database,
+    authUser: { id: 'coach-1', role: 'COACH' },
+    content: 'Tạo giáo án tập luyện tuần này',
+    previousTask: {
+      kind: 'TRAINING',
+      memberId: 'member-1',
+      weekStart: '2026-12-14',
+      mode: 'CREATE',
+      instructions: [],
+    },
+    aiPlanDrafter,
+    aiNutritionDrafter,
+  }), { status: 503, message: 'UPSTREAM_HTTP_503' });
+  assert.equal(trainingFetchCalls, 1);
+
+  let capCalls = 0;
+  const boundedResponder = createAiResponderFromEnv({ GEMINI_API_KEY: 'key' }, async () => {
+    capCalls += 1;
+    return new Response('quota', { status: 429, headers: { 'retry-after': '0' } });
+  });
+  await assert.rejects(() => boundedResponder({ content: 'Hỏi' }), { status: 429, message: 'UPSTREAM_HTTP_429' });
+  assert.equal(capCalls, 3);
+
+  await assert.rejects(() => resolveCoachPlanTurn({
+    database,
+    authUser: { id: 'coach-1', role: 'COACH' },
+    content: 'Tạo thực đơn tuần này',
+    previousTask: {
+      kind: 'NUTRITION',
+      memberId: 'member-1',
+      weekStart: '2026-12-14',
+      mode: 'CREATE',
+      instructions: [],
+    },
+    aiPlanDrafter,
+    aiNutritionDrafter,
+  }), { status: 429, message: 'UPSTREAM_HTTP_429' });
+  assert.equal(nutritionFetchCalls, 1);
 });

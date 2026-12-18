@@ -234,7 +234,7 @@ class AiAnswerResult {
       throw const FormatException('Phản hồi AI chưa hoàn tất.');
     }
     return AiAnswerResult(
-      requestId: json['requestId'] as String,
+      requestId: (json['requestId'] ?? json['clientRequestId']) as String,
       status: status,
       reply: reply == null ? null : AiReply.fromJson(reply),
     );

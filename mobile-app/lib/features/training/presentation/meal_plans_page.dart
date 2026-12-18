@@ -110,6 +110,9 @@ class _MealPlansPageState extends State<MealPlansPage> {
   bool _allowImmediatePop = false;
   String? _publishKeyDraftToken;
   String? _publishIdempotencyKey;
+  String? _currentUpdateFingerprint;
+  String? _currentUpdateIdempotencyKey;
+  int _currentUpdateKeySeq = 0;
 
   List<CoachRecord> _plans = [];
   List<CoachRecord> _foods = [];
@@ -964,8 +967,29 @@ class _MealPlansPageState extends State<MealPlansPage> {
           useSolidGlassFallback: widget.useSolidGlassFallback,
         );
         if (!mounted || confirmed != true) return;
+        final fingerprint = jsonEncode(changes);
+        if (_currentUpdateFingerprint != fingerprint ||
+            _currentUpdateIdempotencyKey == null) {
+          _currentUpdateFingerprint = fingerprint;
+          _currentUpdateIdempotencyKey =
+              'update-${DateTime.now().microsecondsSinceEpoch}-${++_currentUpdateKeySeq}';
+        }
         setState(() => _busy = true);
-        await weeklyApi.updateCurrent(memberId, changes);
+        try {
+          await weeklyApi.updateCurrent(
+            memberId,
+            changes,
+            idempotencyKey: _currentUpdateIdempotencyKey,
+          );
+        } on ApiException catch (e) {
+          if (e.statusCode == 409 && e.code == 'IDEMPOTENCY_KEY_CONFLICT') {
+            _currentUpdateFingerprint = null;
+            _currentUpdateIdempotencyKey = null;
+          }
+          rethrow;
+        }
+        _currentUpdateFingerprint = null;
+        _currentUpdateIdempotencyKey = null;
         if (!mounted) return;
         _savedAtLeastOnce = true;
         WeeklyPlanCache.instance.invalidateMemberKind(

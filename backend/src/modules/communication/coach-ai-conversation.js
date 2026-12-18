@@ -21,7 +21,7 @@ import {
   parseCoachAiNutritionResponse,
   validateAiNutritionWithinWeek,
 } from './coach-ai-nutrition-contract.js';
-import { formatAiWebReply, planAiWebQuery } from './ai-web-research.js';
+import { analyzeCoachWebIntent, formatAiWebReplyWithSources } from './ai-web-research.js';
 
 export function workflowError(status, code, message, details = {}) {
   return Object.assign(new Error(message), { status, apiCode: code, details });
@@ -375,16 +375,18 @@ export async function resolveCoachPlanTurn({
 
   let research = null;
   const instruction = task.instructions.join('\n').slice(-18_000);
-  const query = planAiWebQuery(instruction);
-  if (query) {
+  const webIntent = analyzeCoachWebIntent(task.instructions);
+  if (webIntent.query) {
     try {
       research =
         typeof aiWebSearcher === 'function'
-          ? await aiWebSearcher(query)
+          ? await aiWebSearcher(webIntent.query)
           : { status: 'UNAVAILABLE', sources: [] };
     } catch {
       research = { status: 'UNAVAILABLE', sources: [] };
     }
+  } else if (webIntent.requested && webIntent.reason === 'TOPIC_UNSPECIFIED') {
+    research = { status: 'UNSPECIFIED_TOPIC', sources: [] };
   }
 
   const settled = await Promise.allSettled(
@@ -538,12 +540,13 @@ export async function resolveCoachPlanTurn({
             : mergeSingleDayNutrition(currentPlan, plan, singleDayTarget);
       }
 
-      const formattedWeb = formatAiWebReply({ content: reply.answer, safetyCategory: 'GYM' }, research);
+      const { reply: formattedWeb, usedSources } = formatAiWebReplyWithSources(
+        { content: reply.answer, safetyCategory: 'GYM' },
+        research,
+        { appendSourceList: false },
+      );
       const summary = formattedWeb.content;
-      const verifiedSources =
-        research?.status === 'FOUND' && Array.isArray(research.sources)
-          ? research.sources
-          : [];
+      const verifiedSources = usedSources;
 
       const payload =
         kind === 'TRAINING'

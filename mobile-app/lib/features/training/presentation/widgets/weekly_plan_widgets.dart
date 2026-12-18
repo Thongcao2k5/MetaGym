@@ -1145,13 +1145,47 @@ class _PreviewBodySummary extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                '• Ngày ${item['day']} (${_mealTypeLabel((item['meal'] ?? '').toString())}): ${item['foodName'] ?? item['foodId']} · ${item['grams']}g (${(item['kcal'] as num?)?.round() ?? 0} kcal)',
+                _formatNutritionItemLine(item),
                 style: TextStyle(color: colors.textPrimary, fontSize: 13),
               ),
             ),
         ],
       ),
     );
+  }
+
+  static double? _parseNum(Object? value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value.trim());
+    return null;
+  }
+
+  static int? _resolveNutritionItemKcal(Map<String, dynamic> item) {
+    final explicitKcal = _parseNum(item['kcal']);
+    if (explicitKcal != null && explicitKcal.isFinite && explicitKcal >= 0) {
+      return explicitKcal.round();
+    }
+    final grams = _parseNum(item['grams']);
+    final per100 = _parseNum(item['kcalPer100g']);
+    if (grams != null &&
+        grams.isFinite &&
+        grams >= 0 &&
+        per100 != null &&
+        per100.isFinite &&
+        per100 >= 0) {
+      return (grams * per100 / 100).round();
+    }
+    return null;
+  }
+
+  static String _formatNutritionItemLine(Map<String, dynamic> item) {
+    final base =
+        '• Ngày ${item['day']} (${_mealTypeLabel((item['meal'] ?? '').toString())}): ${item['foodName'] ?? item['foodId']}';
+    final rawGrams = item['grams'];
+    final gramsPart = rawGrams != null ? ' · ${rawGrams}g' : '';
+    final kcal = _resolveNutritionItemKcal(item);
+    final kcalPart = kcal != null ? ' ($kcal kcal)' : '';
+    return '$base$gramsPart$kcalPart';
   }
 
   static String _mealTypeLabel(String meal) => switch (meal.toUpperCase()) {

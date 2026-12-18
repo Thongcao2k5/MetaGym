@@ -389,6 +389,10 @@ class FlutterLocalNotificationService implements LocalNotificationService {
     return scheduled;
   }
 
+  @visibleForTesting
+  NotificationDetails buildDetailsForChannel(String channelId) =>
+      _detailsForChannel(channelId);
+
   NotificationDetails _detailsForChannel(String channelId) {
     final (name, importance, priority) = switch (channelId) {
       'metagym_calls' => ('Cuộc gọi đến', Importance.max, Priority.max),
@@ -415,6 +419,7 @@ class FlutterLocalNotificationService implements LocalNotificationService {
         name,
         importance: importance,
         priority: priority,
+        visibility: NotificationVisibility.private,
       ),
       iOS: const DarwinNotificationDetails(
         presentAlert: true,

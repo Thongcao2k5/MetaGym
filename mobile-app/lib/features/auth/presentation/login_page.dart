@@ -344,7 +344,42 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ],
         ),
-        if (auth.errorMessage != null) ...[
+        if (auth.isSubmitting && auth.isSlowConnection) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const Key('auth-slow-connection'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.warning.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: palette.warning.withValues(alpha: 0.45),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.schedule_rounded,
+                  size: 18,
+                  color: palette.warning,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Đang kết nối máy chủ, phản hồi hơi chậm…',
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 12,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else if (auth.errorMessage != null) ...[
           const SizedBox(height: 12),
           AuthErrorBanner(
             bannerKey: const Key('auth-error'),
@@ -355,8 +390,14 @@ class _LoginPageState extends State<LoginPage> {
         AuthPrimaryButton(
           buttonKey: const Key('login-submit'),
           isLoading: auth.isSubmitting,
-          label: auth.isSubmitting ? 'Đang đăng nhập…' : 'Đăng nhập',
-          trailingIcon: Icons.arrow_forward_rounded,
+          label: auth.isSubmitting
+              ? (auth.isSlowConnection ? 'Đang kết nối…' : 'Đang đăng nhập…')
+              : ((auth.isTimeoutError || auth.isNetworkError)
+                    ? 'Thử đăng nhập lại'
+                    : 'Đăng nhập'),
+          trailingIcon: (auth.isTimeoutError || auth.isNetworkError)
+              ? Icons.refresh_rounded
+              : Icons.arrow_forward_rounded,
           onPressed: auth.isSubmitting || _faceIdBusy
               ? null
               : () => _submit(auth),

@@ -273,7 +273,10 @@ export function createFcmFromEnv(env = process.env, send = fetch, options = {}) 
     return { ok: false, ...lastError };
   }
 
-  async function sendToTokens(tokens, { title, body, data, channelId = 'metagym_alerts', highPriority = false }) {
+  async function sendToTokens(
+    tokens,
+    { title, body, data, channelId = 'metagym_alerts', highPriority = false, visibility = 'PUBLIC' },
+  ) {
     const uniqueTokens = [...new Set((tokens ?? []).filter((t) => typeof t === 'string' && t.trim().length > 0))];
     if (!uniqueTokens.length) {
       return { sent: 0, failed: 0, invalidTokens: [], retryableTokens: [], errors: [] };
@@ -319,7 +322,7 @@ export function createFcmFromEnv(env = process.env, send = fetch, options = {}) 
           sound: 'default',
           default_sound: true,
           default_vibrate_timings: true,
-          visibility: 'PUBLIC',
+          visibility: ['PRIVATE', 'PUBLIC', 'SECRET'].includes(visibility) ? visibility : 'PUBLIC',
           notification_priority: androidNotificationPriority,
         },
       },
@@ -355,7 +358,7 @@ export function createFcmFromEnv(env = process.env, send = fetch, options = {}) 
         retryableTokens.push(token);
       } else {
         console.warn(
-          `FCM non-token delivery failure [${outcome.category}/${outcome.errorCode}]: ${outcome.message || 'unknown'}`,
+          `FCM non-token delivery failure [${outcome.category}/${outcome.errorCode}]`,
         );
       }
     }

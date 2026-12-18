@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -82,6 +83,10 @@ class AiMessagesView extends StatefulWidget {
     this.onConversationCreated,
     this.onActivity,
     this.onRenameConversation,
+    this.processingPollInterval = const Duration(seconds: 3),
+    this.maxProcessingPollAttempts = 10,
+    this.maxProcessingPollDuration = const Duration(seconds: 45),
+    this.now,
     super.key,
   });
 
@@ -96,10 +101,16 @@ class AiMessagesView extends StatefulWidget {
   final ValueChanged<AiConversation>? onConversationCreated;
   final VoidCallback? onActivity;
   final VoidCallback? onRenameConversation;
+  final Duration processingPollInterval;
+  final int maxProcessingPollAttempts;
+  final Duration maxProcessingPollDuration;
+  final DateTime Function()? now;
 
   @override
   State<AiMessagesView> createState() => _AiMessagesViewState();
 }
+
+enum _PendingTurnStatus { none, sending, polling, awaitingCheck, failed }
 
 class _AiMessagesViewState extends State<AiMessagesView> {
 
@@ -120,14 +131,33 @@ class _AiMessagesViewState extends State<AiMessagesView> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _sending = false;
+  bool _checkingStatus = false;
   bool _hasMore = false;
   int _page = 1;
+  int _turnGeneration = 0;
+  int _messagesVersion = 0;
+  int? _activeReloadVersion;
+  Timer? _pollTimer;
   String? _error;
   String? _sendError;
   String? _notice;
+  _PendingTurnStatus _pendingStatus = _PendingTurnStatus.none;
   Map<String, Object?>? _pendingAction;
   String? _pendingContent;
   String? _pendingRequestId;
+  bool _canRetryPending = false;
+  bool _canCheckPendingStatus = false;
+  bool _canReloadConversation = false;
+  bool _reloadingConversation = false;
+  int _composerEditVersion = 0;
+  int? _pendingUntouchedComposerVersion;
+  bool _isProgrammaticComposerEdit = false;
+
+  bool get _isTurnInProgress =>
+      _sending || _pendingStatus == _PendingTurnStatus.polling;
+
+  bool get _isTurnActionBlocked =>
+      _isTurnInProgress || _checkingStatus || _reloadingConversation;
 
   bool get _isCoachView {
     if (widget.coachMode != null) return widget.coachMode!;
@@ -135,12 +165,61 @@ class _AiMessagesViewState extends State<AiMessagesView> {
         UserRole.coach;
   }
 
+  void _cancelPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+  }
+
+  void _resetPendingTurnState() {
+    _pendingStatus = _PendingTurnStatus.none;
+    _pendingContent = null;
+    _pendingRequestId = null;
+    _pendingAction = null;
+    _canRetryPending = false;
+    _canCheckPendingStatus = false;
+    _canReloadConversation = false;
+    _reloadingConversation = false;
+    _checkingStatus = false;
+    _pendingUntouchedComposerVersion = null;
+  }
+
+  void _setComposerTextProgrammatically(String text) {
+    _isProgrammaticComposerEdit = true;
+    try {
+      if (text.isEmpty) {
+        _question.clear();
+      } else {
+        _question.text = text;
+      }
+    } finally {
+      _isProgrammaticComposerEdit = false;
+    }
+  }
+
+  void _onQuestionChanged() {
+    if (_isProgrammaticComposerEdit) return;
+    _composerEditVersion++;
+    _pendingUntouchedComposerVersion = null;
+  }
+
+  void _maybeRestoreComposerText({
+    required String content,
+    required Map<String, Object?>? coachAction,
+    required bool isRetry,
+  }) {
+    if (!isRetry && coachAction == null && _question.text.isEmpty) {
+      _setComposerTextProgrammatically(content);
+      _pendingUntouchedComposerVersion = _composerEditVersion;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _question.addListener(_onQuestionChanged);
     if (widget.initialPrompt != null &&
         widget.initialPrompt!.trim().isNotEmpty) {
-      _question.text = widget.initialPrompt!.trim();
+      _setComposerTextProgrammatically(widget.initialPrompt!.trim());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _load();
@@ -153,8 +232,13 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     if ((oldWidget.conversation.id != widget.conversation.id &&
             _createdConversation?.id != widget.conversation.id) ||
         !identical(oldWidget.service, widget.service)) {
+      final nextGen = ++_turnGeneration;
+      _messagesVersion++;
+      _activeReloadVersion = null;
+      _cancelPolling();
       _createdConversation = null;
-      _question.clear();
+      _pendingUntouchedComposerVersion = null;
+      _setComposerTextProgrammatically('');
       _messages = const [];
       _savedPlanTitles.clear();
       _savedPlanStatuses.clear();
@@ -163,16 +247,25 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       _error = null;
       _sendError = null;
       _notice = null;
-      _pendingContent = null;
-      _pendingRequestId = null;
-      _pendingAction = null;
+      _resetPendingTurnState();
       _sending = false;
-      _load();
+      _loading = widget.conversation.id.isNotEmpty;
+      _loadingMore = false;
+      if (_loading) {
+        Future<void>.microtask(() {
+          if (mounted && _turnGeneration == nextGen) {
+            _load();
+          }
+        });
+      }
     }
   }
 
   @override
   void dispose() {
+    _turnGeneration++;
+    _cancelPolling();
+    _question.removeListener(_onQuestionChanged);
     _question.dispose();
     _scrollController.dispose();
     _focusNode.dispose();
@@ -180,18 +273,25 @@ class _AiMessagesViewState extends State<AiMessagesView> {
   }
 
   Future<void> _load() async {
+    final gen = _turnGeneration;
     if (_conversation.id.isEmpty) {
       setState(() => _loading = false);
       return;
     }
     final targetId = _conversation.id;
+    final loadVersion = ++_messagesVersion;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final messages = await widget.service.getMessages(targetId, 1);
-      if (!mounted || _conversation.id != targetId) return;
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetId ||
+          _messagesVersion != loadVersion) {
+        return;
+      }
       setState(() {
         _messages = messages;
         _page = 1;
@@ -199,95 +299,682 @@ class _AiMessagesViewState extends State<AiMessagesView> {
       });
       _scrollToBottom();
     } on ApiException catch (error) {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetId &&
+          _messagesVersion == loadVersion) {
         setState(() => _error = error.message);
       }
     } catch (_) {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetId &&
+          _messagesVersion == loadVersion) {
         setState(() => _error = 'Không tải được lịch sử AI.');
       }
     } finally {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted && _turnGeneration == gen && _conversation.id == targetId) {
         setState(() => _loading = false);
       }
     }
   }
 
   Future<void> _loadMore() async {
+    final gen = _turnGeneration;
     final targetId = _conversation.id;
+    final loadVersion = ++_messagesVersion;
     setState(() {
       _loadingMore = true;
       _error = null;
     });
     try {
       final messages = await widget.service.getMessages(targetId, _page + 1);
-      if (!mounted || _conversation.id != targetId) return;
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetId ||
+          _messagesVersion != loadVersion) {
+        return;
+      }
       setState(() {
         _messages = [...messages, ..._messages];
         _page++;
         _hasMore = messages.length == 20;
       });
     } on ApiException catch (error) {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetId &&
+          _messagesVersion == loadVersion) {
         setState(() => _error = error.message);
       }
     } catch (_) {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetId &&
+          _messagesVersion == loadVersion) {
         setState(() => _error = 'Không tải thêm được lịch sử AI.');
       }
     } finally {
-      if (mounted && _conversation.id == targetId) {
+      if (mounted && _turnGeneration == gen && _conversation.id == targetId) {
         setState(() => _loadingMore = false);
       }
     }
   }
 
+  String _formatApiErrorMessage(ApiException error) {
+    if (error.code == 'AI_TURN_PROCESSING') {
+      return error.message.isNotEmpty &&
+              error.message != 'Yêu cầu không thể thực hiện.'
+          ? error.message
+          : 'Yêu cầu trước đó đang được xử lý. Hãy tải lại hội thoại hoặc thử lại sau.';
+    }
+    if (error.code == 'REQUEST_ID_CONFLICT') {
+      return error.message.isNotEmpty &&
+              error.message != 'Yêu cầu không thể thực hiện.'
+          ? error.message
+          : 'Mã yêu cầu bị trùng với lượt hỏi khác. Vui lòng thử lại câu hỏi.';
+    }
+    if (error.code == 'DRAFT_CONFLICT' ||
+        error.code == 'REVISION_CONFLICT' ||
+        error.statusCode == 409) {
+      return error.message.isNotEmpty &&
+              error.message != 'Yêu cầu không thể thực hiện.'
+          ? error.message
+          : 'Bản nháp tuần này đã được chỉnh sửa hoặc gửi ở nơi khác. Hãy tải lại để tránh ghi đè.';
+    }
+    if (error.code == 'AI_RATE_LIMITED' || error.statusCode == 429) {
+      return error.message.isNotEmpty &&
+              error.message != 'Yêu cầu không thể thực hiện.'
+          ? error.message
+          : 'Bạn đang gửi yêu cầu quá nhanh. Vui lòng đợi một lát rồi thử lại.';
+    }
+    if (error.code == 'AI_TEMPORARILY_UNAVAILABLE') {
+      return 'AI đang quá tải hoặc phản hồi chậm sau các lần thử tự động. Vui lòng thử lại câu hỏi.';
+    }
+    if (error.code == 'SERVICE_UNAVAILABLE' || error.statusCode == 503) {
+      return 'Dịch vụ AI chưa sẵn sàng. Vui lòng thử lại sau.';
+    }
+    return error.message;
+  }
+
+  void _applyCompletedAnswer(
+    AiAnswerResult answer, {
+    required String content,
+    required String optimisticId,
+  }) {
+    final reply = answer.reply!;
+    _cancelPolling();
+    _messagesVersion++;
+    setState(() {
+      final withoutOptimistic = _messages
+          .where(
+            (m) =>
+                m.id != optimisticId &&
+                (answer.requestId.isEmpty || m.id != answer.requestId),
+          )
+          .toList();
+      _messages = [
+        ...withoutOptimistic,
+        AiMessage(
+          id: answer.requestId.isNotEmpty ? answer.requestId : optimisticId,
+          role: 'USER',
+          content: content,
+          status: 'COMPLETED',
+          createdAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+        if (withoutOptimistic.every((m) => m.id != reply.id))
+          AiMessage(
+            id: reply.id,
+            role: 'ASSISTANT',
+            content: reply.content,
+            status: 'COMPLETED',
+            createdAt: reply.createdAt,
+            workoutSuggestion: reply.workoutSuggestion,
+            mealSuggestion: reply.mealSuggestion,
+            coachAction: reply.coachAction,
+          ),
+      ];
+      _sendError = null;
+      _notice = null;
+      _loading = false;
+      _sending = false;
+      _resetPendingTurnState();
+    });
+    _scrollToBottom();
+    widget.onActivity?.call();
+  }
+
+  void _startProcessingPolling({
+    required String targetConvId,
+    required String requestId,
+    required String content,
+    required int gen,
+  }) {
+    _cancelPolling();
+    final rawService = widget.service;
+    if (rawService is! AiTurnStatusService) return;
+    final statusService = rawService as AiTurnStatusService;
+    var attempts = 0;
+    var simulatedElapsed = Duration.zero;
+    final nowFn = widget.now ?? DateTime.now;
+    final startedAt = nowFn();
+
+    void scheduleNext() {
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
+      }
+      final wallElapsed = nowFn().difference(startedAt);
+      final elapsed = wallElapsed > simulatedElapsed
+          ? wallElapsed
+          : simulatedElapsed;
+      if (attempts >= widget.maxProcessingPollAttempts ||
+          elapsed >= widget.maxProcessingPollDuration) {
+        _cancelPolling();
+        setState(() {
+          _pendingStatus = _PendingTurnStatus.awaitingCheck;
+          _notice =
+              'Yêu cầu vẫn đang xử lý. Bạn có thể kiểm tra lại kết quả.';
+          _sendError = null;
+          _canRetryPending = false;
+          _canCheckPendingStatus = true;
+        });
+        return;
+      }
+      _pollTimer = Timer(widget.processingPollInterval, () async {
+        simulatedElapsed += widget.processingPollInterval;
+        if (!mounted ||
+            _turnGeneration != gen ||
+            _conversation.id != targetConvId) {
+          return;
+        }
+        attempts++;
+        try {
+          final statusResult = await statusService.getTurnStatus(
+            targetConvId,
+            requestId,
+          );
+          if (!mounted ||
+              _turnGeneration != gen ||
+              _conversation.id != targetConvId) {
+            return;
+          }
+          if (statusResult == null) {
+            _cancelPolling();
+            _messagesVersion++;
+            setState(() {
+              _messages = _messages.where((m) => m.id != requestId).toList();
+              _pendingStatus = _PendingTurnStatus.failed;
+              _pendingRequestId = newClientMessageId();
+              _notice = null;
+              _sendError =
+                  'Không tìm thấy yêu cầu AI trước đó. Bạn có thể thử lại câu hỏi.';
+              _canRetryPending = true;
+              _canCheckPendingStatus = false;
+            });
+            return;
+          }
+          if (statusResult.isComplete) {
+            _applyCompletedAnswer(
+              statusResult,
+              content: content,
+              optimisticId: requestId,
+            );
+            return;
+          }
+          if (statusResult.status == 'FAILED') {
+            _cancelPolling();
+            _messagesVersion++;
+            setState(() {
+              _messages = _messages.where((m) => m.id != requestId).toList();
+              _pendingStatus = _PendingTurnStatus.failed;
+              _pendingRequestId = newClientMessageId();
+              _notice = null;
+              _sendError =
+                  'Yêu cầu AI đã thất bại. Thử lại sẽ gửi yêu cầu mới.';
+              _canRetryPending = true;
+              _canCheckPendingStatus = false;
+            });
+            return;
+          }
+          scheduleNext();
+        } on ApiException catch (error) {
+          if (!mounted ||
+              _turnGeneration != gen ||
+              _conversation.id != targetConvId) {
+            return;
+          }
+          _cancelPolling();
+          setState(() {
+            _pendingStatus = _PendingTurnStatus.awaitingCheck;
+            _notice = null;
+            _sendError = _formatApiErrorMessage(error);
+            _canRetryPending = false;
+            _canCheckPendingStatus = true;
+          });
+        } catch (_) {
+          if (!mounted ||
+              _turnGeneration != gen ||
+              _conversation.id != targetConvId) {
+            return;
+          }
+          _cancelPolling();
+          setState(() {
+            _pendingStatus = _PendingTurnStatus.awaitingCheck;
+            _notice = null;
+            _sendError = 'Không kiểm tra được trạng thái yêu cầu AI.';
+            _canRetryPending = false;
+            _canCheckPendingStatus = true;
+          });
+        }
+      });
+    }
+
+    scheduleNext();
+  }
+
+  Future<void> _checkPendingTurnStatus() async {
+    if (_isTurnActionBlocked) return;
+    final rawService = widget.service;
+    final requestId = _pendingRequestId;
+    final targetConvId = _conversation.id;
+    if (rawService is! AiTurnStatusService ||
+        requestId == null ||
+        targetConvId.isEmpty) {
+      return;
+    }
+    final statusService = rawService as AiTurnStatusService;
+    final gen = _turnGeneration;
+    final content = _pendingContent ?? '';
+    setState(() {
+      _checkingStatus = true;
+      _sendError = null;
+      _notice = null;
+    });
+    try {
+      final result = await statusService.getTurnStatus(targetConvId, requestId);
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
+      }
+      if (result == null) {
+        _messagesVersion++;
+        setState(() {
+          _messages = _messages.where((m) => m.id != requestId).toList();
+          _pendingStatus = _PendingTurnStatus.failed;
+          _pendingRequestId = newClientMessageId();
+          _sendError =
+              'Không tìm thấy yêu cầu AI trước đó. Bạn có thể thử lại câu hỏi.';
+          _canRetryPending = _pendingContent?.trim().isNotEmpty ?? false;
+          _canCheckPendingStatus = false;
+        });
+        return;
+      }
+      if (result.isComplete) {
+        _applyCompletedAnswer(
+          result,
+          content: content,
+          optimisticId: requestId,
+        );
+        return;
+      }
+      if (result.status == 'FAILED') {
+        _messagesVersion++;
+        setState(() {
+          _messages = _messages.where((m) => m.id != requestId).toList();
+          _pendingStatus = _PendingTurnStatus.failed;
+          _pendingRequestId = newClientMessageId();
+          _sendError = 'Yêu cầu AI đã thất bại. Thử lại sẽ gửi yêu cầu mới.';
+          _canRetryPending = _pendingContent?.trim().isNotEmpty ?? false;
+          _canCheckPendingStatus = false;
+        });
+        return;
+      }
+      setState(() {
+        _pendingStatus = _PendingTurnStatus.awaitingCheck;
+        _notice = 'Yêu cầu vẫn đang xử lý. Bạn có thể kiểm tra lại kết quả.';
+        _canRetryPending = false;
+        _canCheckPendingStatus = true;
+      });
+    } on ApiException catch (error) {
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
+      }
+      setState(() {
+        _pendingStatus = _PendingTurnStatus.awaitingCheck;
+        _sendError = _formatApiErrorMessage(error);
+        _canRetryPending = _pendingContent?.trim().isNotEmpty ?? false;
+        _canCheckPendingStatus = true;
+      });
+    } catch (_) {
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
+      }
+      setState(() {
+        _pendingStatus = _PendingTurnStatus.awaitingCheck;
+        _sendError = 'Không kiểm tra được trạng thái yêu cầu AI.';
+        _canRetryPending = _pendingContent?.trim().isNotEmpty ?? false;
+        _canCheckPendingStatus = true;
+      });
+    } finally {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetConvId) {
+        setState(() => _checkingStatus = false);
+      }
+    }
+  }
+
+  Future<void> _reloadConversationPreservingPending() async {
+    if (_isTurnActionBlocked) return;
+    final targetConvId = _conversation.id;
+    if (targetConvId.isEmpty) return;
+    final gen = _turnGeneration;
+    final loadVersion = ++_messagesVersion;
+    _activeReloadVersion = loadVersion;
+    setState(() => _reloadingConversation = true);
+    try {
+      final messages = await widget.service.getMessages(targetConvId, 1);
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId ||
+          _messagesVersion != loadVersion) {
+        return;
+      }
+      setState(() {
+        _messages = messages;
+        _page = 1;
+        _hasMore = messages.length == 20;
+        _error = null;
+      });
+      _scrollToBottom();
+    } on ApiException catch (error) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetConvId &&
+          _messagesVersion == loadVersion) {
+        setState(() => _sendError = error.message);
+      }
+    } catch (_) {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetConvId &&
+          _messagesVersion == loadVersion) {
+        setState(() => _sendError = 'Không tải lại được hội thoại.');
+      }
+    } finally {
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetConvId &&
+          _activeReloadVersion == loadVersion) {
+        setState(() {
+          _reloadingConversation = false;
+          _activeReloadVersion = null;
+        });
+      }
+    }
+  }
+
+  void _retryPendingTurn() {
+    if (_isTurnActionBlocked) return;
+    final content = _pendingContent ?? _question.text;
+    final action = _pendingContent != null ? _pendingAction : null;
+    _send(content, action, true);
+  }
+
+  Future<void> _handleNetworkFailureDuringSend({
+    required ApiException error,
+    required String targetConvId,
+    required String optimisticId,
+    required String content,
+    required Map<String, Object?>? coachAction,
+    required bool isRetry,
+    required int gen,
+  }) async {
+    final rawService = widget.service;
+    if (rawService is AiTurnStatusService) {
+      final statusService = rawService as AiTurnStatusService;
+      try {
+        final recovered = await statusService.getTurnStatus(
+          targetConvId,
+          optimisticId,
+        );
+        if (!mounted ||
+            _turnGeneration != gen ||
+            _conversation.id != targetConvId) {
+          return;
+        }
+        if (recovered != null) {
+          if (recovered.isComplete) {
+            _applyCompletedAnswer(
+              recovered,
+              content: content,
+              optimisticId: optimisticId,
+            );
+            return;
+          }
+          if (recovered.status == 'PROCESSING') {
+            setState(() {
+              _sending = false;
+              _pendingStatus = _PendingTurnStatus.polling;
+              _notice = null;
+              _sendError = null;
+              _canRetryPending = false;
+              _canCheckPendingStatus = false;
+              _canReloadConversation = false;
+            });
+            _startProcessingPolling(
+              targetConvId: targetConvId,
+              requestId: optimisticId,
+              content: content,
+              gen: gen,
+            );
+            return;
+          }
+          if (recovered.status == 'FAILED') {
+            _messagesVersion++;
+            setState(() {
+              _messages = _messages.where((m) => m.id != optimisticId).toList();
+              _maybeRestoreComposerText(
+                content: content,
+                coachAction: coachAction,
+                isRetry: isRetry,
+              );
+              _pendingContent = content;
+              _pendingAction = coachAction;
+              _pendingRequestId = newClientMessageId();
+              _pendingStatus = _PendingTurnStatus.failed;
+              _sendError =
+                  'Yêu cầu AI đã thất bại. Thử lại sẽ gửi yêu cầu mới.';
+              _canRetryPending = true;
+              _canCheckPendingStatus = false;
+              _canReloadConversation = false;
+            });
+            return;
+          }
+        }
+        _messagesVersion++;
+        setState(() {
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _maybeRestoreComposerText(
+            content: content,
+            coachAction: coachAction,
+            isRetry: isRetry,
+          );
+          _pendingContent = content;
+          _pendingAction = coachAction;
+          _pendingRequestId = optimisticId;
+          _pendingStatus = _PendingTurnStatus.failed;
+          _sendError = _formatApiErrorMessage(error);
+          _canRetryPending = true;
+          _canCheckPendingStatus = false;
+          _canReloadConversation = false;
+        });
+        return;
+      } catch (_) {
+        if (!mounted ||
+            _turnGeneration != gen ||
+            _conversation.id != targetConvId) {
+          return;
+        }
+        _messagesVersion++;
+        setState(() {
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _maybeRestoreComposerText(
+            content: content,
+            coachAction: coachAction,
+            isRetry: isRetry,
+          );
+          _pendingContent = content;
+          _pendingAction = coachAction;
+          _pendingRequestId = optimisticId;
+          _pendingStatus = _PendingTurnStatus.awaitingCheck;
+          _sendError = _formatApiErrorMessage(error);
+          _canRetryPending = true;
+          _canCheckPendingStatus = true;
+          _canReloadConversation = false;
+        });
+        return;
+      }
+    }
+
+    _messagesVersion++;
+    setState(() {
+      _messages = _messages.where((m) => m.id != optimisticId).toList();
+      _maybeRestoreComposerText(
+        content: content,
+        coachAction: coachAction,
+        isRetry: isRetry,
+      );
+      _pendingContent = content;
+      _pendingAction = coachAction;
+      _pendingRequestId = optimisticId;
+      _pendingStatus = _PendingTurnStatus.failed;
+      _sendError = _formatApiErrorMessage(error);
+      _canRetryPending = true;
+      _canCheckPendingStatus = false;
+      _canReloadConversation = false;
+    });
+  }
+
   Future<void> _send([
     String? overrideContent,
     Map<String, Object?>? coachAction,
+    bool isRetry = false,
   ]) async {
-    if (_sending) return;
+    if (_isTurnActionBlocked) return;
+    final gen = _turnGeneration;
     final content = (overrideContent ?? _question.text).trim();
     if (content.isEmpty || content.length > 10000) {
-      setState(() => _sendError = 'Câu hỏi phải dài từ 1 đến 10000 ký tự.');
+      setState(() {
+        _sendError = 'Câu hỏi phải dài từ 1 đến 10000 ký tự.';
+        _notice = null;
+        _canRetryPending = false;
+        _canCheckPendingStatus = false;
+        _canReloadConversation = false;
+      });
       return;
     }
     _focusNode.unfocus();
+    final bool submittedFromComposer =
+        coachAction == null && !isRetry && overrideContent == null;
+    final int? composerVersionAtSubmit = submittedFromComposer
+        ? _composerEditVersion
+        : (isRetry && coachAction == null
+              ? _pendingUntouchedComposerVersion
+              : null);
+    if (submittedFromComposer) {
+      _pendingUntouchedComposerVersion = composerVersionAtSubmit;
+    }
     if (_conversation.id.isEmpty) {
       setState(() {
         _sending = true;
+        _pendingStatus = _PendingTurnStatus.sending;
         _sendError = null;
+        _notice = null;
+        _canRetryPending = false;
+        _canCheckPendingStatus = false;
+        _canReloadConversation = false;
       });
       try {
         final conversation = await widget.service.create();
-        if (!mounted) return;
+        if (!mounted || _turnGeneration != gen) return;
         _createdConversation = conversation;
         widget.onConversationCreated?.call(conversation);
       } on ApiException catch (error) {
-        if (mounted) setState(() => _sendError = error.message);
+        if (!mounted || _turnGeneration != gen) return;
+        setState(() {
+          _pendingContent = content;
+          _pendingAction = coachAction;
+          _pendingStatus = _PendingTurnStatus.failed;
+          _sendError = _formatApiErrorMessage(error);
+          _canRetryPending = true;
+          _canCheckPendingStatus = false;
+          _canReloadConversation = false;
+          _pendingUntouchedComposerVersion =
+              (composerVersionAtSubmit != null &&
+                  _composerEditVersion == composerVersionAtSubmit)
+              ? composerVersionAtSubmit
+              : null;
+        });
         return;
       } catch (_) {
-        if (mounted) {
-          setState(() => _sendError = 'Không tạo được hội thoại. Hãy thử lại.');
-        }
+        if (!mounted || _turnGeneration != gen) return;
+        setState(() {
+          _pendingContent = content;
+          _pendingAction = coachAction;
+          _pendingStatus = _PendingTurnStatus.failed;
+          _sendError = 'Không tạo được hội thoại. Hãy thử lại.';
+          _canRetryPending = true;
+          _canCheckPendingStatus = false;
+          _canReloadConversation = false;
+          _pendingUntouchedComposerVersion =
+              (composerVersionAtSubmit != null &&
+                  _composerEditVersion == composerVersionAtSubmit)
+              ? composerVersionAtSubmit
+              : null;
+        });
         return;
       } finally {
-        if (mounted) setState(() => _sending = false);
+        if (mounted && _turnGeneration == gen) {
+          setState(() => _sending = false);
+        }
       }
     }
+    if (!mounted || _turnGeneration != gen) return;
+    final sameAction = jsonEncode(coachAction) == jsonEncode(_pendingAction);
+    final previousPendingId = _pendingRequestId;
     if (_pendingContent != content ||
-        (coachAction != null &&
-            jsonEncode(coachAction) != jsonEncode(_pendingAction))) {
+        !sameAction ||
+        _pendingRequestId == null) {
       _pendingAction = coachAction;
       _pendingContent = content;
       _pendingRequestId = newClientMessageId();
     }
     final optimisticId = _pendingRequestId!;
     final targetConvId = _conversation.id;
+    _messagesVersion++;
     setState(() {
       _sending = true;
+      _pendingStatus = _PendingTurnStatus.sending;
       _sendError = null;
       _notice = null;
+      _canRetryPending = false;
+      _canCheckPendingStatus = false;
+      _canReloadConversation = false;
+      if (previousPendingId != null && previousPendingId != optimisticId) {
+        _messages = _messages
+            .where(
+              (m) => !(m.id == previousPendingId && m.status == 'PROCESSING'),
+            )
+            .toList();
+      }
       if (_messages.every((m) => m.id != optimisticId)) {
         _messages = [
           ..._messages,
@@ -300,7 +987,14 @@ class _AiMessagesViewState extends State<AiMessagesView> {
           ),
         ];
       }
-      _question.clear();
+      final bool shouldClearComposer =
+          coachAction == null &&
+          composerVersionAtSubmit != null &&
+          _composerEditVersion == composerVersionAtSubmit;
+      if (shouldClearComposer) {
+        _pendingUntouchedComposerVersion = null;
+        _setComposerTextProgrammatically('');
+      }
     });
     _scrollToBottom();
     try {
@@ -313,84 +1007,153 @@ class _AiMessagesViewState extends State<AiMessagesView> {
               _pendingAction!,
             )
           : await service.sendQuestion(targetConvId, content, optimisticId);
-      if (!mounted || _conversation.id != targetConvId) return;
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
+      }
       if (answer.status == 'PROCESSING') {
-        setState(() => _notice = 'Yêu cầu đang xử lý. Hãy thử lại sau.');
+        if (service is AiTurnStatusService) {
+          setState(() {
+            _sending = false;
+            _pendingStatus = _PendingTurnStatus.polling;
+            _notice = null;
+            _sendError = null;
+            _canRetryPending = false;
+            _canCheckPendingStatus = false;
+            _canReloadConversation = false;
+          });
+          _startProcessingPolling(
+            targetConvId: targetConvId,
+            requestId: optimisticId,
+            content: content,
+            gen: gen,
+          );
+        } else {
+          setState(() {
+            _sending = false;
+            _pendingStatus = _PendingTurnStatus.awaitingCheck;
+            _notice = 'Yêu cầu đang xử lý. Hãy thử lại sau.';
+            _canRetryPending = true;
+            _canCheckPendingStatus = false;
+            _canReloadConversation = false;
+          });
+        }
         return;
       }
       if (!answer.isComplete) {
+        _messagesVersion++;
         setState(() {
           _messages = _messages.where((m) => m.id != optimisticId).toList();
-          _question.text = content;
+          _maybeRestoreComposerText(
+            content: content,
+            coachAction: coachAction,
+            isRetry: isRetry,
+          );
           _pendingContent = content;
+          _pendingAction = coachAction;
           _pendingRequestId = newClientMessageId();
+          _pendingStatus = _PendingTurnStatus.failed;
           _sendError = 'Yêu cầu AI đã thất bại. Thử lại sẽ gửi yêu cầu mới.';
+          _canRetryPending = true;
+          _canCheckPendingStatus = false;
+          _canReloadConversation = false;
         });
         return;
       }
-      final reply = answer.reply!;
-      setState(() {
-        final withoutOptimistic = _messages
-            .where((m) => m.id != optimisticId && m.id != answer.requestId)
-            .toList();
-        _messages = [
-          ...withoutOptimistic,
-          AiMessage(
-            id: answer.requestId,
-            role: 'USER',
-            content: content,
-            status: 'COMPLETED',
-            createdAt: DateTime.now().toUtc().toIso8601String(),
-          ),
-          if (withoutOptimistic.every((m) => m.id != reply.id))
-            AiMessage(
-              id: reply.id,
-              role: 'ASSISTANT',
-              content: reply.content,
-              status: 'COMPLETED',
-              createdAt: reply.createdAt,
-              workoutSuggestion: reply.workoutSuggestion,
-              mealSuggestion: reply.mealSuggestion,
-              coachAction: reply.coachAction,
-            ),
-        ];
-        _pendingContent = null;
-        _pendingRequestId = null;
-        _pendingAction = null;
-      });
-      _scrollToBottom();
-      widget.onActivity?.call();
+      _applyCompletedAnswer(
+        answer,
+        content: content,
+        optimisticId: optimisticId,
+      );
     } on ApiException catch (error) {
-      if (mounted) {
-        setState(() {
-          _messages = _messages.where((m) => m.id != optimisticId).toList();
-          _question.text = content;
-          if (error.code == 'AI_PROVIDER_ERROR') {
-            _pendingRequestId = newClientMessageId();
-          }
-          _sendError = (error.statusCode == 409 ||
-                  error.code == 'DRAFT_CONFLICT' ||
-                  error.code == 'REVISION_CONFLICT')
-              ? (error.message.isNotEmpty
-                  ? error.message
-                  : 'Bản nháp tuần này đã được chỉnh sửa hoặc gửi ở nơi khác. Hãy tải lại để tránh ghi đè.')
-              : error.code == 'AI_TEMPORARILY_UNAVAILABLE'
-              ? 'AI đang quá tải hoặc phản hồi chậm sau các lần thử tự động. Vui lòng thử lại câu hỏi.'
-              : error.statusCode == 503
-              ? 'Dịch vụ AI chưa sẵn sàng. Vui lòng thử lại sau.'
-              : error.message;
-        });
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
       }
+      if (error.kind == ApiExceptionKind.network) {
+        await _handleNetworkFailureDuringSend(
+          error: error,
+          targetConvId: targetConvId,
+          optimisticId: optimisticId,
+          content: content,
+          coachAction: coachAction,
+          isRetry: isRetry,
+          gen: gen,
+        );
+        return;
+      }
+      if (error.code == 'AI_TURN_PROCESSING') {
+        _messagesVersion++;
+        setState(() {
+          _sending = false;
+          _messages = _messages.where((m) => m.id != optimisticId).toList();
+          _maybeRestoreComposerText(
+            content: content,
+            coachAction: coachAction,
+            isRetry: isRetry,
+          );
+          _pendingContent = content;
+          _pendingAction = coachAction;
+          _pendingRequestId = optimisticId;
+          _pendingStatus = _PendingTurnStatus.failed;
+          _notice = null;
+          _sendError = _formatApiErrorMessage(error);
+          _canRetryPending = true;
+          _canCheckPendingStatus = false;
+          _canReloadConversation = true;
+        });
+        return;
+      }
+      _messagesVersion++;
+      setState(() {
+        _messages = _messages.where((m) => m.id != optimisticId).toList();
+        _maybeRestoreComposerText(
+          content: content,
+          coachAction: coachAction,
+          isRetry: isRetry,
+        );
+        _pendingContent = content;
+        _pendingAction = coachAction;
+        if (error.code == 'AI_PROVIDER_ERROR' ||
+            error.code == 'REQUEST_ID_CONFLICT') {
+          _pendingRequestId = newClientMessageId();
+        }
+        _pendingStatus = _PendingTurnStatus.failed;
+        _sendError = _formatApiErrorMessage(error);
+        _canRetryPending = true;
+        _canCheckPendingStatus = false;
+        _canReloadConversation = false;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _messages = _messages.where((m) => m.id != optimisticId).toList();
-          _question.text = content;
-          _sendError = 'Không nhận được câu trả lời AI.';
-        });
+      if (!mounted ||
+          _turnGeneration != gen ||
+          _conversation.id != targetConvId) {
+        return;
       }
+      _messagesVersion++;
+      setState(() {
+        _messages = _messages.where((m) => m.id != optimisticId).toList();
+        _maybeRestoreComposerText(
+          content: content,
+          coachAction: coachAction,
+          isRetry: isRetry,
+        );
+        _pendingContent = content;
+        _pendingAction = coachAction;
+        _pendingStatus = _PendingTurnStatus.failed;
+        _sendError = 'Không nhận được câu trả lời AI.';
+        _canRetryPending = true;
+        _canCheckPendingStatus = false;
+        _canReloadConversation = false;
+      });
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted &&
+          _turnGeneration == gen &&
+          _conversation.id == targetConvId) {
+        setState(() => _sending = false);
+      }
     }
   }
 
@@ -865,7 +1628,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
               isCoach: isCoach,
               message: message,
             ),
-          if (_sending)
+          if (_isTurnInProgress)
             _buildThinkingIndicator(colors: colors, isLight: isLight),
         ],
       ],
@@ -970,7 +1733,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     final latest = _messages
         .where((m) => m.role == 'ASSISTANT' && m.coachAction != null)
         .lastOrNull;
-    final enabled = !_sending && latest?.id == message.id;
+    final enabled = !_isTurnActionBlocked && latest?.id == message.id;
     final client = widget.service is AiApi
         ? (widget.service as AiApi).client
         : optionalProvider<ApiClient>(context);
@@ -1882,6 +2645,8 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     required bool isError,
     required String message,
     required bool canRetry,
+    bool canCheckStatus = false,
+    bool canReloadConversation = false,
   }) {
     final accent = isError ? colors.error : colors.info;
     final bg = isLight
@@ -1926,23 +2691,77 @@ class _AiMessagesViewState extends State<AiMessagesView> {
               ),
             ],
           ),
-          if (canRetry) ...[
+          if (canCheckStatus || canReloadConversation || canRetry) ...[
             const SizedBox(height: 4),
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.padded,
-              ),
-              onPressed: _sending ? null : _send,
-              child: Text(
-                'Thử lại câu hỏi',
-                style: TextStyle(
-                  color: colors.primaryText,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (canCheckStatus)
+                  TextButton(
+                    key: const Key('ai-check-turn-status'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _isTurnActionBlocked
+                        ? null
+                        : _checkPendingTurnStatus,
+                    child: Text(
+                      _checkingStatus
+                          ? 'Đang kiểm tra…'
+                          : 'Kiểm tra lại kết quả',
+                      style: TextStyle(
+                        color: colors.primaryText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (canReloadConversation)
+                  TextButton(
+                    key: const Key('ai-reload-conversation'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _isTurnActionBlocked
+                        ? null
+                        : _reloadConversationPreservingPending,
+                    child: Text(
+                      _reloadingConversation
+                          ? 'Đang tải lại…'
+                          : 'Tải lại hội thoại',
+                      style: TextStyle(
+                        color: colors.primaryText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (canRetry)
+                  TextButton(
+                    key: const Key('ai-retry-turn'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _isTurnActionBlocked
+                        ? null
+                        : _retryPendingTurn,
+                    child: Text(
+                      'Thử lại câu hỏi',
+                      style: TextStyle(
+                        color: colors.primaryText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ],
         ],
@@ -1965,6 +2784,13 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     final gutter = media.size.width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
+    final hasRetryPayload =
+        (_pendingContent?.trim().isNotEmpty ?? false) ||
+        _question.text.trim().isNotEmpty;
+    final canCheck =
+        _canCheckPendingStatus &&
+        widget.service is AiTurnStatusService &&
+        _pendingRequestId != null;
 
     return Container(
       decoration: BoxDecoration(
@@ -1990,7 +2816,9 @@ class _AiMessagesViewState extends State<AiMessagesView> {
               isLight: isLight,
               isError: true,
               message: _sendError!,
-              canRetry: _question.text.trim().isNotEmpty,
+              canRetry: _canRetryPending && hasRetryPayload,
+              canCheckStatus: canCheck,
+              canReloadConversation: _canReloadConversation,
             ),
           if (_notice != null)
             _buildComposerBanner(
@@ -1998,7 +2826,9 @@ class _AiMessagesViewState extends State<AiMessagesView> {
               isLight: isLight,
               isError: false,
               message: _notice!,
-              canRetry: _question.text.trim().isNotEmpty,
+              canRetry: _canRetryPending && hasRetryPayload,
+              canCheckStatus: canCheck,
+              canReloadConversation: _canReloadConversation,
             ),
           Container(
             padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
@@ -2061,13 +2891,13 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                     button: true,
                     label: 'Hỏi AI',
                     child: Material(
-                      color: _sending
+                      color: _isTurnActionBlocked
                           ? MetaGymTheme.primary.withValues(alpha: 0.5)
                           : MetaGymTheme.brandOrangeAccessible,
                       borderRadius: BorderRadius.circular(20),
                       clipBehavior: Clip.antiAlias,
                       child: MetaGymTap(
-                        onTap: _sending ? null : _send,
+                        onTap: _isTurnActionBlocked ? null : _send,
                         borderRadius: BorderRadius.circular(20),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(
@@ -2078,7 +2908,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: Center(
                               child: Text(
-                                _sending ? 'Đang hỏi…' : 'Hỏi AI',
+                                _isTurnInProgress ? 'Đang hỏi…' : 'Hỏi AI',
                                 maxLines: 1,
                                 style: const TextStyle(
                                   color: MetaGymTheme.onPrimary,

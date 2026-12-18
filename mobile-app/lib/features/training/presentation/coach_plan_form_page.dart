@@ -97,6 +97,9 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
   bool _allowImmediatePop = false;
   String? _publishKeyDraftToken;
   String? _publishIdempotencyKey;
+  String? _currentUpdateFingerprint;
+  String? _currentUpdateIdempotencyKey;
+  int _currentUpdateKeySeq = 0;
 
   WeeklyPlanApi? get _resolvedWeeklyApi {
     if (widget.weeklyPlanApi != null) return widget.weeklyPlanApi;
@@ -550,7 +553,8 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
       final changes = {
         'kind': WeeklyPlanKind.training.wire,
         'weekStart': _effectiveWeekStart,
-        'baselinePublishedId': widget.baselinePublishedId,
+        'baselinePublishedId':
+            _baselinePublishedId ?? widget.baselinePublishedId,
         'payload': _payload(),
       };
       setState(() {
@@ -571,8 +575,21 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
           useSolidGlassFallback: widget.useSolidGlassFallback,
         );
         if (confirmed != true || !mounted) return;
+        final fingerprint = jsonEncode(changes);
+        if (_currentUpdateFingerprint != fingerprint ||
+            _currentUpdateIdempotencyKey == null) {
+          _currentUpdateFingerprint = fingerprint;
+          _currentUpdateIdempotencyKey =
+              'update-${DateTime.now().microsecondsSinceEpoch}-${++_currentUpdateKeySeq}';
+        }
         setState(() => _busy = true);
-        await weeklyApi.updateCurrent(widget.memberId, changes);
+        await weeklyApi.updateCurrent(
+          widget.memberId,
+          changes,
+          idempotencyKey: _currentUpdateIdempotencyKey,
+        );
+        _currentUpdateFingerprint = null;
+        _currentUpdateIdempotencyKey = null;
         if (!mounted) return;
         WeeklyPlanCache.instance.invalidateMemberKind(
           userId: _cacheUserId,
@@ -581,13 +598,15 @@ class _CoachPlanFormPageState extends State<CoachPlanFormPage> {
         );
         _allowImmediatePop = true;
         Navigator.pop(context, 'published');
-      } catch (e) {
+      } on ApiException catch (e) {
+        if (e.statusCode == 409 && e.code == 'IDEMPOTENCY_KEY_CONFLICT') {
+          _currentUpdateFingerprint = null;
+          _currentUpdateIdempotencyKey = null;
+        }
+        if (mounted) setState(() => _error = e.message);
+      } catch (_) {
         if (mounted) {
-          setState(
-            () => _error = e is ApiException
-                ? e.message
-                : 'Không cập nhật được giáo án.',
-          );
+          setState(() => _error = 'Không cập nhật được giáo án.');
         }
       } finally {
         if (mounted) setState(() => _busy = false);

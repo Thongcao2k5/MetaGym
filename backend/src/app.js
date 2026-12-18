@@ -52,9 +52,9 @@ import {
   createMessagingRouter,
   createCallsRouter,
   createSessionsRouter,
-  createAiConversationsRouter,
   createNewsRouter,
 } from './modules/communication/index.js';
+import { createAiConversationsRouter, sanitizeAiTurnMetrics } from './modules/communication/ai-conversations.routes.js';
 import {
   createHealthRouter,
   createDashboardRouter,
@@ -135,6 +135,9 @@ export function createApp({
   allowFaceIdInProduction = process.env.ALLOW_FACE_ID_IN_PRODUCTION === 'true',
   faceIdEncryptionKey = process.env.FACE_ID_ENCRYPTION_KEY,
   faceEngine,
+  onAiTurnMetrics,
+  enableAiTurnMetricsLog = false,
+  aiMetricsLogger = console.info,
 }) {
   validateJwtSecret(jwtSecret);
   const corsOrigin = allowedCorsOrigins(corsAllowedOrigins, nodeEnv);
@@ -236,7 +239,26 @@ export function createApp({
   app.use('/api/v1', createMemberSelfTrainingRouter({ database, jwtSecret }));
   app.use('/api/v1', createGymVisitsRouter({ database, jwtSecret, identifyFaceForCheckin: faceId?.identifyForCheckin }));
   app.use('/api/v1', createDashboardRouter({ database, jwtSecret }));
-  app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder, aiWebSearcher, aiPlanDrafter, aiNutritionDrafter }));
+  const turnMetricsSink = (typeof onAiTurnMetrics === 'function' || enableAiTurnMetricsLog)
+    ? (rawMetrics) => {
+        const safeMetrics = sanitizeAiTurnMetrics(rawMetrics);
+        if (typeof onAiTurnMetrics === 'function') {
+          try {
+            onAiTurnMetrics(safeMetrics);
+          } catch {
+            // Observability callbacks must never break requests.
+          }
+        }
+        if (enableAiTurnMetricsLog && typeof aiMetricsLogger === 'function') {
+          try {
+            aiMetricsLogger(`[AI_TURN_METRICS] ${JSON.stringify(safeMetrics)}`);
+          } catch {
+            // Metrics logging must never break requests.
+          }
+        }
+      }
+    : null;
+  app.use('/api/v1', createAiConversationsRouter({ database, jwtSecret, aiResponder, aiWebSearcher, aiPlanDrafter, aiNutritionDrafter, onTurnMetrics: turnMetricsSink }));
   app.use('/api/v1', createCoachAiWorkspacesRouter({database,jwtSecret,realtime,fcm}));
   app.use('/api/v1', createCoachAiPlansRouter({ database, jwtSecret, aiPlanDrafter, aiWebSearcher }));
   app.use('/api/v1', createCallsRouter({ database, jwtSecret, callTokenProvider, liveKit, realtime, fcm }));

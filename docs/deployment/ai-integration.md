@@ -7,17 +7,17 @@ Trong `backend/.env` khi chạy local, hoặc biến môi trường của dịch
 ```dotenv
 AI_PROVIDER=gemini
 GEMINI_API_KEY=<API key của bạn>
-GEMINI_MODEL=gemini-3.8-flash
-AI_MAX_OUTPUT_TOKENS=2000
+GEMINI_MODEL=gemini-3.5-flash
+AI_MAX_OUTPUT_TOKENS=
 ```
 
-Tạo key tại [Google AI Studio](https://aistudio.google.com/api-keys) rồi dán trực tiếp vào môi trường backend. `GEMINI_MODEL` mặc định là `gemini-3.8-flash` nếu bỏ trống. `AI_MAX_OUTPUT_TOKENS` tùy chọn, từ 256 đến 8000, mặc định 2000 nếu bỏ trống hoặc không hợp lệ. Không đưa key vào Flutter, Git hoặc nội dung chat. Sau khi cấu hình, khởi động lại backend. Chưa có key thì app vẫn chạy, gửi câu hỏi AI trả `503 SERVICE_UNAVAILABLE`.
+Tạo key tại [Google AI Studio](https://aistudio.google.com/api-keys) rồi dán trực tiếp vào môi trường backend. `GEMINI_MODEL` mặc định là `gemini-3.5-flash` nếu bỏ trống (tự bỏ tiền tố `models/`). `AI_MAX_OUTPUT_TOKENS` tùy chọn từ 256 đến 8000; khi bỏ trống hoặc không hợp lệ, `gemini-3.5-flash` mặc định 6000 token (đã gồm thinking token) và các model khác mặc định 2000. Không đưa key vào Flutter, Git hoặc nội dung chat. Sau khi cấu hình, khởi động lại backend. Chưa có key thì app vẫn chạy, gửi câu hỏi AI trả `503 SERVICE_UNAVAILABLE`.
 
-Gemini 3.8 Flash có Free Tier theo [bảng giá Google](https://aistudio.google.com/docs/pricing#gemini-3.8-flash). Hạn mức và quyền truy cập phụ thuộc project/tài khoản; kiểm tra trạng thái Free Tier trong AI Studio. Chọn model trong backend không tự biến một project trả phí thành miễn phí. Backend không bật billing, không bật Google Search Grounding và không tự chuyển sang OpenAI khi Gemini lỗi/hết hạn mức. Tra cứu web riêng được mô tả bên dưới.
+Gemini 3.5 Flash có Free Tier theo [bảng giá Google](https://aistudio.google.com/docs/pricing#gemini-3.5-flash). Hạn mức và quyền truy cập phụ thuộc project/tài khoản; kiểm tra trạng thái Free Tier trong AI Studio. Chọn model trong backend không tự biến một project trả phí thành miễn phí. Backend không bật billing, không bật Google Search Grounding và không tự chuyển sang OpenAI khi Gemini lỗi/hết hạn mức. Tra cứu web riêng được mô tả bên dưới.
 
 **Demo sử dụng dữ liệu giả lập, bao gồm hồ sơ, ghi chú và nội dung chat.** Google yêu cầu không gửi thông tin cá nhân, bí mật hoặc nhạy cảm vào Unpaid Services; dữ liệu có thể được dùng để cải thiện sản phẩm và được người đánh giá xem xét. Xem [điều khoản Gemini](https://aistudio.google.com/docs/terms#data-use-unpaid). Việc bỏ email/tên khỏi ngữ cảnh không biến thông tin sức khỏe thật thành dữ liệu phù hợp cho Free Tier.
 
-Không cần migration cho cơ chế thử lại. App tiếp tục dùng các API `/api/v1/ai-conversations`; chat và tạo/chỉnh nháp Coach chờ tối đa 120 giây. Gemini thử tối đa 3 lần trong tổng ngân sách 90 giây, mỗi lần tối đa 60 giây (lần cuối dùng thời gian còn lại). Các lỗi mạng/timeout và HTTP 408/429/500/502/503/504 được thử lại với khoảng nghỉ tăng dần 1, 2 giây cộng jitter, tôn trọng `Retry-After`; nếu thời gian yêu cầu chờ vượt ngân sách thì dừng. Không thử lại lỗi xác thực/cấu hình, phản hồi không hợp lệ hoặc bị chặn an toàn. OpenAI giữ timeout 45 giây và không tự chuyển provider/model. Cả hai provider dùng cùng hướng dẫn tư vấn, lịch sử và dữ liệu tập luyện.
+Không cần migration cho cơ chế thử lại. App tiếp tục dùng các API `/api/v1/ai-conversations`; chat và tạo/chỉnh nháp Coach chờ tối đa 120 giây. Gemini thử tối đa 3 lần trong tổng ngân sách 90 giây, mỗi lần tối đa 60 giây (lần tiếp theo dùng thời gian còn lại). Các lỗi mạng (`fetch failed`), timeout/abort và HTTP 408/429/500/502/503/504 được thử lại với khoảng nghỉ tăng dần 1, 2 giây cộng jitter (0..249 ms), tôn trọng `Retry-After` (số giây hoặc HTTP-date); nếu thời gian chờ cộng tối thiểu 1 giây cho lần thử tiếp theo đạt hoặc vượt ngân sách 90 giây thì dừng ngay. Không thử lại lỗi xác thực/cấu hình (400/401/403/404), phản hồi không hợp lệ, `MAX_TOKENS`, JSON lỗi hoặc bị chặn an toàn, và không có vòng lặp retry lồng nhau ở tầng route hoặc `resolveCoachPlanTurn`. OpenAI giữ timeout 45 giây và không tự chuyển provider/model. Cả hai provider dùng cùng hướng dẫn tư vấn, lịch sử và dữ liệu tập luyện.
 
 Khi Gemini vẫn quá tải/timeout sau các lần thử, backend trả `503 AI_TEMPORARILY_UNAVAILABLE`; app giữ câu hỏi hoặc học viên/yêu cầu tạo nháp để thử lại. Hết hạn mức trả `429 AI_RATE_LIMITED`. Cơ chế này giảm lỗi tạm thời, không bảo đảm Google luôn sẵn sàng. Xem [báo cáo kiểm thử phục hồi Gemini](ai-gemini-retry-2026-12-11.md).
 
@@ -32,7 +32,7 @@ AI_MAX_OUTPUT_TOKENS=2000
 
 Khi `AI_PROVIDER` được đặt rõ ràng, backend chỉ dùng provider đó. Thiếu key hoặc cấu hình không hợp lệ trả `503`, không tự chọn provider khác. Để tương thích cấu hình cũ khi không đặt `AI_PROVIDER`: có `GEMINI_API_KEY` thì chọn Gemini, còn lại dùng cấu hình OpenAI cũ (`OPENAI_API_KEY` hoặc `AI_API_KEY`, và `OPENAI_MODEL`). Nếu cả hai key đều có, nên đặt provider rõ ràng.
 
-Gemini dùng REST `generateContent`, key trong header `x-goog-api-key`, không đặt key trong URL. Tin nhắn assistant được đổi sang vai trò `model`, hồ sơ vẫn là dữ liệu tham khảo trong lượt `user`. Model mặc định dùng mức thinking `low`; model tùy chọn khác dùng thiết lập mặc định của Google. Backend chỉ lưu phần văn bản trả lời cuối, bỏ thought parts và từ chối phản hồi bị chặn, rỗng hoặc bị cắt do hết token. `output_tokens` của Gemini bao gồm token câu trả lời và token thinking nếu provider báo usage.
+Gemini dùng REST `generateContent`, key trong header `x-goog-api-key`, không đặt key trong URL. Tin nhắn assistant được đổi sang vai trò `model`, hồ sơ vẫn là dữ liệu tham khảo trong lượt `user`. Model mặc định `gemini-3.5-flash` và các model tùy chọn khác dùng thiết lập thinking mặc định của Google (riêng `gemini-3.8-flash*` dùng mức thinking `LOW`). Backend chỉ lưu phần văn bản trả lời cuối, bỏ thought parts và từ chối phản hồi bị chặn, rỗng hoặc bị cắt do hết token. `output_tokens` của Gemini bao gồm token câu trả lời và token thinking nếu provider báo usage.
 
 ## Dữ liệu và bộ nhớ
 
@@ -113,7 +113,7 @@ Trước khi chạy phiên bản này, áp dụng đầy đủ migration đến 
 
 Ngữ cảnh học viên chỉ có các trường hồ sơ Coach đã được xem trong app (mục tiêu, chiều cao/cân nặng, tỷ lệ mỡ, bệnh nền/chấn thương), giáo án ACTIVE và tối đa 100 bài danh mục ACTIVE. Không gửi tên/email/điện thoại/ID tài khoản hoặc nhật ký dinh dưỡng riêng của Member trong luồng này. Bài đang có được ưu tiên trong phần danh mục. Luồng nháp hiện hỗ trợ tuần 1 buổi/ngày, tối đa 7 buổi và 12 bài/buổi; chế độ REVISE từ chối nguồn vượt giới hạn để không âm thầm bỏ buổi. Giáo án nhiều buổi cùng ngày vẫn sửa được thủ công trong form hiện có.
 
-Dùng provider/model đã cấu hình cho AI; tùy chọn `AI_PLAN_MAX_OUTPUT_TOKENS` 256..8000, mặc định 6000 cho JSON giáo án (độc lập giới hạn chat). Cùng timeout provider 45 giây, mobile chờ tối đa 60 giây. Không thêm migration, thư viện hay key vào client. Cần test model thật sau khi được phép triển khai; test tự động dùng fetch/provider giả lập.
+Dùng provider/model đã cấu hình cho AI; tùy chọn `AI_PLAN_MAX_OUTPUT_TOKENS` 512..6000, mặc định và giới hạn tối đa 6000 cho JSON giáo án/thực đơn (độc lập với `AI_MAX_OUTPUT_TOKENS` của chat). Gemini dùng chung ngân sách thử lại 90 giây (tối đa 3 lần, mỗi lần tối đa 60 giây), OpenAI giữ timeout 45 giây; mobile chờ tối đa 60 giây. Không thêm migration, thư viện hay key vào client. Cần test model thật sau khi được phép triển khai; test tự động dùng fetch/provider giả lập.
 
 Kiểm thử:
 
