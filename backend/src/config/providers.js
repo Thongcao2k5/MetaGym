@@ -166,6 +166,44 @@ function createOpenAiResponder({ apiKey, model, maxOutputTokens, maxInputChars =
   };
 }
 
+// Groq strict output requires every declared property, including nullable dates.
+// Clone the schema so other providers keep their existing contracts.
+function groqStrictSchema(schema) {
+  if (Array.isArray(schema)) return schema.map(groqStrictSchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  const result = Object.fromEntries(Object.entries(schema)
+    .map(([key, value]) => [key, groqStrictSchema(value)]));
+  if (result.properties) result.required = Object.keys(result.properties);
+  return result;
+}
+
+function createGroqResponder({ apiKey, model, maxOutputTokens,
+  maxInputChars, fetchImpl, instructions = aiInstructions,
+  schema = AI_SCOPE_JSON_SCHEMA, parse = parseAiScopedResponse }) {
+  return async (question) => {
+    const messages = aiInput(question);
+    assertPromptBudget(messages, instructions, maxInputChars);
+    const payload = await withAiRetry((timeoutMs) => postJson(fetchImpl,
+      'https://api.groq.com/openai/v1/chat/completions', {
+        model, stream: false, max_completion_tokens: maxOutputTokens,
+        ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
+        messages: [{ role: 'system', content: instructions }, ...messages],
+        response_format: { type: 'json_schema', json_schema: {
+          name: 'metagym_answer', strict: true, schema: groqStrictSchema(schema),
+        } },
+      }, apiKey, timeoutMs));
+    const choice = payload.choices?.[0];
+    if (payload.error || payload.success === false || choice?.finish_reason !== 'stop'
+      || typeof choice?.message?.content !== 'string') {
+      throw new Error('AI_RESPONSE_INCOMPLETE');
+    }
+    return { ...parse(choice.message.content), provider: 'GROQ', modelName: model,
+      providerRequestId: payload.id,
+      inputTokens: payload.usage?.prompt_tokens,
+      outputTokens: payload.usage?.completion_tokens };
+  };
+}
+
 function createGeminiResponder({ apiKey, model, maxOutputTokens, maxInputChars = 36_000, fetchImpl,
   instructions = aiInstructions, geminiSchema = AI_SCOPE_GEMINI_SCHEMA, parse = parseAiScopedResponse }) {
   return async (question) => {
@@ -269,6 +307,13 @@ function createAiResponder(env, fetchImpl, contract = {}) {
   const maxOutputTokens = Number.isInteger(configuredTokens) && configuredTokens >= 256
     && configuredTokens <= 8000 ? configuredTokens : 2000;
   const maxInputChars = resolveMaxInputChars(env);
+  if (provider === 'groq') {
+    const apiKey = env.GROQ_API_KEY?.trim();
+    const model = env.GROQ_MODEL?.trim() || 'openai/gpt-oss-20b';
+    if (!apiKey || !/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(model)) return undefined;
+    return createGroqResponder({ apiKey, model, maxOutputTokens,
+      maxInputChars, fetchImpl, ...contract });
+  }
   if (provider === 'gemini') {
     const apiKey = env.GEMINI_API_KEY?.trim();
     const model = (env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash').replace(/^models\//, '');
