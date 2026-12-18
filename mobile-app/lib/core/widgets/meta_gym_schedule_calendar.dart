@@ -106,6 +106,8 @@ class MetaGymScheduleCalendar extends StatelessWidget {
     this.selectorKey,
     this.weekEyebrow,
     this.monthEyebrow = 'THEO THÁNG',
+    this.prevButtonKey,
+    this.nextButtonKey,
     super.key,
   });
 
@@ -125,6 +127,8 @@ class MetaGymScheduleCalendar extends StatelessWidget {
   final Key? selectorKey;
   final String? weekEyebrow;
   final String monthEyebrow;
+  final Key? prevButtonKey;
+  final Key? nextButtonKey;
 
   String _resolvedWeekEyebrow(DateTime selected, DateTime todayOnly) {
     if (weekEyebrow != null) return weekEyebrow!;
@@ -179,6 +183,7 @@ class MetaGymScheduleCalendar extends StatelessWidget {
             final inlineMode = constraints.maxWidth >= 295 && textScale <= 1.15;
             final prevBtn = _navButton(
               context,
+              key: prevButtonKey,
               palette: palette,
               tooltip: 'Kỳ trước',
               svgAsset: MetaGymIcons.commonChevronLeft,
@@ -189,6 +194,7 @@ class MetaGymScheduleCalendar extends StatelessWidget {
             );
             final nextBtn = _navButton(
               context,
+              key: nextButtonKey,
               palette: palette,
               tooltip: 'Kỳ sau',
               svgAsset: MetaGymIcons.commonChevronRight,
@@ -420,6 +426,7 @@ class MetaGymScheduleCalendar extends StatelessWidget {
 
   Widget _navButton(
     BuildContext context, {
+    Key? key,
     required MetaGymPalette palette,
     required String tooltip,
     required String svgAsset,
@@ -428,6 +435,7 @@ class MetaGymScheduleCalendar extends StatelessWidget {
   }) {
     final enabled = onTap != null;
     return Tooltip(
+      key: key,
       message: tooltip,
       child: Semantics(
         button: true,

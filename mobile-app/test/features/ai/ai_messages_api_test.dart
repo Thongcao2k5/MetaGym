@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/ai/data/ai_service.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_conversation.dart';
@@ -166,6 +167,63 @@ void main() {
     expect(result.reply?.mealSuggestion?.totalCalories, 2340);
     expect(result.reply?.mealSuggestion?.meals.first.mealTypeLabel, 'Bữa sáng');
   });
+
+  test('AiApi.getTurnStatus handles 202, 200, 404, and non-404 errors', () async {
+    final adapter = _TurnStatusAdapter();
+    final api = AiApi(
+      ApiClient.withAdapter(
+        config: ApiConfig.fromValues(environment: 'local'),
+        adapter: adapter,
+      ),
+    );
+
+    adapter.nextStatusCode = 202;
+    adapter.nextPayload = {
+      'data': {
+        'requestId': 'req-1',
+        'clientRequestId': 'client-1',
+        'status': 'PROCESSING',
+        'reply': null,
+      },
+    };
+    final processing = await api.getTurnStatus('conv/1', 'client 1');
+    expect(adapter.lastMethod, 'GET');
+    expect(adapter.lastPath, '/ai-conversations/conv%2F1/requests/client%201');
+    expect(processing?.status, 'PROCESSING');
+    expect(processing?.isComplete, isFalse);
+
+    adapter.nextStatusCode = 200;
+    adapter.nextPayload = {
+      'data': {
+        'requestId': 'req-1',
+        'status': 'COMPLETED',
+        'reply': {
+          'id': 'msg-1',
+          'content': 'Hoàn tất.',
+          'createdAt': '2026-12-17T10:00:00Z',
+        },
+      },
+    };
+    final completed = await api.getTurnStatus('conv-1', 'client-1');
+    expect(completed?.isComplete, isTrue);
+    expect(completed?.reply?.content, 'Hoàn tất.');
+
+    adapter.nextStatusCode = 404;
+    adapter.nextPayload = {
+      'error': {'code': 'NOT_FOUND', 'message': 'Không tìm thấy'},
+    };
+    final missing = await api.getTurnStatus('conv-1', 'client-1');
+    expect(missing, isNull);
+
+    adapter.nextStatusCode = 500;
+    adapter.nextPayload = {
+      'error': {'code': 'INTERNAL_ERROR', 'message': 'Lỗi máy chủ'},
+    };
+    await expectLater(
+      api.getTurnStatus('conv-1', 'client-1'),
+      throwsA(isA<ApiException>()),
+    );
+  });
 }
 
 class _FakeAiService implements AiService {
@@ -280,6 +338,33 @@ class _AiAdapter implements HttpClientAdapter {
         },
       }),
       202,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _TurnStatusAdapter implements HttpClientAdapter {
+  String? lastMethod;
+  String? lastPath;
+  int nextStatusCode = 200;
+  Map<String, dynamic> nextPayload = const {};
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    lastMethod = options.method;
+    lastPath = options.path;
+    return ResponseBody.fromString(
+      jsonEncode(nextPayload),
+      nextStatusCode,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

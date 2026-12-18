@@ -21,30 +21,40 @@ test('transient failures back off and return the successful answer within three 
     assert.deepEqual(timer.waits, [1000, 2000]);
   }
 });
-test('timeouts and network disconnects retry; all attempts share a 90 second budget', async () => {
-  for (const error of [new DOMException('slow','TimeoutError'), new TypeError('fetch failed')]) {
+test('timeouts, aborts and network disconnects retry; all attempts share a 90 second budget', async () => {
+  for (const error of [
+    new DOMException('slow', 'TimeoutError'),
+    new DOMException('aborted', 'AbortError'),
+    new TypeError('fetch failed'),
+  ]) {
     const timer = clock(), timeouts = [];
     await assert.rejects(withAiRetry(async timeout => {
       timeouts.push(timeout); timer.advance(timeout); throw error;
-    },timer.options), e => e === error);
-    assert.deepEqual(timeouts,[60000,29000]);
-    assert.deepEqual(timer.waits,[1000]);
+    }, timer.options), e => e === error);
+    assert.deepEqual(timeouts, [60000, 29000]);
+    assert.deepEqual(timer.waits, [1000]);
   }
 });
-test('persistent overload stops after three attempts and honors Retry-After without exceeding the budget', async () => {
-  for (const retryAfterMs of [4000,120000]) {
-    const timer=clock(); let calls=0;
-    const error=Object.assign(new Error('busy'),{status:503,retryAfterMs});
-    await assert.rejects(withAiRetry(async()=>{calls++;throw error;},timer.options),e=>e===error);
-    assert.equal(calls,retryAfterMs===4000 ? 3:1);
-    assert.deepEqual(timer.waits,retryAfterMs===4000 ? [4000,4000]:[]);
+test('persistent 429 and 503 stop after at most three attempts and honor Retry-After within the 90 second budget', async () => {
+  for (const status of [429, 503]) {
+    for (const retryAfterMs of [4000, 120000]) {
+      const timer = clock(); let calls = 0;
+      const error = Object.assign(new Error('busy'), { status, retryAfterMs });
+      await assert.rejects(withAiRetry(async () => { calls++; throw error; }, timer.options), e => e === error);
+      assert.equal(calls, retryAfterMs === 4000 ? 3 : 1);
+      assert.deepEqual(timer.waits, retryAfterMs === 4000 ? [4000, 4000] : []);
+      assert.ok(calls <= 3);
+    }
   }
 });
-test('permanent HTTP errors and malformed or blocked model responses are never retried', async () => {
-  for (const error of [400,401,403,404].map(status=>Object.assign(new Error('invalid'),{status}))
-    .concat(new Error('AI_RESPONSE_INCOMPLETE'),new SyntaxError('invalid JSON'))) {
-    const timer=clock(); let calls=0;
-    await assert.rejects(withAiRetry(async()=>{calls++;throw error;},timer.options),e=>e===error);
-    assert.equal(calls,1); assert.deepEqual(timer.waits,[]);
+test('permanent HTTP errors, MAX_TOKENS truncation and invalid JSON are never retried', async () => {
+  for (const error of [400, 401, 403, 404].map(status => Object.assign(new Error('invalid'), { status }))
+    .concat(
+      new Error('AI_RESPONSE_INCOMPLETE'),
+      new SyntaxError('Unexpected token in JSON'),
+    )) {
+    const timer = clock(); let calls = 0;
+    await assert.rejects(withAiRetry(async () => { calls++; throw error; }, timer.options), e => e === error);
+    assert.equal(calls, 1); assert.deepEqual(timer.waits, []);
   }
 });

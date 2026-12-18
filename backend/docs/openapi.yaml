@@ -2976,11 +2976,11 @@ paths:
         "200":
           description: Trả lại câu trả lời đã hoàn thành của cùng clientRequestId
         "202":
-          description: Yêu cầu cùng clientRequestId đang xử lý
+          description: Yêu cầu cùng clientRequestId đang xử lý (PROCESSING, reply=null) hoặc attempt cũ đã mất lease trong khi attempt mới đang xử lý
         "201":
           description: Phản hồi từ AI
         "409":
-          description: clientRequestId đã được dùng với nội dung khác
+          description: REQUEST_ID_CONFLICT (clientRequestId đã dùng với nội dung khác) hoặc AI_TURN_PROCESSING (hội thoại đang xử lý lượt khác)
         "429":
           description: AI_RATE_LIMITED khi provider đã đạt hạn mức, có thể chờ rồi thử lại
         "500":
@@ -2989,6 +2989,39 @@ paths:
           description: AI_PROVIDER_ERROR khi dịch vụ AI lỗi hoặc phản hồi không hợp lệ
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /ai-conversations/{conversationId}/requests/{clientRequestId}:
+    get:
+      tags:
+        - 15. AI Assistant
+      summary: Kiểm tra trạng thái lượt hỏi AI theo `clientRequestId` (tuyệt đối chỉ đọc, không gọi mô hình AI và không ghi DB)
+      description: >-
+        Chỉ thực hiện truy vấn SELECT và tính trạng thái hiệu lực trong bộ nhớ cho lượt hỏi USER
+        theo `(conversationId, clientRequestId)` mà không ghi vào database. Trả `200 COMPLETED`
+        kèm phản hồi nếu đã có bản ghi ASSISTANT, `200 FAILED` nếu trạng thái là FAILED hoặc
+        PROCESSING đã quá hạn, hoặc `202 PROCESSING` nếu vẫn đang xử lý. Mọi cập nhật trạng thái
+        bền vững (heal/reclaim/cleanup) chỉ diễn ra trong `POST /ai-conversations/{conversationId}/messages`.
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: clientRequestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Yêu cầu đã hoàn thành (COMPLETED kèm reply) hoặc đã thất bại/quá hạn (FAILED, reply=null)
+        "202":
+          description: Yêu cầu vẫn đang xử lý (PROCESSING, reply=null)
+        "404":
+          description: Không tìm thấy hội thoại hoặc clientRequestId
+        "422":
+          description: conversationId hoặc clientRequestId không phải UUID hợp lệ
   /media/images:
     post:
       tags:

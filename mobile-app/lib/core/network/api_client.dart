@@ -276,6 +276,7 @@ class ApiClient {
     required ApiDecoder<T> decode,
     Map<String, dynamic>? queryParameters,
     Map<String, dynamic>? headers,
+    Duration? receiveTimeout,
     bool handleSessionExpiry = true,
   }) {
     return _request(
@@ -284,6 +285,7 @@ class ApiClient {
       decode: decode,
       queryParameters: queryParameters,
       headers: headers,
+      receiveTimeout: receiveTimeout,
       handleSessionExpiry: handleSessionExpiry,
     );
   }

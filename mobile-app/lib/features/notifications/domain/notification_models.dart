@@ -70,6 +70,55 @@ class AppNotification {
         ? rawReadAt
         : (legacyIsRead == true ? 'read' : null);
 
+    final explicitMeta = json['metadata'] is Map
+        ? Map<String, dynamic>.from(json['metadata'] as Map)
+        : <String, dynamic>{};
+    if (explicitMeta.isEmpty) {
+      for (final key in const [
+        'weekStart',
+        'week_start',
+        'planId',
+        'plan_id',
+        'guideId',
+        'guide_id',
+        'planKind',
+        'plan_kind',
+        'bookingId',
+        'booking_id',
+        'conversationId',
+        'conversation_id',
+        'messageId',
+        'message_id',
+        'callId',
+        'call_id',
+        'paymentId',
+        'payment_id',
+        'memberId',
+        'member_id',
+        'reminderDate',
+        'reminder_date',
+        'slot',
+        'daysLeft',
+        'days_left',
+        'leadMinutes',
+        'lead_minutes',
+        'broadcastId',
+        'broadcast_id',
+        'requestId',
+        'request_id',
+        'transferId',
+        'transfer_id',
+        'refundBatchId',
+        'refund_batch_id',
+        'type',
+      ]) {
+        final raw = json[key]?.toString().trim();
+        if (raw != null && raw.isNotEmpty) {
+          explicitMeta[key] = raw;
+        }
+      }
+    }
+
     return AppNotification(
       id: id,
       kind: kind.isEmpty ? 'GENERAL' : kind,
@@ -83,9 +132,7 @@ class AppNotification {
           _nonEmpty(json['message'] as String?) ??
           _nonEmpty(json['description'] as String?),
       actionRoute: _nonEmpty(json['actionRoute'] as String?),
-      metadata: json['metadata'] is Map
-          ? Map<String, dynamic>.from(json['metadata'] as Map)
-          : const {},
+      metadata: explicitMeta.isEmpty ? const {} : Map<String, dynamic>.unmodifiable(explicitMeta),
       eventAt:
           _nonEmpty(json['eventAt'] as String?) ??
           _nonEmpty(json['createdAt'] as String?),

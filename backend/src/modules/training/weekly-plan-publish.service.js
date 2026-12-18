@@ -1,18 +1,23 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { dispatchNotification } from '../../services/notification-dispatcher.js';
-import { formatWeekRangeVi, getWeekEnd } from './weekly-plan-dates.js';
+import {
+  createPostCommitNotificationCollector,
+  dispatchNotification,
+} from '../../services/notification-dispatcher.js';
+import { assertMondayWeekStart, formatWeekRangeVi, getWeekEnd } from './weekly-plan-dates.js';
 import {
   WeeklyPlanServiceError,
+  assertWeeklyKind,
   buildMealGuideContent,
+  collectFoodPairsFromPayload,
   formatWeeklyDraftRow,
   loadPublicationReceipt,
-  saveWeeklyDraft,
   hasMeaningfulTrainingContent,
   loadMemberHealthProfile,
   loadPublishedForWeek,
   loadPublishedNutritionGuideById,
   loadPublishedTrainingPlanById,
+  resolveRelationshipForCoach,
   validateAndNormalizeWeeklyPayload,
 } from './weekly-plan-draft.service.js';
 import { evaluateWeeklyPlanHealth } from './weekly-plan-safety.js';
@@ -163,30 +168,410 @@ export async function previewWeeklyDraft({ database, coachId, draftId }) {
   };
 }
 
-async function stageCurrentPlan(client, coachId, update) {
-  return saveWeeklyDraft({
-    database: client, client, coachId, memberId: update.memberId, kind: update.kind,
-    weekStart: update.weekStart, baselinePublishedId: update.baselinePublishedId,
-    expectedDraftId: null, source: 'MANUAL', payload: update.payload,
+async function enqueueWeeklyPublishNotification({ database, client, collector, draft, published }) {
+  const isTraining = draft.kind === 'TRAINING';
+  const weekLabel = formatWeekRangeVi(draft.weekStart);
+  const metadata = {
+    planId: published.id,
+    ...(isTraining ? {} : { guideId: published.id }),
+    kind: draft.kind,
+    weekStart: draft.weekStart,
+  };
+  await dispatchNotification({
+    database,
+    client,
+    collector,
+    userId: draft.memberId,
+    kind: isTraining ? 'TRAINING_PLAN_UPDATED' : 'NUTRITION_UPDATED',
+    category: 'TRAINING',
+    subjectId: published.id,
+    title: isTraining ? 'Coach đã gửi giáo trình tuần mới' : 'Coach đã gửi thực đơn tuần mới',
+    body: isTraining
+      ? `Giáo trình "${published.title}" (tuần ${weekLabel}) đã sẵn sàng.`
+      : `Thực đơn "${published.title}" (tuần ${weekLabel}) đã sẵn sàng.`,
+    actionRoute: `${isTraining ? '/member/features/training' : '/member/features/nutrition'}?weekStart=${encodeURIComponent(draft.weekStart)}&planId=${encodeURIComponent(published.id)}&kind=${encodeURIComponent(draft.kind)}`,
+    metadata,
+    dedupeKey: `weekly_plan_pub:${published.id}`,
+    highPriority: true,
   });
 }
 
-// Reuse normalization and safety checks. No intermediate edits are visible to other sessions.
+// Validate directly against the published baseline without inserting an intermediate OPEN draft.
 export async function previewCurrentPlan({ database, coachId, update }) {
+  const kind = assertWeeklyKind(update.kind);
+  const weekStart = assertMondayWeekStart(update.weekStart);
+  const relationship = await resolveRelationshipForCoach(database, {
+    coachId,
+    memberId: update.memberId,
+    allowPaused: false,
+    lock: false,
+  });
+  if (!relationship) {
+    throw new WeeklyPlanServiceError(403, 'COACH_RELATIONSHIP_INACTIVE', 'Chỉ Coach đang phụ trách hợp đồng ACTIVE mới được chỉnh sửa.');
+  }
+  const currentPublished = await loadPublishedForWeek(database, {
+    memberId: update.memberId,
+    kind,
+    weekStart,
+  });
+  if ((currentPublished?.id ?? null) !== (update.baselinePublishedId ?? null)) {
+    throw new WeeklyPlanServiceError(
+      409,
+      'STALE_WEEK_STATE',
+      'Giáo án tuần này vừa được gửi hoặc thay đổi. Vui lòng tải lại trước khi lưu.',
+      { currentPublishedId: currentPublished?.id ?? null },
+    );
+  }
+  const preserveFoodPairs = collectFoodPairsFromPayload(currentPublished);
+  const normalizedPayload = await validateAndNormalizeWeeklyPayload(database, {
+    kind,
+    weekStart,
+    payload: update.payload,
+    preserveFoodPairs,
+    requireNonEmpty: false,
+  });
+  const profile = await loadMemberHealthProfile(database, update.memberId);
+  const safety = evaluateWeeklyPlanHealth({
+    profile: profile ?? {},
+    kind,
+    payload: normalizedPayload,
+  });
+  const isEmpty =
+    kind === 'TRAINING'
+      ? !hasMeaningfulTrainingContent(normalizedPayload.days)
+      : normalizedPayload.items.length === 0;
+
+  return {
+    draft: {
+      id: update.baselinePublishedId,
+      relationshipId: relationship.id,
+      memberId: update.memberId,
+      coachId,
+      kind,
+      weekStart,
+      weekEnd: getWeekEnd(weekStart),
+      status: 'OPEN',
+      source: 'MANUAL',
+      title: normalizedPayload.title,
+      payload: normalizedPayload,
+      summary: null,
+      sources: [],
+      healthWarnings: safety.warnings,
+      revision: 1,
+      conversationId: null,
+      publishedPlanId: null,
+      publishedAt: null,
+      supersededByDraftId: null,
+    },
+    member: profile,
+    kind,
+    weekStart,
+    weekEnd: getWeekEnd(weekStart),
+    weekLabel: formatWeekRangeVi(weekStart),
+    currentPublished,
+    healthWarnings: safety.warnings,
+    hasBlockingDanger: safety.hasBlockingDanger,
+    isEmpty,
+    canPublish: !isEmpty,
+  };
+}
+
+function canonicalJson(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (typeof value.toJSON === 'function') {
+    return canonicalJson(value.toJSON());
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJson(item))).join(',')}]`;
+  }
+  const keys = Object.keys(value)
+    .filter((key) => value[key] !== undefined)
+    .sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+}
+
+function buildCurrentUpdateFingerprint({ kind, weekStart, baselinePublishedId, payload }) {
+  return createHash('sha256')
+    .update(
+      canonicalJson({
+        operationType: 'CURRENT_UPDATE',
+        kind,
+        weekStart,
+        baselinePublishedId: baselinePublishedId ?? null,
+        payload: payload ?? null,
+      }),
+    )
+    .digest('hex');
+}
+
+async function publishCurrentPlanUpdate({
+  database,
+  coachId,
+  update,
+  idempotencyKey = null,
+  realtime = null,
+  fcm = null,
+  beforeCommitHook = null,
+  afterCommitHook = null,
+}) {
+  const kind = assertWeeklyKind(update.kind);
+  const weekStart = assertMondayWeekStart(update.weekStart);
+  const weekEnd = getWeekEnd(weekStart);
+  const baselinePublishedId = update.baselinePublishedId ?? null;
+  const requestKey = typeof idempotencyKey === 'string' && idempotencyKey.trim() ? idempotencyKey.trim() : null;
+  const requestFingerprint = buildCurrentUpdateFingerprint({
+    kind,
+    weekStart,
+    baselinePublishedId,
+    payload: update.payload,
+  });
+
   const client = await database.connect();
+  let committedResult = null;
+
   try {
     await client.query('BEGIN');
-    const { draft } = await stageCurrentPlan(client, coachId, update);
-    return await previewWeeklyDraft({ database: client, coachId, draftId: draft.id });
-  } finally {
+
+    const userLock = await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [update.memberId]);
+    if (!userLock.rows.length) {
+      throw new WeeklyPlanServiceError(404, 'MEMBER_NOT_FOUND', 'Không tìm thấy học viên.');
+    }
+
+    const relationship = await resolveRelationshipForCoach(client, {
+      coachId,
+      memberId: update.memberId,
+      allowPaused: false,
+      lock: true,
+    });
+    if (!relationship) {
+      throw new WeeklyPlanServiceError(403, 'COACH_RELATIONSHIP_INACTIVE', 'Chỉ Coach đang phụ trách hợp đồng ACTIVE mới được gửi.');
+    }
+
+    if (requestKey) {
+      const replayRes = await client.query(
+        `SELECT id, published_id, metadata
+           FROM coach_weekly_publish_receipts
+          WHERE coach_id = $1
+            AND metadata->>'last_publish_request_id' = $2
+          LIMIT 1`,
+        [coachId, requestKey],
+      );
+      if (replayRes.rows.length) {
+        const row = replayRes.rows[0];
+        const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
+        const matchesRequestBinding =
+          meta.operation_type === 'CURRENT_UPDATE' &&
+          meta.member_id === update.memberId &&
+          meta.kind === kind &&
+          meta.week_start_str === weekStart &&
+          (meta.baseline_published_id ?? null) === baselinePublishedId &&
+          typeof meta.request_fingerprint === 'string' &&
+          meta.request_fingerprint === requestFingerprint;
+
+        if (!matchesRequestBinding) {
+          throw new WeeklyPlanServiceError(
+            409,
+            'IDEMPOTENCY_KEY_CONFLICT',
+            'Khóa yêu cầu đã được dùng cho một thao tác hoặc nội dung khác. Vui lòng tải lại phiên bản mới nhất trước khi thử lại.',
+            { existingReceiptId: row.id, existingPublishedId: row.published_id },
+          );
+        }
+
+        const published =
+          kind === 'TRAINING'
+            ? await loadPublishedTrainingPlanById(client, row.published_id)
+            : await loadPublishedNutritionGuideById(client, row.published_id);
+        await client.query('COMMIT');
+        return {
+          draft: formatWeeklyDraftRow(meta),
+          published,
+          alreadyPublished: true,
+        };
+      }
+    }
+
+    const currentPublished = await loadPublishedForWeek(client, {
+      memberId: update.memberId,
+      kind,
+      weekStart,
+    });
+    if (!currentPublished || currentPublished.id !== baselinePublishedId) {
+      throw new WeeklyPlanServiceError(
+        409,
+        'STALE_WEEK_STATE',
+        'Giáo án tuần này vừa được gửi hoặc thay đổi. Vui lòng tải lại trước khi lưu.',
+        { currentPublishedId: currentPublished?.id ?? null },
+      );
+    }
+
+    const preserveFoodPairs = collectFoodPairsFromPayload(currentPublished);
+    const normalizedPayload = await validateAndNormalizeWeeklyPayload(client, {
+      kind,
+      weekStart,
+      payload: update.payload,
+      preserveFoodPairs,
+      requireNonEmpty: true,
+    });
+    const profile = await loadMemberHealthProfile(client, update.memberId);
+    const safety = evaluateWeeklyPlanHealth({
+      profile: profile ?? {},
+      kind,
+      payload: normalizedPayload,
+    });
+
+    const publishedId = randomUUID();
+    let publishedView;
+    if (kind === 'TRAINING') {
+      await client.query(
+        `UPDATE training_plans
+            SET status = 'ARCHIVED', archived_at = statement_timestamp()
+          WHERE member_id = $1 AND week_start = $2 AND status = 'ACTIVE'`,
+        [update.memberId, weekStart],
+      );
+      const verRes = await client.query(
+        `SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM training_plans WHERE member_id = $1`,
+        [update.memberId],
+      );
+      const nextVersion = verRes.rows[0].next_version;
+      await client.query(
+        `INSERT INTO training_plans (
+           id, relationship_id, member_id, coach_id, title, goal, ai_review_notes,
+           week_start, start_date, end_date, version, status, published_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, 'ACTIVE', statement_timestamp())`,
+        [
+          publishedId,
+          relationship.id,
+          update.memberId,
+          coachId,
+          normalizedPayload.title,
+          normalizedPayload.goal ?? null,
+          normalizedPayload.aiReviewNotes ?? null,
+          weekStart,
+          weekEnd,
+          nextVersion,
+        ],
+      );
+      await replaceTrainingPlanDays(client, publishedId, normalizedPayload.days);
+      publishedView = await loadPublishedTrainingPlanById(client, publishedId);
+    } else {
+      await client.query(
+        `UPDATE nutrition_guides
+            SET status = 'ARCHIVED', archived_at = statement_timestamp()
+          WHERE member_id = $1 AND week_start = $2 AND status = 'ACTIVE'`,
+        [update.memberId, weekStart],
+      );
+      const verRes = await client.query(
+        `SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM nutrition_guides WHERE member_id = $1`,
+        [update.memberId],
+      );
+      const nextVersion = verRes.rows[0].next_version;
+      const content = buildMealGuideContent(normalizedPayload.notes, normalizedPayload.items);
+      await client.query(
+        `INSERT INTO nutrition_guides (
+           id, relationship_id, member_id, coach_id, title, content, meal_items,
+           week_start, version, status, published_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, 'ACTIVE', statement_timestamp())`,
+        [
+          publishedId,
+          relationship.id,
+          update.memberId,
+          coachId,
+          normalizedPayload.title,
+          content,
+          JSON.stringify(normalizedPayload.items),
+          weekStart,
+          nextVersion,
+        ],
+      );
+      publishedView = await loadPublishedNutritionGuideById(client, publishedId);
+    }
+
+    // Preserve any OPEN draft for this member/kind/week while bumping its revision so stale tabs receive 409 before overwriting.
+    await client.query(
+      `UPDATE coach_weekly_plan_drafts
+          SET revision = revision + 1, updated_at = statement_timestamp()
+        WHERE member_id = $1 AND kind = $2 AND week_start = $3 AND status = 'OPEN'`,
+      [update.memberId, kind, weekStart],
+    );
+
+    const receiptId = randomUUID();
+    const nowIso = new Date().toISOString();
+    const metadata = {
+      id: receiptId,
+      operation_type: 'CURRENT_UPDATE',
+      relationship_id: relationship.id,
+      member_id: update.memberId,
+      coach_id: coachId,
+      kind,
+      week_start_str: weekStart,
+      status: 'PUBLISHED',
+      source: 'MANUAL',
+      title: normalizedPayload.title,
+      summary: null,
+      sources: [],
+      health_warnings: safety.warnings,
+      revision: 1,
+      conversation_id: null,
+      published_plan_id: publishedId,
+      published_at: nowIso,
+      last_publish_request_id: requestKey,
+      baseline_published_id: baselinePublishedId,
+      request_fingerprint: requestFingerprint,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    await client.query(
+      `INSERT INTO coach_weekly_publish_receipts (id, coach_id, member_id, published_id, metadata)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [receiptId, coachId, update.memberId, publishedId, metadata],
+    );
+
+    const committedDraft = formatWeeklyDraftRow(metadata);
+    const notificationCollector = createPostCommitNotificationCollector();
+    await enqueueWeeklyPublishNotification({
+      database,
+      client,
+      collector: notificationCollector,
+      draft: committedDraft,
+      published: publishedView,
+    });
+
+    if (typeof beforeCommitHook === 'function') {
+      await beforeCommitHook(client);
+    }
+
+    await client.query('COMMIT');
+    committedResult = {
+      draft: committedDraft,
+      published: publishedView,
+      alreadyPublished: false,
+    };
+    if (typeof afterCommitHook === 'function') {
+      await afterCommitHook(committedResult);
+    }
+    await notificationCollector.flush({ database, realtime, fcm }).catch((err) => {
+      const code = String(err?.code ?? err?.name ?? 'FLUSH_ERROR').slice(0, 48);
+      console.warn(`[weekly-plan] post-commit notification flush failed code=${code}`);
+    });
+  } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
     client.release();
   }
+
+  return committedResult;
 }
 
 async function replayReceipt(client, coachId, draftId, key) {
   const receipt = await loadPublicationReceipt(client, coachId, draftId);
-  if (!receipt) throw new WeeklyPlanServiceError(404, 'DRAFT_NOT_FOUND', 'Không tìm thấy bản nháp để gửi.');
+  if (!receipt || (receipt.operationType && receipt.operationType !== 'DRAFT_PUBLISH')) {
+    throw new WeeklyPlanServiceError(404, 'DRAFT_NOT_FOUND', 'Không tìm thấy bản nháp để gửi.');
+  }
   if (!key || key !== receipt.requestKey) {
     throw new WeeklyPlanServiceError(409, 'ALREADY_PUBLISHED', 'Bản nháp này đã được gửi.');
   }
@@ -203,6 +588,7 @@ export async function publishWeeklyDraft({
   realtime = null,
   fcm = null,
   beforeCommitHook = null,
+  afterCommitHook = null,
   update = null,
 }) {
   if (!Number.isInteger(expectedRevision) || expectedRevision <= 0) {
@@ -213,18 +599,24 @@ export async function publishWeeklyDraft({
     );
   }
 
+  if (update) {
+    return publishCurrentPlanUpdate({
+      database,
+      coachId,
+      update,
+      idempotencyKey,
+      realtime,
+      fcm,
+      beforeCommitHook,
+      afterCommitHook,
+    });
+  }
+
   const client = await database.connect();
   let committedResult = null;
-  let shouldNotify = false;
 
   try {
     await client.query('BEGIN');
-
-    if (update) {
-      const staged = await stageCurrentPlan(client, coachId, update);
-      draftId = staged.draft.id;
-      expectedRevision = staged.draft.revision;
-    }
 
     // Read ownership identifiers without row lock first so all writers acquire locks
     // in one global order: users -> coach_relationships -> coach_weekly_plan_drafts.
@@ -428,55 +820,46 @@ export async function publishWeeklyDraft({
       [rawDraft.id, publishedId],
     );
 
-    const { payload: _payload, ...metadata } = updatedDraftRes.rows[0];
+    const { payload: _payload, ...draftMetadata } = updatedDraftRes.rows[0];
+    const metadata = { ...draftMetadata, operation_type: 'DRAFT_PUBLISH' };
     await client.query(
       `INSERT INTO coach_weekly_publish_receipts (id, coach_id, member_id, published_id, metadata)
        VALUES ($1,$2,$3,$4,$5)`, [draftId, coachId, rawDraft.member_id, publishedId, metadata],
     );
     await client.query('DELETE FROM coach_weekly_plan_drafts WHERE id=$1', [draftId]);
 
+    const committedDraft = formatWeeklyDraftRow(updatedDraftRes.rows[0]);
+    const notificationCollector = createPostCommitNotificationCollector();
+    await enqueueWeeklyPublishNotification({
+      database,
+      client,
+      collector: notificationCollector,
+      draft: committedDraft,
+      published: publishedView,
+    });
+
     if (typeof beforeCommitHook === 'function') {
       await beforeCommitHook(client);
     }
 
     await client.query('COMMIT');
-    shouldNotify = true;
     committedResult = {
-      draft: formatWeeklyDraftRow(updatedDraftRes.rows[0]),
+      draft: committedDraft,
       published: publishedView,
       alreadyPublished: false,
     };
+    if (typeof afterCommitHook === 'function') {
+      await afterCommitHook(committedResult);
+    }
+    await notificationCollector.flush({ database, realtime, fcm }).catch((err) => {
+      const code = String(err?.code ?? err?.name ?? 'FLUSH_ERROR').slice(0, 48);
+      console.warn(`[weekly-plan] post-commit notification flush failed code=${code}`);
+    });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
-  }
-
-  if (shouldNotify && committedResult) {
-    const isTraining = committedResult.draft.kind === 'TRAINING';
-    const weekLabel = formatWeekRangeVi(committedResult.draft.weekStart);
-    await dispatchNotification({
-      database,
-      realtime,
-      fcm,
-      userId: committedResult.draft.memberId,
-      kind: isTraining ? 'TRAINING_PLAN_UPDATED' : 'NUTRITION_UPDATED',
-      category: 'TRAINING',
-      subjectId: committedResult.published.id,
-      title: isTraining ? 'Coach đã gửi giáo trình tuần mới' : 'Coach đã gửi thực đơn tuần mới',
-      body: isTraining
-        ? `Giáo trình "${committedResult.published.title}" (tuần ${weekLabel}) đã sẵn sàng.`
-        : `Thực đơn "${committedResult.published.title}" (tuần ${weekLabel}) đã sẵn sàng.`,
-      actionRoute: `${isTraining ? '/member/features/training' : '/member/features/nutrition'}?weekStart=${encodeURIComponent(committedResult.draft.weekStart)}&planId=${encodeURIComponent(committedResult.published.id)}&kind=${encodeURIComponent(committedResult.draft.kind)}`,
-      metadata: {
-        planId: committedResult.published.id,
-        kind: committedResult.draft.kind,
-        weekStart: committedResult.draft.weekStart,
-      },
-      dedupeKey: `weekly_plan_pub:${committedResult.published.id}`,
-      highPriority: true,
-    }).catch(() => {});
   }
 
   return committedResult;

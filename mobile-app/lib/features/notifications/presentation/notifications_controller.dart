@@ -18,10 +18,15 @@ class NotificationsController extends ChangeNotifier {
     LocalNotificationService? localNotifications,
     FcmPushService? fcmPush,
     Future<List<Map<String, dynamic>>> Function()? loadUpcomingBookings,
+    @visibleForTesting DateTime Function()? now,
+    @visibleForTesting Duration? missingIdDedupeWindow,
   }) : _apiClient = api,
        _sessionController = session,
        _realtimeClient = realtime,
        _loadUpcomingBookings = loadUpcomingBookings,
+       _now = now ?? DateTime.now,
+       _missingIdDedupeWindow =
+           missingIdDedupeWindow ?? const Duration(seconds: 15),
        _localNotifications =
            localNotifications ??
            (MetaGymTheme.isFlutterTestEnvironment
@@ -46,6 +51,8 @@ class NotificationsController extends ChangeNotifier {
   final LocalNotificationService _localNotifications;
   final FcmPushService _fcmPush;
   final Future<List<Map<String, dynamic>>> Function()? _loadUpcomingBookings;
+  final DateTime Function() _now;
+  final Duration _missingIdDedupeWindow;
 
   final _bannerEvents = StreamController<AppNotification>.broadcast();
   final _tapEvents = StreamController<AppNotification>.broadcast();
@@ -58,6 +65,9 @@ class NotificationsController extends ChangeNotifier {
   String? _activeUserId;
   NotificationsApi? _pushApi;
   AppNotification? _pendingTap;
+  final Set<String> _seenRealIds = <String>{};
+  final Set<String> _seenEventKeys = <String>{};
+  final List<({AppNotification item, DateTime seenAt})> _recentLiveEvents = [];
   bool _disposed = false;
 
   List<AppNotification> _items = const [];
@@ -186,7 +196,10 @@ class NotificationsController extends ChangeNotifier {
     _preferences = NotificationPreferences.defaults;
     _error = null;
     _isLoading = false;
-    if (previousUserId != null && nextUserId != null) {
+    _seenRealIds.clear();
+    _seenEventKeys.clear();
+    _recentLiveEvents.clear();
+    if (previousUserId != null) {
       _pendingTap = null;
     }
     notifyListeners();
@@ -256,12 +269,246 @@ class NotificationsController extends ChangeNotifier {
     _ingestLiveNotification(item);
   }
 
+  static const _fallbackDedupeKinds = <String>{
+    'NEW_MESSAGE',
+    'TRAINING_PLAN_UPDATED',
+    'NUTRITION_UPDATED',
+    'MEAL_PLAN_UPDATED',
+    'BOOKED',
+    'COMPLETED',
+    'CANCELLED',
+    'NO_SHOW',
+    'RESCHEDULED',
+    'PT_SESSION_REMINDER',
+    'MISSED_CALL',
+    'PAYMENT_SUCCESS',
+    'PAYMENT_VOID_REVERSED',
+    'SIMULATED_REFUND_COMPLETED',
+    'ADMIN_BROADCAST',
+  };
+
+  bool _isSyntheticId(String id) =>
+      id.isEmpty || id.startsWith('fcm-') || id.startsWith('local-');
+
+  String? _metaValue(AppNotification item, List<String> keys) {
+    for (final key in keys) {
+      final raw = item.metadata[key]?.toString().trim();
+      if (raw != null && raw.isNotEmpty) return raw;
+    }
+    return null;
+  }
+
+  String? _strictEventKeyFor(AppNotification item) {
+    final kind = item.kind.toUpperCase();
+    final subject = item.subjectId?.trim() ?? '';
+    if (kind == 'NEW_MESSAGE') {
+      final msgId = _metaValue(item, const ['messageId', 'message_id']);
+      return msgId == null ? null : 'evt:NEW_MESSAGE:msg:$msgId';
+    }
+    if (kind == 'TRAINING_PLAN_UPDATED' ||
+        kind == 'NUTRITION_UPDATED' ||
+        kind == 'MEAL_PLAN_UPDATED') {
+      final planId = _metaValue(
+        item,
+        const ['planId', 'plan_id', 'guideId', 'guide_id'],
+      );
+      final idPart = planId ?? (subject.isNotEmpty ? subject : null);
+      if (idPart != null) return 'evt:$kind:plan:$idPart';
+      final reminderDate = _metaValue(
+        item,
+        const ['reminderDate', 'reminder_date'],
+      );
+      if (reminderDate != null) {
+        final slot = _metaValue(item, const ['slot']) ?? '';
+        return 'evt:$kind:daily:$reminderDate:$slot';
+      }
+      return null;
+    }
+    if (kind == 'MISSED_CALL' || kind == 'INCOMING_CALL') {
+      final callId =
+          _metaValue(item, const ['callId', 'call_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      return callId == null ? null : 'evt:$kind:call:$callId';
+    }
+    if (kind == 'PAYMENT_SUCCESS' ||
+        kind == 'PAYMENT_VOID_REVERSED' ||
+        kind == 'SIMULATED_REFUND_COMPLETED') {
+      final payId =
+          _metaValue(item, const ['paymentId', 'payment_id', 'refundBatchId', 'refund_batch_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      return payId == null ? null : 'evt:$kind:pay:$payId';
+    }
+    if (kind.startsWith('TERMINATION_') || kind == 'COACH_TRANSFERRED') {
+      final termId =
+          _metaValue(item, const ['transferId', 'transfer_id', 'requestId', 'request_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      return termId == null ? null : 'evt:$kind:term:$termId';
+    }
+    if (kind == 'ADMIN_BROADCAST') {
+      final broadcastId =
+          _metaValue(item, const ['broadcastId', 'broadcast_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      return broadcastId == null ? null : 'evt:ADMIN_BROADCAST:$broadcastId';
+    }
+    if (kind == 'BOOKED' ||
+        kind == 'COMPLETED' ||
+        kind == 'CANCELLED' ||
+        kind == 'NO_SHOW' ||
+        kind == 'RESCHEDULED') {
+      final bookingId =
+          _metaValue(item, const ['bookingId', 'booking_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      return bookingId == null ? null : 'evt:$kind:booking:$bookingId';
+    }
+    if (kind == 'PT_SESSION_REMINDER') {
+      final bookingId =
+          _metaValue(item, const ['bookingId', 'booking_id']) ??
+          (subject.isNotEmpty ? subject : null);
+      final lead = _metaValue(item, const ['leadMinutes', 'lead_minutes']);
+      if (bookingId == null || lead == null) return null;
+      return 'evt:PT_SESSION_REMINDER:$bookingId:m$lead';
+    }
+    if (kind == 'MEMBERSHIP_EXPIRING' || kind == 'PACKAGE_EXPIRING') {
+      final daysLeft = _metaValue(item, const ['daysLeft', 'days_left']);
+      if (subject.isEmpty || daysLeft == null) return null;
+      return 'evt:$kind:$subject:d$daysLeft';
+    }
+    return null;
+  }
+
+  void _rememberBounded(Set<String> target, String? key) {
+    if (key == null || key.isEmpty) return;
+    target.remove(key);
+    target.add(key);
+    if (target.length > 250) {
+      target.remove(target.first);
+    }
+  }
+
+  void _pruneRecentLiveEvents(DateTime currentTime) {
+    _recentLiveEvents.removeWhere(
+      (entry) => currentTime.difference(entry.seenAt).abs() > _missingIdDedupeWindow,
+    );
+    while (_recentLiveEvents.length > 60) {
+      _recentLiveEvents.removeAt(0);
+    }
+  }
+
+  void _recordRecentLiveEvent(AppNotification item, DateTime currentTime) {
+    _recentLiveEvents.add((item: item, seenAt: currentTime));
+    _pruneRecentLiveEvents(currentTime);
+  }
+
+  bool _isWithinMissingIdWindow(AppNotification candidate, DateTime currentTime) {
+    return _recentLiveEvents.any(
+      (entry) =>
+          identical(entry.item, candidate) ||
+          (entry.item.id == candidate.id &&
+              currentTime.difference(entry.seenAt).abs() <= _missingIdDedupeWindow),
+    );
+  }
+
+  bool _matchesMissingIdFallback(AppNotification a, AppNotification b) {
+    final kind = a.kind.toUpperCase();
+    if (kind != b.kind.toUpperCase() || !_fallbackDedupeKinds.contains(kind)) {
+      return false;
+    }
+    final subA = a.subjectId?.trim() ?? '';
+    final subB = b.subjectId?.trim() ?? '';
+    if (subA.isNotEmpty && subB.isNotEmpty && subA != subB) {
+      return false;
+    }
+    final routeA = a.actionRoute?.trim() ?? '';
+    final routeB = b.actionRoute?.trim() ?? '';
+    if (routeA.isNotEmpty && routeB.isNotEmpty && routeA != routeB) {
+      return false;
+    }
+    final titleA = (a.title ?? '').trim();
+    final titleB = (b.title ?? '').trim();
+    final bodyA = (a.body ?? '').trim();
+    final bodyB = (b.body ?? '').trim();
+    if (titleA.isEmpty && bodyA.isEmpty) {
+      return false;
+    }
+    return titleA == titleB && bodyA == bodyB;
+  }
+
+  bool _matchesSyntheticToReal(
+    AppNotification existingSynthetic,
+    AppNotification incomingReal,
+    DateTime currentTime,
+  ) {
+    final existingEventKey = _strictEventKeyFor(existingSynthetic);
+    final incomingEventKey = _strictEventKeyFor(incomingReal);
+    if (existingEventKey != null && incomingEventKey != null) {
+      return existingEventKey == incomingEventKey;
+    }
+    return _isWithinMissingIdWindow(existingSynthetic, currentTime) &&
+        _matchesMissingIdFallback(existingSynthetic, incomingReal);
+  }
+
   void _ingestLiveNotification(AppNotification item) {
     final userId = _activeUserId;
     if (_disposed || userId == null) return;
-    if (item.id.isNotEmpty && _items.any((existing) => existing.id == item.id)) {
-      return;
+    final currentTime = _now();
+    _pruneRecentLiveEvents(currentTime);
+    final incomingEventKey = _strictEventKeyFor(item);
+
+    if (!_isSyntheticId(item.id)) {
+      if (_seenRealIds.contains(item.id) ||
+          _items.any((existing) => !_isSyntheticId(existing.id) && existing.id == item.id)) {
+        _rememberBounded(_seenRealIds, item.id);
+        _rememberBounded(_seenEventKeys, incomingEventKey);
+        return;
+      }
+
+      final syntheticIndex = _items.indexWhere(
+        (existing) =>
+            _isSyntheticId(existing.id) &&
+            _matchesSyntheticToReal(existing, item, currentTime),
+      );
+      if (syntheticIndex != -1) {
+        final previous = _items[syntheticIndex];
+        final updated = List<AppNotification>.of(_items);
+        updated[syntheticIndex] = item.copyWith(
+          readAt: previous.readAt ?? item.readAt,
+        );
+        _items = updated;
+        _rememberBounded(_seenRealIds, item.id);
+        _rememberBounded(_seenEventKeys, incomingEventKey);
+        _recentLiveEvents.removeWhere((e) => identical(e.item, previous));
+        _recordRecentLiveEvent(updated[syntheticIndex], currentTime);
+        notifyListeners();
+        return;
+      }
+    } else {
+      if (incomingEventKey != null) {
+        final alreadySeenByKey =
+            _seenEventKeys.contains(incomingEventKey) ||
+            _items.any((existing) => _strictEventKeyFor(existing) == incomingEventKey);
+        if (alreadySeenByKey) {
+          _rememberBounded(_seenEventKeys, incomingEventKey);
+          return;
+        }
+      }
+      final alreadySeenWithinWindow = _recentLiveEvents.any((entry) {
+        final existingEventKey = _strictEventKeyFor(entry.item);
+        if (incomingEventKey != null && existingEventKey != null) {
+          return incomingEventKey == existingEventKey;
+        }
+        return _matchesMissingIdFallback(entry.item, item);
+      });
+      if (alreadySeenWithinWindow) {
+        _rememberBounded(_seenEventKeys, incomingEventKey);
+        return;
+      }
     }
+
+    if (!_isSyntheticId(item.id)) {
+      _rememberBounded(_seenRealIds, item.id);
+    }
+    _rememberBounded(_seenEventKeys, incomingEventKey);
+    _recordRecentLiveEvent(item, currentTime);
     _items = [item, ..._items];
     if (item.isUnread) {
       _unreadCount += 1;
@@ -299,6 +546,12 @@ class NotificationsController extends ChangeNotifier {
       final serverUnread = await countFuture;
       if (_disposed || _activeUserId != userId) return;
       _items = list;
+      for (final item in list) {
+        if (!_isSyntheticId(item.id)) {
+          _rememberBounded(_seenRealIds, item.id);
+        }
+        _rememberBounded(_seenEventKeys, _strictEventKeyFor(item));
+      }
       _unreadCount =
           serverUnread ?? list.where((item) => item.isUnread).length;
       _error = null;

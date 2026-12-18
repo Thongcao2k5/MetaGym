@@ -873,6 +873,110 @@ void main() {
         expect(_contrastRatio(fg, dark.surface), greaterThanOrEqualTo(4.5));
       }
     });
+
+    testWidgets(
+      'F-R3: showWeeklyPlanPreviewSheet computes kcal fallback from grams + kcalPer100g, preserves explicit 0, and omits missing kcal',
+      (tester) async {
+        final preview = WeeklyPlanPreview.fromJson({
+          'draft': {
+            'id': 'draft-nu-r3',
+            'memberId': 'member-1',
+            'kind': 'NUTRITION',
+            'weekStart': '2026-12-21',
+            'weekEnd': '2026-12-27',
+            'title': 'Thực đơn kiểm tra kcal preview',
+            'revision': 1,
+            'payload': {
+              'title': 'Thực đơn kiểm tra kcal preview',
+              'notes': '',
+              'items': [
+                {
+                  'day': 1,
+                  'meal': 'BREAKFAST',
+                  'foodId': 'food-1',
+                  'foodName': 'Yến mạch & Sữa chua Hy Lạp',
+                  'grams': 150,
+                  'kcalPer100g': 210,
+                },
+                {
+                  'day': 1,
+                  'meal': 'LUNCH',
+                  'foodId': 'food-2',
+                  'foodName': 'Ức gà áp chảo',
+                  'grams': 200,
+                  'kcalPer100g': 165,
+                  'kcal': 300,
+                },
+                {
+                  'day': 1,
+                  'meal': 'SNACK',
+                  'foodId': 'food-3',
+                  'foodName': 'Trà xanh không đường',
+                  'grams': 250,
+                  'kcalPer100g': 10,
+                  'kcal': 0,
+                },
+                {
+                  'day': 1,
+                  'meal': 'DINNER',
+                  'foodId': 'food-4',
+                  'foodName': 'Nước điện giải',
+                  'grams': 120,
+                },
+                {
+                  'day': 2,
+                  'meal': 'SNACK',
+                  'foodId': 'food-5',
+                  'foodName': 'Món thiếu định lượng',
+                  'kcalPer100g': 200,
+                },
+              ],
+            },
+          },
+          'kind': 'NUTRITION',
+          'weekStart': '2026-12-21',
+          'weekEnd': '2026-12-27',
+          'weekLabel': '21/12 – 27/12/2026',
+          'healthWarnings': const <Object>[],
+          'hasBlockingDanger': false,
+          'isEmpty': false,
+          'canPublish': true,
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MetaGymTheme.dark,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: ElevatedButton(
+                  onPressed: () =>
+                      showWeeklyPlanPreviewSheet(context, preview: preview),
+                  child: const Text('Mở preview'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Mở preview'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('150g (315 kcal)'), findsOneWidget);
+        expect(find.textContaining('150g (0 kcal)'), findsNothing);
+        expect(find.textContaining('200g (300 kcal)'), findsOneWidget);
+        expect(find.textContaining('250g (0 kcal)'), findsOneWidget);
+        expect(find.textContaining('Nước điện giải · 120g'), findsOneWidget);
+        expect(find.textContaining('120g (0 kcal)'), findsNothing);
+        expect(find.textContaining('Món thiếu định lượng'), findsOneWidget);
+        expect(
+          find.textContaining('Món thiếu định lượng · nullg'),
+          findsNothing,
+        );
+        expect(
+          find.textContaining('Món thiếu định lượng (0 kcal)'),
+          findsNothing,
+        );
+      },
+    );
   });
 }
 

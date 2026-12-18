@@ -21,7 +21,7 @@ async function postJson(fetchImpl, url, body, bearerToken, timeoutMs = requestTi
   if (!response.ok) {
     const error = new Error(`UPSTREAM_HTTP_${response.status}`);
     error.status = response.status;
-    const retryAfter = response.headers?.get('retry-after');
+    const retryAfter = response.headers?.get('retry-after')?.trim();
     if (retryAfter) {
       const seconds = Number(retryAfter);
       const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
@@ -256,7 +256,7 @@ function createAiResponder(env, fetchImpl, contract = {}) {
   const maxInputChars = resolveMaxInputChars(env);
   if (provider === 'gemini') {
     const apiKey = env.GEMINI_API_KEY?.trim();
-    const model = (env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash').replace(/^models\//, '');
+    const model = (env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash').replace(/^models\//, '');
     if (!apiKey || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/.test(model)) return undefined;
     const geminiTokens = /^(?:models\/)?gemini-3\.5-flash(?:$|-)/.test(model)
       && !(Number.isInteger(configuredTokens) && configuredTokens >= 256 && configuredTokens <= 8000)

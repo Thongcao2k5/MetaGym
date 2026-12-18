@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  createAiNutritionDrafterFromEnv,
+  createAiPlanDrafterFromEnv,
   createAiResponderFromEnv,
   createCallTokenProviderFromEnv,
   createPasswordResetSenderFromEnv,
@@ -212,4 +214,75 @@ test('Brevo rejects invalid OTP before contacting the provider', async () => {
   await assert.rejects(sender({ email: 'member@example.com', code: '<script>', requestId: 'request-1' }),
     /PASSWORD_RESET_DELIVERY_FAILED/);
   assert.equal(calls, 0);
+});
+
+test('AI chat responder and coach plan/nutrition drafters isolate AI_MAX_OUTPUT_TOKENS from AI_PLAN_MAX_OUTPUT_TOKENS', async () => {
+  const seen = [];
+  const baseEnv = {
+    GEMINI_API_KEY: 'gemini-key',
+    AI_MAX_OUTPUT_TOKENS: '1500',
+    AI_PLAN_MAX_OUTPUT_TOKENS: '3500',
+  };
+  const chat = createAiResponderFromEnv(baseEnv, async (url, options) => {
+    seen.push({ url, maxOutputTokens: JSON.parse(options.body).generationConfig.maxOutputTokens });
+    return jsonResponse({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({ scope: 'GYM', answer: 'Ok' }) }] } }],
+    });
+  });
+  const plan = createAiPlanDrafterFromEnv(baseEnv, async (url, options) => {
+    seen.push({ url, maxOutputTokens: JSON.parse(options.body).generationConfig.maxOutputTokens });
+    return jsonResponse({
+      candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+        scope: 'GYM',
+        answer: 'Ok',
+        plan: {
+          title: 'Plan',
+          goal: 'Goal',
+          days: [{
+            dayNumber: 1,
+            title: 'Day 1',
+            notes: 'Notes',
+            exercises: [{
+              exerciseId: '11111111-1111-4111-8111-111111111111',
+              sets: 3,
+              reps: '10',
+              restSeconds: 60,
+              notes: 'Notes',
+            }],
+          }],
+        },
+      }) }] } }],
+    });
+  });
+  const nutrition = createAiNutritionDrafterFromEnv(
+    { GEMINI_API_KEY: 'gemini-key', AI_MAX_OUTPUT_TOKENS: '900' },
+    async (url, options) => {
+      seen.push({ url, maxOutputTokens: JSON.parse(options.body).generationConfig.maxOutputTokens });
+      return jsonResponse({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify({
+          scope: 'GYM',
+          answer: 'Ok',
+          plan: {
+            title: 'Meal',
+            notes: 'Notes',
+            items: [{
+              day: 1,
+              meal: 'BREAKFAST',
+              foodId: '22222222-2222-4222-8222-222222222222',
+              grams: 200,
+            }],
+          },
+        }) }] } }],
+      });
+    },
+  );
+
+  await chat({ content: 'Hi' });
+  await plan({ content: 'Plan' });
+  await nutrition({ content: 'Meal' });
+
+  assert.deepEqual(seen.map((entry) => entry.maxOutputTokens), [1500, 3500, 6000]);
+  for (const entry of seen) {
+    assert.match(entry.url, /\/gemini-3\.5-flash:generateContent$/);
+  }
 });

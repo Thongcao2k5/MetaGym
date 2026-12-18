@@ -112,8 +112,8 @@ export async function loadAiUserContext(database, user, now = new Date()) {
       `SELECT performed_at, duration_minutes, completion_level, left(notes, 500) AS notes
        FROM workout_logs WHERE member_id = $1
          AND performed_at >= (($2::date - 14)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-         AND performed_at <= now()
-       ORDER BY performed_at DESC, id DESC LIMIT 7`, [user.id, today],
+         AND performed_at <= $3::timestamptz
+       ORDER BY performed_at DESC, id DESC LIMIT 7`, [user.id, today, now],
     ),
     database.query(
       `SELECT left(g.title, 150) AS title, left(g.content, 4000) AS content,

@@ -9,10 +9,12 @@ class AiFormattedContent extends StatefulWidget {
     super.key,
     required this.text,
     required this.textColor,
+    this.allowedSourceUrls,
   });
 
   final String text;
   final Color textColor;
+  final Set<String>? allowedSourceUrls;
 
   @override
   State<AiFormattedContent> createState() => _AiFormattedContentState();
@@ -58,7 +60,7 @@ class _AiFormattedContentState extends State<AiFormattedContent> {
   List<InlineSpan> _buildBoldSpans(String line) {
     final spans = <InlineSpan>[];
     final pattern = RegExp(
-      r'\*\*(.+?)\*\*|\[([^\]\n]{1,250})\]\((https://[^\s)]+)\)',
+      r'\*\*(.+?)\*\*|\[([^\]\n]{1,250})\]\(((?:[^\s()]|\([^\s()]*\))+)\)',
     );
     var start = 0;
     for (final match in pattern.allMatches(line)) {
@@ -66,23 +68,31 @@ class _AiFormattedContentState extends State<AiFormattedContent> {
         spans.add(TextSpan(text: line.substring(start, match.start)));
       }
       if (match.group(2) != null) {
-        final uri = safeAiSourceUri(match.group(3)!);
+        final label = match.group(2)!;
+        final target = match.group(3)!.trim();
+        final isInternalPath =
+            target.startsWith('/') && !target.startsWith('//');
+        final uri = isInternalPath ? null : safeAiSourceUri(target);
+        final isAllowed =
+            uri != null &&
+            (widget.allowedSourceUrls == null ||
+                widget.allowedSourceUrls!.contains(uri.toString()));
         spans.add(
           TextSpan(
-            text: match.group(2),
-            style: uri == null
-                ? null
-                : const TextStyle(
+            text: label,
+            style: isAllowed
+                ? const TextStyle(
                     color: MetaGymTheme.primary,
                     decoration: TextDecoration.underline,
-                  ),
-            recognizer: uri == null
-                ? null
-                : _links.putIfAbsent(
+                  )
+                : null,
+            recognizer: isAllowed
+                ? _links.putIfAbsent(
                     uri.toString(),
                     () =>
                         TapGestureRecognizer()..onTap = () => _openSource(uri),
-                  ),
+                  )
+                : null,
           ),
         );
       } else {

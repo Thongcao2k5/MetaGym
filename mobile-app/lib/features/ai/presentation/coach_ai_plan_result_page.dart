@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
@@ -11,6 +12,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_schedule_calendar.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_tap.dart';
 import 'package:meta_gym_app/features/ai/data/coach_ai_workspace_api.dart';
+import 'package:meta_gym_app/features/ai/domain/ai_source_uri.dart';
 import 'package:meta_gym_app/features/ai/presentation/widgets/ai_formatted_content.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
@@ -693,12 +695,64 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
     );
   }
 
+  List<({Uri uri, String title, String? publishedAt})> _normalizeCitedSources(
+    List<Map<String, dynamic>> rawSources,
+  ) {
+    final seen = <String>{};
+    final normalized = <({Uri uri, String title, String? publishedAt})>[];
+    for (final src in rawSources) {
+      final rawUrl = (src['url'] as String? ?? '').trim();
+      final uri = safeAiSourceUri(rawUrl);
+      if (uri == null) continue;
+      final key = uri.toString();
+      if (!seen.add(key)) continue;
+      final rawTitle = (src['title'] as String? ?? '').trim();
+      final rawDate = (src['publishedAt'] as String? ?? '').trim();
+      normalized.add((
+        uri: uri,
+        title: rawTitle.isNotEmpty ? rawTitle : key,
+        publishedAt: rawDate.isNotEmpty ? rawDate : null,
+      ));
+    }
+    return normalized;
+  }
+
+  String _stripLegacySummarySourceFooter(
+    String summary,
+    bool hasStructuredSources,
+  ) {
+    if (!hasStructuredSources) return summary;
+    return summary
+        .replaceFirst(RegExp(r'\n{1,2}Nguồn web \(tra cứu [^)\n]*\):[\s\S]*$'), '')
+        .trimRight();
+  }
+
+  Future<void> _openSourceUrl(BuildContext context, Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // Keep UI stable if launching external browser fails.
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Không mở được nguồn tham khảo.')),
+      );
+    }
+  }
+
   Widget _buildExplanationCard(
     BuildContext context,
     MetaGymColors colors,
     String summary, {
     List<Map<String, dynamic>> sources = const [],
   }) {
+    final citedSources = _normalizeCitedSources(sources);
+    final cleanSummary = _stripLegacySummarySourceFooter(
+      summary,
+      citedSources.isNotEmpty,
+    );
+    final allowedUrls = citedSources.map((s) => s.uri.toString()).toSet();
+
     return MetaGymGlassCard(
       solid: false,
       margin: const EdgeInsets.only(top: 10),
@@ -723,7 +777,7 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
             ),
           ),
           children: [
-            if (summary.trim().isNotEmpty)
+            if (cleanSummary.trim().isNotEmpty)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
@@ -733,34 +787,70 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                   border: Border.all(color: colors.metricPanelBorder),
                 ),
                 child: AiFormattedContent(
-                  text: summary,
+                  text: cleanSummary,
                   textColor: colors.textPrimary,
+                  allowedSourceUrls: allowedUrls,
                 ),
               ),
-            if (sources.isNotEmpty) ...[
-              if (summary.trim().isNotEmpty) const SizedBox(height: 8),
-              for (final src in sources)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.link_rounded, size: 14, color: colors.info),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          (src['title'] as String? ?? '').trim().isNotEmpty
-                              ? '${src['title']}${src['url'] != null ? ' · ${src['url']}' : ''}'
-                              : (src['url'] as String? ?? ''),
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12,
+            if (citedSources.isNotEmpty) ...[
+              if (cleanSummary.trim().isNotEmpty) const SizedBox(height: 10),
+              Column(
+                key: const Key('coach-plan-cited-sources'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Nguồn tham khảo đã dẫn',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (var i = 0; i < citedSources.length; i++)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => _openSourceUrl(context, citedSources[i].uri),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.link_rounded,
+                                size: 16,
+                                color: MetaGymTheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${i + 1}. ${citedSources[i].title}${citedSources[i].publishedAt != null ? ' — ${citedSources[i].publishedAt}' : ''}',
+                                  style: const TextStyle(
+                                    color: MetaGymTheme.primary,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.underline,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.open_in_new_rounded,
+                                size: 14,
+                                color: colors.textSecondary,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                ],
+              ),
             ],
           ],
         ),

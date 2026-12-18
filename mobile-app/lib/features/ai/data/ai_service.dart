@@ -1,4 +1,5 @@
 import 'package:meta_gym_app/core/network/api_client.dart';
+import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_conversation.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_message.dart';
 
@@ -15,11 +16,19 @@ abstract interface class AiService {
   );
 }
 
+abstract interface class AiTurnStatusService {
+  Future<AiAnswerResult?> getTurnStatus(
+    String conversationId,
+    String clientRequestId,
+  );
+}
+
 abstract interface class AiConversationSearchService {
   Future<List<AiConversation>> searchConversations(String query, int page);
 }
 
-class AiApi implements AiService, AiConversationSearchService {
+class AiApi
+    implements AiService, AiConversationSearchService, AiTurnStatusService {
   const AiApi(this.client);
   final ApiClient client;
 
@@ -104,4 +113,20 @@ class AiApi implements AiService, AiConversationSearchService {
     receiveTimeout: const Duration(seconds: 120),
     decode: AiAnswerResult.fromJson,
   )).data;
+
+  @override
+  Future<AiAnswerResult?> getTurnStatus(
+    String conversationId,
+    String clientRequestId,
+  ) async {
+    try {
+      return (await client.get<AiAnswerResult>(
+        '/ai-conversations/${Uri.encodeComponent(conversationId)}/requests/${Uri.encodeComponent(clientRequestId)}',
+        decode: AiAnswerResult.fromJson,
+      )).data;
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
 }

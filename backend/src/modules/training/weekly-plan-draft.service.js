@@ -489,7 +489,7 @@ export async function validateAndNormalizeWeeklyPayload(
   };
 }
 
-function collectFoodPairsFromPayload(payload) {
+export function collectFoodPairsFromPayload(payload) {
   const pairs = new Set();
   const items = Array.isArray(payload?.items) ? payload.items : [];
   for (const item of items) {
@@ -498,7 +498,7 @@ function collectFoodPairsFromPayload(payload) {
   return pairs;
 }
 
-async function resolveRelationshipForCoach(client, { coachId, memberId, allowPaused = false, lock = false }) {
+export async function resolveRelationshipForCoach(client, { coachId, memberId, allowPaused = false, lock = false }) {
   const statuses = allowPaused ? ['ACTIVE', 'PAUSED'] : ['ACTIVE'];
   const relRes = await client.query(
     `SELECT id, member_id, coach_id, status
@@ -1032,5 +1032,12 @@ export async function loadPublicationReceipt(database, coachId, id) {
     ? await loadPublishedTrainingPlanById(database, draft.publishedPlanId)
     : await loadPublishedNutritionGuideById(database, draft.publishedPlanId);
   if (!published) return null;
-  return { memberName: row.full_name, relationshipStatus: row.relationship_status, draft: { ...draft, payload: published }, published, requestKey: row.metadata.last_publish_request_id };
+  return {
+    memberName: row.full_name,
+    relationshipStatus: row.relationship_status,
+    operationType: row.metadata?.operation_type ?? null,
+    draft: { ...draft, payload: published },
+    published,
+    requestKey: row.metadata.last_publish_request_id,
+  };
 }

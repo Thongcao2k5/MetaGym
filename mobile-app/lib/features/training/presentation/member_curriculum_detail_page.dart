@@ -22,7 +22,6 @@ import 'package:meta_gym_app/features/training/presentation/member_coach_nutriti
 import 'package:meta_gym_app/features/training/presentation/plan_exercise_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/training_plan_content.dart'
     show trainingSessionPeriodIcon;
-import 'package:meta_gym_app/features/training/presentation/widgets/weekly_plan_widgets.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -59,6 +58,7 @@ class _MemberCurriculumDetailPageState
   DateTime _selectedDate = metaGymDateOnly(DateTime.now());
   MetaGymCalendarMode _calendarMode = MetaGymCalendarMode.week;
   late String _weekStart;
+  DateTime? _pendingSelectedDate;
   int _loadSeq = 0;
 
   String? _normalizeWeekParam(String? raw) {
@@ -72,10 +72,12 @@ class _MemberCurriculumDetailPageState
   @override
   void initState() {
     super.initState();
+    final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
     _weekStart =
-        _normalizeWeekParam(widget.initialWeekStart) ??
-        WeeklyPlanDates.resolveCurrentWeekStart();
-    _selectedDate = DateTime.parse('${_weekStart}T00:00:00');
+        _normalizeWeekParam(widget.initialWeekStart) ?? currentWeek;
+    _selectedDate = _weekStart == currentWeek
+        ? metaGymDateOnly(DateTime.now())
+        : DateTime.parse('${_weekStart}T00:00:00');
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -94,18 +96,24 @@ class _MemberCurriculumDetailPageState
   void _onWeekChanged(String nextWeekStart, {DateTime? selectedDate}) {
     if (nextWeekStart == _weekStart) {
       if (selectedDate != null) {
-        setState(() => _selectedDate = metaGymDateOnly(selectedDate));
+        _pendingSelectedDate = metaGymDateOnly(selectedDate);
+        setState(() => _selectedDate = _pendingSelectedDate!);
       }
       return;
     }
+    final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
+    final nextDate = selectedDate != null
+        ? metaGymDateOnly(selectedDate)
+        : nextWeekStart == currentWeek
+        ? metaGymDateOnly(DateTime.now())
+        : DateTime.parse('${nextWeekStart}T00:00:00');
+    _pendingSelectedDate = selectedDate != null ? nextDate : null;
     setState(() {
       _weekStart = nextWeekStart;
       _plan = null;
       _history = const [];
       _error = null;
-      _selectedDate = selectedDate != null
-          ? metaGymDateOnly(selectedDate)
-          : DateTime.parse('${nextWeekStart}T00:00:00');
+      _selectedDate = nextDate;
     });
     _load();
   }
@@ -143,14 +151,18 @@ class _MemberCurriculumDetailPageState
         );
       }
       if (plan == null) {
+        _pendingSelectedDate = null;
         setState(() => _plan = null);
         return;
       }
       if (plan.status != 'ACTIVE' && plan.status != 'ARCHIVED') {
+        _pendingSelectedDate = null;
         setState(() => _error = 'Không tìm thấy giáo trình của bạn.');
         return;
       }
-      final initialDate = _resolveInitialSelectedDate(plan);
+      final explicitDate = _pendingSelectedDate;
+      _pendingSelectedDate = null;
+      final initialDate = explicitDate ?? _resolveInitialSelectedDate(plan);
       setState(() {
         _plan = plan;
         _selectedDate = initialDate;
@@ -294,14 +306,19 @@ class _MemberCurriculumDetailPageState
                     _header(context),
                     if (widget.id == null) ...[
                       const SizedBox(height: 12),
-                      WeeklyPlanWeekSelector(
-                        weekStart: _weekStart,
-                        onWeekChanged: _onWeekChanged,
-                      ),
+                      _buildCalendar(plan),
                     ],
                     const SizedBox(height: 12),
                     if (_loading && plan == null)
-                      const MetaGymCalendarPageSkeleton()
+                      widget.id == null
+                          ? MetaGymGlassCard(
+                              solid: false,
+                              padding: const EdgeInsets.all(16),
+                              child: const MetaGymCardStackSkeleton(
+                                lineCount: 3,
+                              ),
+                            )
+                          : const MetaGymCalendarPageSkeleton()
                     else if (_error != null)
                       _message(
                         icon: Icons.error_outline_rounded,
@@ -490,6 +507,99 @@ class _MemberCurriculumDetailPageState
     ),
   );
 
+  Widget _buildCalendar(TrainingPlan? plan) {
+    final days = plan?.days ?? const <TrainingDay>[];
+    final visibleDays = metaGymVisibleCalendarDays(_selectedDate, _calendarMode);
+    var activeDaysInPeriod = 0;
+    if (plan != null) {
+      for (final day in visibleDays) {
+        if (_calendarMode == MetaGymCalendarMode.month &&
+            day.month != _selectedDate.month) {
+          continue;
+        }
+        if (plan.daysForDate(day).isNotEmpty) activeDaysInPeriod++;
+      }
+    }
+
+    final weeklyDaysCount = days.map(_weekdayOf).toSet().length;
+    final selectedDays = plan?.daysForDate(_selectedDate) ?? const <TrainingDay>[];
+    final selectedExercises = selectedDays.fold<int>(
+      0,
+      (sum, day) => sum + day.effectiveExercises.length,
+    );
+    final today = metaGymDateOnly(DateTime.now());
+    final currentWeek = WeeklyPlanDates.resolveCurrentWeekStart();
+    final isAtToday = _weekStart == currentWeek && _selectedDate == today;
+
+    return MetaGymScheduleCalendar(
+      prevButtonKey: const Key('weekly-prev-week-btn'),
+      nextButtonKey: const Key('weekly-next-week-btn'),
+      selectedDate: _selectedDate,
+      mode: _calendarMode,
+      onSelectDate: (date) {
+        final clean = metaGymDateOnly(date);
+        final targetWeek = WeeklyPlanDates.weekStartForDate(clean);
+        if (widget.id == null && targetWeek != _weekStart) {
+          _onWeekChanged(targetWeek, selectedDate: clean);
+        } else {
+          setState(() => _selectedDate = clean);
+        }
+      },
+      onModeChanged: (mode) => setState(() => _calendarMode = mode),
+      badgeCountForDay: (day) => plan == null
+          ? 0
+          : plan
+                .daysForDate(day)
+                .fold<int>(0, (sum, item) => sum + item.effectiveExercises.length)
+                .clamp(0, 3),
+      badgeColorForDay: (_) => _palette.success,
+      stats: [
+        MetaGymCalendarStat(
+          label: WeeklyPlanDates.statPeriodLabelVi(
+            _selectedDate,
+            isWeekMode: _calendarMode == MetaGymCalendarMode.week,
+          ),
+          value: '$activeDaysInPeriod buổi',
+          accent: _palette.primaryText,
+        ),
+        MetaGymCalendarStat(
+          label: 'Lịch tuần',
+          value: '$weeklyDaysCount/7',
+          accent: _palette.success,
+        ),
+        MetaGymCalendarStat(
+          label: 'Bài tập',
+          value: '$selectedExercises bài',
+          accent: _palette.reflection,
+        ),
+      ],
+      footer: widget.id == null && !isAtToday
+          ? Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const Key('weekly-jump-current-btn'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _palette.primaryText,
+                  minimumSize: const Size(110, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                onPressed: () =>
+                    _onWeekChanged(currentWeek, selectedDate: today),
+                icon: const Icon(Icons.today_rounded, size: 16),
+                label: const Text(
+                  'Về hôm nay',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
   Widget _training(TrainingPlan plan) {
     final days = plan.days;
     if (days.isEmpty) {
@@ -500,67 +610,17 @@ class _MemberCurriculumDetailPageState
       );
     }
 
-    final visibleDays = metaGymVisibleCalendarDays(_selectedDate, _calendarMode);
-    var activeDaysInPeriod = 0;
-    for (final day in visibleDays) {
-      if (_calendarMode == MetaGymCalendarMode.month &&
-          day.month != _selectedDate.month) {
-        continue;
-      }
-      if (plan.daysForDate(day).isNotEmpty) activeDaysInPeriod++;
-    }
-
-    final weeklyDaysCount = days.map(_weekdayOf).toSet().length;
     final selectedDays = plan.daysForDate(_selectedDate);
-    final selectedExercises = selectedDays.fold<int>(
-      0,
-      (sum, day) => sum + day.effectiveExercises.length,
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MetaGymScheduleCalendar(
-          selectedDate: _selectedDate,
-          mode: _calendarMode,
-          onSelectDate: (date) {
-            final clean = metaGymDateOnly(date);
-            final targetWeek = WeeklyPlanDates.weekStartForDate(clean);
-            if (widget.id == null && targetWeek != _weekStart) {
-              _onWeekChanged(targetWeek, selectedDate: clean);
-            } else {
-              setState(() => _selectedDate = clean);
-            }
-          },
-          onModeChanged: (mode) => setState(() => _calendarMode = mode),
-          badgeCountForDay: (day) => plan
-              .daysForDate(day)
-              .fold<int>(0, (sum, item) => sum + item.effectiveExercises.length)
-              .clamp(0, 3),
-          badgeColorForDay: (_) => _palette.success,
-          stats: [
-            MetaGymCalendarStat(
-              label: WeeklyPlanDates.statPeriodLabelVi(
-                _selectedDate,
-                isWeekMode: _calendarMode == MetaGymCalendarMode.week,
-              ),
-              value: '$activeDaysInPeriod buổi',
-              accent: _palette.primaryText,
-            ),
-            MetaGymCalendarStat(
-              label: 'Lịch tuần',
-              value: '$weeklyDaysCount/7',
-              accent: _palette.success,
-            ),
-            MetaGymCalendarStat(
-              label: 'Bài tập',
-              value: '$selectedExercises bài',
-              accent: _palette.reflection,
-            ),
-          ],
-        ),
-        if (!_paused) ...[
+        if (widget.id != null) ...[
+          _buildCalendar(plan),
           const SizedBox(height: 12),
+        ],
+        if (!_paused) ...[
+          if (widget.id == null) const SizedBox(height: 2),
           if (selectedDays.isEmpty)
             _restDayCard(plan)
           else

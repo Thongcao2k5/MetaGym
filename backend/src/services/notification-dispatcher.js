@@ -405,6 +405,12 @@ export async function loadPreferencesMap(database, userIds) {
   return map;
 }
 
+function sanitizeDeliveryErrorCode(err) {
+  const raw = err?.errorCode ?? err?.code ?? err?.name ?? 'DELIVERY_ERROR';
+  const cleaned = String(raw).toUpperCase().replace(/[^A-Z0-9_-]/g, '_').slice(0, 48);
+  return cleaned || 'DELIVERY_ERROR';
+}
+
 function buildFcmDataPayload(notification) {
   const meta = notification?.metadata && typeof notification.metadata === 'object'
     ? notification.metadata
@@ -418,7 +424,23 @@ function buildFcmDataPayload(notification) {
     actionRoute: notification.actionRoute ?? '',
     ...(meta.paymentId ? { paymentId: String(meta.paymentId) } : {}),
     ...(meta.conversationId ? { conversationId: String(meta.conversationId) } : {}),
+    ...(meta.messageId ? { messageId: String(meta.messageId) } : {}),
     ...(meta.bookingId ? { bookingId: String(meta.bookingId) } : {}),
+    ...(meta.callId ? { callId: String(meta.callId) } : {}),
+    ...(meta.weekStart ? { weekStart: String(meta.weekStart) } : {}),
+    ...(meta.planId ? { planId: String(meta.planId) } : {}),
+    ...(meta.guideId ? { guideId: String(meta.guideId) } : {}),
+    ...(meta.kind ? { planKind: String(meta.kind) } : {}),
+    ...(meta.memberId ? { memberId: String(meta.memberId) } : {}),
+    ...(meta.reminderDate ? { reminderDate: String(meta.reminderDate) } : {}),
+    ...(meta.slot ? { slot: String(meta.slot) } : {}),
+    ...(meta.daysLeft != null ? { daysLeft: String(meta.daysLeft) } : {}),
+    ...(meta.leadMinutes != null ? { leadMinutes: String(meta.leadMinutes) } : {}),
+    ...(meta.broadcastId ? { broadcastId: String(meta.broadcastId) } : {}),
+    ...(meta.requestId ? { requestId: String(meta.requestId) } : {}),
+    ...(meta.transferId ? { transferId: String(meta.transferId) } : {}),
+    ...(meta.refundBatchId ? { refundBatchId: String(meta.refundBatchId) } : {}),
+    ...(meta.type ? { type: String(meta.type) } : {}),
   };
 }
 
@@ -482,7 +504,7 @@ export async function deliverPushAndRealtime({
   try {
     await realtime?.publish(userId, 'notification', notification);
   } catch (err) {
-    console.warn(`Realtime notification publish failed for ${userId}: ${err?.message ?? err}`);
+    console.warn(`[notification] realtime publish failed kind=${notification.kind ?? 'UNKNOWN'} code=${sanitizeDeliveryErrorCode(err)}`);
   }
 
   if (!fcm) return;
@@ -493,18 +515,20 @@ export async function deliverPushAndRealtime({
   const resolvedChannel = channelIdFor(notification);
   const fcmData = buildFcmDataPayload(notification);
 
+  let tokens = [];
   try {
     const { rows } = await database.query(
       `SELECT token FROM user_device_tokens WHERE user_id = $1 AND is_active = true`,
       [userId],
     );
-    const tokens = rows.map((r) => r.token).filter(Boolean);
+    tokens = rows.map((r) => r.token).filter(Boolean);
     if (!tokens.length) return;
     const result = await fcm.sendToTokens(tokens, {
       title: notification.title,
       body: notification.body,
       channelId: resolvedChannel,
       highPriority: resolvedHighPriority,
+      visibility: 'PRIVATE',
       data: fcmData,
     });
     if (result?.invalidTokens?.length) {
@@ -516,6 +540,7 @@ export async function deliverPushAndRealtime({
     const retryableTokens = result?.retryableTokens ?? [];
     const firstErr = Array.isArray(result?.errors) ? result.errors[0] : null;
     if (retryableTokens.length > 0) {
+      console.warn(`[notification] fcm retry scheduled kind=${notification.kind ?? 'UNKNOWN'} code=${sanitizeDeliveryErrorCode(firstErr)}`);
       await recordDeliveryLog(database, {
         notificationId: notification.id,
         userId,
@@ -524,14 +549,15 @@ export async function deliverPushAndRealtime({
         attemptCount: 1,
         maxAttempts: 3,
         nextRetryAt: new Date(Date.now() + 2 * 60 * 1000).toISOString(),
-        lastErrorCode: firstErr?.errorCode ?? 'TRANSIENT',
-        lastErrorMessage: firstErr?.message ?? 'Transient FCM delivery failure',
+        lastErrorCode: sanitizeDeliveryErrorCode(firstErr),
+        lastErrorMessage: 'Transient FCM delivery failure',
         payload: {
           tokens: retryableTokens,
           title: notification.title,
           body: notification.body,
           channelId: resolvedChannel,
           highPriority: resolvedHighPriority,
+          visibility: 'PRIVATE',
           data: fcmData,
           bypassPreferences,
         },
@@ -548,6 +574,7 @@ export async function deliverPushAndRealtime({
         payload: { sent: result.sent, invalidCount: result.invalidTokens?.length ?? 0 },
       });
     } else if ((result?.failed ?? 0) > 0) {
+      console.warn(`[notification] fcm permanent failure kind=${notification.kind ?? 'UNKNOWN'} code=${sanitizeDeliveryErrorCode(firstErr)}`);
       await recordDeliveryLog(database, {
         notificationId: notification.id,
         userId,
@@ -555,13 +582,37 @@ export async function deliverPushAndRealtime({
         status: 'FAILED',
         attemptCount: 1,
         maxAttempts: 3,
-        lastErrorCode: firstErr?.errorCode ?? 'FAILED',
-        lastErrorMessage: firstErr?.message ?? 'Permanent or config FCM delivery failure',
+        lastErrorCode: sanitizeDeliveryErrorCode(firstErr),
+        lastErrorMessage: 'Permanent or config FCM delivery failure',
         payload: { invalidTokens: result?.invalidTokens ?? [] },
       });
     }
   } catch (err) {
-    console.warn(`FCM delivery pipeline error for ${userId}: ${err?.message ?? err}`);
+    const code = sanitizeDeliveryErrorCode(err);
+    console.warn(`[notification] fcm delivery failed kind=${notification.kind ?? 'UNKNOWN'} code=${code}`);
+    if (tokens.length > 0) {
+      await recordDeliveryLog(database, {
+        notificationId: notification.id,
+        userId,
+        channel: 'FCM',
+        status: 'RETRYING',
+        attemptCount: 1,
+        maxAttempts: 3,
+        nextRetryAt: new Date(Date.now() + 2 * 60 * 1000).toISOString(),
+        lastErrorCode: code,
+        lastErrorMessage: 'Transient FCM delivery exception',
+        payload: {
+          tokens,
+          title: notification.title,
+          body: notification.body,
+          channelId: resolvedChannel,
+          highPriority: resolvedHighPriority,
+          visibility: 'PRIVATE',
+          data: fcmData,
+          bypassPreferences,
+        },
+      });
+    }
   }
 }
 
@@ -628,6 +679,7 @@ export async function processPendingNotificationRetries({ database, fcm, limit =
       body: payload.body,
       channelId: payload.channelId ?? 'metagym_alerts',
       highPriority: Boolean(payload.highPriority),
+      visibility: payload.visibility ?? 'PRIVATE',
       data: payload.data,
     });
 
@@ -716,16 +768,20 @@ export function createPostCommitNotificationCollector() {
         snapshot.map((entry) => entry.userId),
       );
       for (const entry of snapshot) {
-        await deliverPushAndRealtime({
-          database,
-          realtime,
-          fcm,
-          userId: entry.userId,
-          notification: entry.notification,
-          prefs: prefsMap.get(entry.userId),
-          bypassPreferences: Boolean(entry.bypassPreferences),
-          highPriority: Boolean(entry.highPriority),
-        });
+        try {
+          await deliverPushAndRealtime({
+            database,
+            realtime,
+            fcm,
+            userId: entry.userId,
+            notification: entry.notification,
+            prefs: prefsMap.get(entry.userId),
+            bypassPreferences: Boolean(entry.bypassPreferences),
+            highPriority: Boolean(entry.highPriority),
+          });
+        } catch (err) {
+          console.warn(`[notification] post-commit entry error code=${sanitizeDeliveryErrorCode(err)}`);
+        }
       }
     },
   };
