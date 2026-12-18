@@ -95,7 +95,7 @@ test('Gemini sends profile and chronological chat with native model roles and he
     inputTokens: 120, outputTokens: 40, safetyCategory: 'GYM' });
 });
 
-test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MODEL to gemini-3.5-flash without LOW thinkingConfig', async () => {
+test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MODEL to gemini-3.5-flash with LOW thinkingConfig', async () => {
   for (const modelEnv of [undefined, '', '   ', 'models/gemini-3.5-flash', '  models/gemini-3.5-flash  ']) {
     let request;
     const responder = createAiResponderFromEnv({
