@@ -723,7 +723,10 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
   ) {
     if (!hasStructuredSources) return summary;
     return summary
-        .replaceFirst(RegExp(r'\n{1,2}Nguồn web \(tra cứu [^)\n]*\):[\s\S]*$'), '')
+        .replaceFirst(
+          RegExp(r'\n{1,2}Nguồn web \(tra cứu [^)\n]*\):[\s\S]*$'),
+          '',
+        )
         .trimRight();
   }
 
@@ -1087,6 +1090,7 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                                 )
                               else
                                 CoachAiNutritionContent(
+                                  weekStart: _weekStart,
                                   payload: Map<String, dynamic>.from(
                                     data['payload'] as Map,
                                   ),
@@ -1153,9 +1157,14 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
 }
 
 class CoachAiNutritionContent extends StatefulWidget {
-  const CoachAiNutritionContent({required this.payload, super.key});
+  const CoachAiNutritionContent({
+    required this.payload,
+    this.weekStart,
+    super.key,
+  });
 
   final Map<String, dynamic> payload;
+  final String? weekStart;
 
   @override
   State<CoachAiNutritionContent> createState() =>
@@ -1192,17 +1201,29 @@ class _CoachAiNutritionContentState extends State<CoachAiNutritionContent> {
 
   int get _day => _selectedDate.weekday;
 
+  DateTime _proposalMonday(CoachAiNutritionContent content) {
+    final date =
+        WeeklyPlanDates.parseIsoDate(
+          content.weekStart ?? content.payload['weekStart'] as String?,
+        ) ??
+        WeeklyPlanDates.vietnamToday();
+    return metaGymDateOnly(date.subtract(Duration(days: date.weekday - 1)));
+  }
+
   @override
   void initState() {
     super.initState();
-    final today = metaGymDateOnly(DateTime.now());
-    _selectedDate = today.subtract(Duration(days: today.weekday - 1));
+    _selectedDate = _proposalMonday(widget);
     _selectedMeal = _firstMealWithItems(_day);
   }
 
   @override
   void didUpdateWidget(covariant CoachAiNutritionContent oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_proposalMonday(oldWidget) != _proposalMonday(widget)) {
+      _selectedDate = _proposalMonday(widget);
+      _selectedMeal = _firstMealWithItems(_day);
+    }
     if (!identical(oldWidget.payload, widget.payload)) {
       final items = _allItems;
       final currentHasItems = items.any(

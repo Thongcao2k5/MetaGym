@@ -10,6 +10,70 @@ function response(value = reply, finish = 'stop') {
     message: { content: JSON.stringify(value) } }], usage: { prompt_tokens: 10, completion_tokens: 20 } });
 }
 
+test('Groq training fits a populated catalog without losing safety, IDs or current plans', async () => {
+  const context = { student: { profile: { injury_notes: 'Đau gối' },
+    currentPlan: { days: [{ dayNumber: 3, notes: 'Giữ nguyên ngày này' }] } },
+  catalog: Array.from({ length: 48 }, (_, i) => ({ id: String(i), name: `Bài ${i}`,
+    instructions: 'verbose execution instructions '.repeat(8), safetyNotes: 'Không tập khi đau' })) };
+  const original = structuredClone(context);
+  let sent;
+  const result = await createAiPlanDrafterFromEnv(env, async (_url, options) => {
+    const body = JSON.parse(options.body);
+    sent = JSON.parse(body.messages[1].content.split('\n')[1]);
+    if (sent.catalog.some(c => c.instructions)) return Response.json({}, { status: 413 });
+    return response({ scope: 'CLARIFY', answer: 'Bạn muốn tập bao nhiêu phút?', plan: null });
+  })({ content: 'Tạo giáo án hai buổi', context });
+  assert.equal(result.scope, 'CLARIFY');
+  assert.deepEqual(sent.student, context.student);
+  assert.deepEqual(sent.catalog.map(c => [c.id, c.name, c.safetyNotes]),
+    context.catalog.map(c => [c.id, c.name, c.safetyNotes]));
+  assert.deepEqual(context, original);
+});
+
+test('Groq oversized requests report a prompt budget error without leaking provider bodies', async () => {
+  await assert.rejects(createAiPlanDrafterFromEnv(env, async () =>
+    Response.json({ error: { message: 'PRIVATE_PROVIDER_BODY' } }, { status: 413 }))({ content: 'Tạo giáo án' }),
+  error => error.apiCode === 'AI_PROMPT_BUDGET_EXCEEDED' && error.status === 413
+    && !error.message.includes('PRIVATE_'));
+});
+
+test('Groq regenerates a provider-rejected JSON response without accepting malformed output', async () => {
+  let calls = 0;
+  const result = await createAiPlanDrafterFromEnv(env, async (_url, options) => {
+    calls++;
+    assert.doesNotMatch(options.body, /PRIVATE_REJECTED_OUTPUT/);
+    return calls === 1 ? Response.json({ error: { code: 'json_validate_failed',
+      failed_generation: 'PRIVATE_REJECTED_OUTPUT' } }, { status: 400 })
+      : response({ scope: 'CLARIFY', answer: 'Bạn muốn tập bao nhiêu phút?', plan: null });
+  })({ content: 'Tạo giáo án' });
+  assert.equal(result.scope, 'CLARIFY');
+  assert.equal(calls, 2);
+});
+
+test('Groq does not retry unrelated HTTP 400 errors', async () => {
+  let calls = 0;
+  await assert.rejects(createAiPlanDrafterFromEnv(env, async () => {
+    calls++;
+    return Response.json({ error: { code: 'invalid_api_request' } }, { status: 400 });
+  })({ content: 'Tạo giáo án' }), /UPSTREAM_HTTP_400/);
+  assert.equal(calls, 1);
+});
+
+test('Groq regenerates GYM with a missing plan and stops after three invalid generations', async () => {
+  let calls = 0;
+  const result = await createAiNutritionDrafterFromEnv(env, async () => ++calls === 1
+    ? response({ scope: 'GYM', answer: 'Đã tạo', plan: null })
+    : response({ scope: 'CLARIFY', answer: 'Bạn muốn những món nào?', plan: null }))({ content: 'Tạo thực đơn' });
+  assert.equal(result.scope, 'CLARIFY');
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(createAiNutritionDrafterFromEnv(env, async () => {
+    calls++;
+    return response({ scope: 'GYM', answer: 'Đã tạo', plan: null });
+  })({ content: 'Tạo thực đơn' }), /GROQ_JSON_GENERATION_FAILED/);
+  assert.equal(calls, 3);
+});
+
 test('Groq preserves app context/history and uses header-only credentials and strict JSON', async () => {
   let request;
   const responder = createAiResponderFromEnv(env, async (url, options) => {

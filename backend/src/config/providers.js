@@ -3,7 +3,7 @@ import { AI_DOMAIN_INSTRUCTIONS, AI_SCOPE_GEMINI_SCHEMA, AI_SCOPE_JSON_SCHEMA,
   parseAiScopedResponse } from '../modules/communication/ai-policy.js';
 import { COACH_AI_PLAN_INSTRUCTIONS, COACH_AI_PLAN_JSON_SCHEMA, COACH_AI_PLAN_GEMINI_SCHEMA,
   parseCoachAiPlanResponse } from '../modules/communication/coach-ai-plan-contract.js';
-import { withAiRetry } from './ai-retry.js';
+import { isTransientAiError, withAiRetry } from './ai-retry.js';
 
 const requestTimeoutMs = 15_000;
 
@@ -181,26 +181,75 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
   maxInputChars, fetchImpl, instructions = aiInstructions,
   schema = AI_SCOPE_JSON_SCHEMA, parse = parseAiScopedResponse }) {
   return async (question) => {
-    const messages = aiInput(question);
+    // Execution instructions remain in the app/catalog for display. Sending all
+    // of them with a weekly plan exceeds Groq's free-tier input quota. Preserve
+    // every catalog ID/name, safety note, health profile and existing plan.
+    const context = question.context;
+    const compactQuestion = schema === COACH_AI_PLAN_JSON_SCHEMA && Array.isArray(context?.catalog)
+      ? { ...question, context: { ...context, catalog: context.catalog.map(
+        ({ instructions, ...exercise }) => exercise,
+      ) } } : question;
+    const messages = aiInput(compactQuestion);
     assertPromptBudget(messages, instructions, maxInputChars);
-    const payload = await withAiRetry((timeoutMs) => postJson(fetchImpl,
-      'https://api.groq.com/openai/v1/chat/completions', {
-        model, stream: false, max_completion_tokens: maxOutputTokens,
-        ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
-        messages: [{ role: 'system', content: instructions }, ...messages],
-        response_format: { type: 'json_schema', json_schema: {
-          name: 'metagym_answer', strict: true, schema: groqStrictSchema(schema),
-        } },
-      }, apiKey, timeoutMs));
-    const choice = payload.choices?.[0];
-    if (payload.error || payload.success === false || choice?.finish_reason !== 'stop'
-      || typeof choice?.message?.content !== 'string') {
-      throw new Error('AI_RESPONSE_INCOMPLETE');
+    let repairJson = false;
+    const groqFetch = async (url, options) => {
+      const response = await fetchImpl(url, options);
+      if (response.status === 400) {
+        const body = await response.clone().json().catch(() => null);
+        if (body?.error?.code === 'json_validate_failed') {
+          // Discard rejected generation. Do not parse/coerce it or echo it back.
+          await response.body?.cancel().catch(() => {});
+          repairJson = true;
+          throw Object.assign(new Error('GROQ_JSON_GENERATION_FAILED'), { status: 400 });
+        }
+      }
+      return response;
+    };
+    try {
+      return await withAiRetry(async (timeoutMs) => {
+        const attemptInstructions = instructions + (repairJson
+          ? '\nTạo lại JSON đúng schema. dayNumber, sets, restSeconds, day và grams là số nguyên JSON, không phải chuỗi. Mảng chỉ có object đúng schema, không thêm chuỗi rỗng; mỗi dayNumber chỉ xuất hiện một lần. Với scope GYM phải có plan là object; thiếu dữ liệu thì CLARIFY và plan null. Không đổi yêu cầu hoặc dữ liệu của Coach.'
+          : '');
+        assertPromptBudget(messages, attemptInstructions, maxInputChars);
+        const payload = await postJson(groqFetch,
+          'https://api.groq.com/openai/v1/chat/completions', {
+            model, stream: false, max_completion_tokens: maxOutputTokens,
+            ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
+            messages: [{ role: 'system', content: attemptInstructions }, ...messages],
+            response_format: { type: 'json_schema', json_schema: {
+              name: 'metagym_answer', strict: true, schema: groqStrictSchema(schema),
+            } },
+          }, apiKey, timeoutMs);
+        const choice = payload.choices?.[0];
+        if (payload.error || payload.success === false || choice?.finish_reason !== 'stop'
+          || typeof choice?.message?.content !== 'string') {
+          throw new Error('AI_RESPONSE_INCOMPLETE');
+        }
+        let parsed;
+        try { parsed = parse(choice.message.content); }
+        catch (error) {
+          if (['NUTRITION_PLAN_REQUIRED', 'AI_PLAN_INVALID'].includes(error?.message)) {
+            repairJson = true;
+            throw new Error('GROQ_JSON_GENERATION_FAILED');
+          }
+          throw error;
+        }
+        return { ...parsed, provider: 'GROQ', modelName: model,
+          providerRequestId: payload.id,
+          inputTokens: payload.usage?.prompt_tokens,
+          outputTokens: payload.usage?.completion_tokens };
+      }, {
+        isRetryable: (error) => isTransientAiError(error)
+          || error?.message === 'GROQ_JSON_GENERATION_FAILED',
+      });
+    } catch (error) {
+      if (error?.status === 413 && !error.apiCode) {
+        throw Object.assign(new Error('Yêu cầu AI vượt giới hạn dữ liệu của nhà cung cấp. Hãy chia nhỏ yêu cầu hoặc giảm số ngày cần chỉnh.'), {
+          status: 413, apiCode: 'AI_PROMPT_BUDGET_EXCEEDED',
+        });
+      }
+      throw error;
     }
-    return { ...parse(choice.message.content), provider: 'GROQ', modelName: model,
-      providerRequestId: payload.id,
-      inputTokens: payload.usage?.prompt_tokens,
-      outputTokens: payload.usage?.completion_tokens };
   };
 }
 
