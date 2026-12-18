@@ -1,0 +1,4 @@
+{"provider" : "GROQ", "model" : "openai/gpt-oss-20b", "status" : "COMPLETED", "inputTokens" : 3925, "outputTokens" : 197}
+{"provider" : "GROQ", "model" : "openai/gpt-oss-20b", "status" : "COMPLETED", "inputTokens" : 3890, "outputTokens" : 441}
+{"provider" : "GROQ", "model" : "openai/gpt-oss-20b", "status" : "COMPLETED", "inputTokens" : 3773, "outputTokens" : 593}
+{"provider" : "GROQ", "model" : "openai/gpt-oss-20b", "status" : "COMPLETED", "inputTokens" : 2685, "outputTokens" : 645}
