@@ -4,6 +4,7 @@ import { AI_DOMAIN_INSTRUCTIONS, AI_SCOPE_GEMINI_SCHEMA, AI_SCOPE_JSON_SCHEMA,
 import { COACH_AI_PLAN_INSTRUCTIONS, COACH_AI_PLAN_JSON_SCHEMA, COACH_AI_PLAN_GEMINI_SCHEMA,
   parseCoachAiPlanResponse } from '../modules/communication/coach-ai-plan-contract.js';
 import { groqRateLimitDelayMs, isTransientAiError, withAiRetry } from './ai-retry.js';
+import { compactMemberQuestion } from '../modules/communication/member-ai-budget.js';
 import { derivePlanRequirements, validatePlanRequirements } from '../modules/communication/coach-ai-plan-requirements.js';
 import { validateAiPlanWithinWeek } from '../modules/communication/coach-ai-plan-contract.js';
 import { validateAiNutritionWithinWeek } from '../modules/communication/coach-ai-nutrition-contract.js';
@@ -214,6 +215,7 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
   maxInputChars, fetchImpl, instructions = aiInstructions,
   schema = AI_SCOPE_JSON_SCHEMA, parse = parseAiScopedResponse }) {
   return async (question) => {
+    question = compactMemberQuestion(question);
     // Execution instructions remain in the app/catalog for display. Sending all
     // of them with a weekly plan exceeds Groq's free-tier input quota. Preserve
     // every catalog ID/name, safety note, health profile and existing plan.
@@ -257,7 +259,8 @@ function createGroqResponder({ apiKey, model, maxOutputTokens,
     try {
       return await withAiRetry(async (timeoutMs) => {
         attempts++;
-        const attemptInstructions = instructions + (prepared.ids
+        const attemptInstructions = instructions + (context?.role === 'MEMBER'
+          ? '\nPhạm vi dữ liệu Member đã được chọn/rút gọn theo câu hỏi. Khi đánh giá nhật ký, mở đầu nói rõ chỉ đánh giá các mục đang được cung cấp. Không cộng mẫu thành tổng ăn cả ngày, không suy ra thiếu kcal/protein hoặc bỏ bữa từ phần không có trong mẫu; không nói tuân thủ chỉ vì không thấy món vi phạm. Không tự đặt mục tiêu kcal từ cân nặng/bệnh nền. Không bịa macro khi app không có. Hỏi thêm dữ liệu nếu cần đánh giá đủ ngày.' : '') + (prepared.ids
           ? '\nDùng đúng mã ngắn E1/E2 hoặc F1/F2 trong catalog làm exerciseId/foodId. Server tự ánh xạ sang ID app; không xuất UUID hoặc tên thay mã.' : '')
           + (requirements ? `\nRàng buộc từ Coach: ${JSON.stringify(requirements)}. Ngày nghỉ không được thêm vào days như buổi tập. Với thực đơn, tự tính mỗi ngày bằng tổng grams × kcalPer100g / 100; đủ các ngày/bữa yêu cầu, trong ±10% mục tiêu. Nếu không đáp ứng được bằng catalog, trả CLARIFY và plan null, hỏi rõ phần thiếu.` : '')
           + (correction ? `\nTạo lại đề xuất để sửa lỗi đã kiểm tra: ${correction}` : '') + (repairJson

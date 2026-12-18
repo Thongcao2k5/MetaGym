@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
+import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
+import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/messaging/domain/conversation.dart';
 import 'package:meta_gym_app/features/messaging/domain/chat_message.dart';
@@ -27,6 +29,69 @@ void main() {
     expect(item.canSend, isTrue);
   });
 
+  testWidgets('Standalone inbox keeps Back without a tab icon', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ConversationsPage(
+                service: _MultiConversationFixture([]),
+                currentUserId: 'coach-1',
+                coachMode: true,
+              ),
+            ),
+          ),
+          child: const Text('Open inbox'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open inbox'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MetaGymHeaderIcon), findsNothing);
+    await tester.tap(find.byTooltip('Quay lại'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open inbox'), findsOneWidget);
+  });
+
+  testWidgets('Coach can start a first chat from students or search', (tester) async {
+    final service = _MultiConversationFixture([
+      const Conversation(
+        id: 'empty-chat',
+        relationshipId: 'rel-empty',
+        memberId: 'new-member',
+        coachId: 'coach-1',
+        memberName: 'Học viên mới',
+        status: 'ACTIVE',
+        unreadCount: 0,
+      ),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: ConversationsPage(
+        service: service,
+        currentUserId: 'coach-1',
+        coachMode: true,
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final icon = find.byType(MetaGymHeaderIcon);
+    expect(tester.widget<MetaGymHeaderIcon>(icon).asset, MetaGymIcons.navMessagesFilled);
+    expect(tester.getCenter(icon).dx, lessThan(tester.getCenter(find.text('Tin nhắn')).dx));
+    expect(tester.widget<Text>(find.text('Tin nhắn')).style?.fontSize, 26);
+    expect(tester.getSize(find.byTooltip('Tìm kiếm cuộc trò chuyện')).height,
+        greaterThanOrEqualTo(48));
+    expect(find.text('Học viên mới'), findsNothing);
+    await tester.tap(find.text('Học viên'));
+    await tester.pumpAndSettle();
+    expect(find.text('Học viên mới'), findsOneWidget);
+    await tester.tap(find.text('Tất cả'));
+    await tester.tap(find.byTooltip('Tìm kiếm cuộc trò chuyện'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'viên mới');
+    await tester.pumpAndSettle();
+    expect(find.text('Học viên mới'), findsOneWidget);
+  });
+
   testWidgets(
     'opens an ended relationship and keeps messaging available',
     (tester) async {
@@ -37,7 +102,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('2 tin chưa đọc'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget);
       await tester.tap(find.text('Coach coach-1'));
       await tester.pumpAndSettle();
       expect(find.text('Trò chuyện riêng tư'), findsOneWidget);
@@ -221,7 +286,7 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Tin mới nhất'), findsOneWidget);
+    expect(find.text('Bạn: Tin mới nhất'), findsOneWidget);
     await tester.tap(find.text('Coach Lê Nam'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -339,13 +404,23 @@ void main() {
       expect(find.text('Chưa có tin nhắn'), findsOneWidget);
       expect(find.text('08:15'), findsOneWidget);
       expect(find.text('Hôm qua'), findsOneWidget);
-      expect(find.text('3 tin chưa đọc'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
 
       final newestTop = tester.getTopLeft(find.text('Coach Mới Nhất')).dy;
       final olderTop = tester.getTopLeft(find.text('Coach Hôm Qua')).dy;
       final emptyTop = tester.getTopLeft(find.text('Coach Chưa Nhắn')).dy;
       expect(newestTop, lessThan(olderTop));
       expect(olderTop, lessThan(emptyTop));
+      expect(find.text('MG'), findsNothing);
+      expect(find.bySemanticsLabel('Đang trực tuyến'), findsNothing);
+      await tester.tap(find.text('Chưa đọc'));
+      await tester.pumpAndSettle();
+      expect(find.text('Coach Mới Nhất'), findsOneWidget);
+      expect(find.text('Coach Hôm Qua'), findsNothing);
+      await tester.tap(find.text('Huấn luyện viên'));
+      await tester.pumpAndSettle();
+      expect(find.text('Coach Chưa Nhắn'), findsOneWidget);
+
     },
   );
 
@@ -582,9 +657,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Tin nhắn'), findsOneWidget);
-        expect(find.text('COACH CÁ NHÂN'), findsOneWidget);
+        expect(find.text('Huấn luyện viên'), findsOneWidget);
         expect(find.text('Lê Hoàng Nam'), findsOneWidget);
-        expect(find.text('2 tin chưa đọc'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.text('Lê Hoàng Nam'));

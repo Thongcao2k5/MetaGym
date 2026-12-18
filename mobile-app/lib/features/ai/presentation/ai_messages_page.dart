@@ -1642,7 +1642,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
           bottom: false,
           child: Column(
             children: [
-              _buildHeader(context, colors, isLight: isLight),
+              _buildHeader(context, colors),
               Expanded(
                 child: RefreshIndicator(
                   color: MetaGymTheme.primary,
@@ -2136,11 +2136,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     );
   }
 
-  Widget _buildHeader(
-    BuildContext context,
-    MetaGymColors colors, {
-    required bool isLight,
-  }) {
+  Widget _buildHeader(BuildContext context, MetaGymColors colors) {
     final canPop = ModalRoute.of(context)?.canPop ?? false;
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
@@ -2179,29 +2175,7 @@ class _AiMessagesViewState extends State<AiMessagesView> {
             ),
             const SizedBox(width: 8),
           ] else ...[
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: isLight ? colors.surface : colors.liquidGlass,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isLight
-                      ? colors.border
-                      : MetaGymTheme.primary.withValues(alpha: 0.35),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: MetaGymTheme.primary.withValues(alpha: 0.16),
-                    blurRadius: 12,
-                  ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              alignment: Alignment.center,
-              child: const MetaGymIcon(MetaGymIcons.appIconMark, size: 40),
-            ),
-            const SizedBox(width: 11),
+            const MetaGymHeaderIcon(MetaGymIcons.navAiEmblem, size: 32),
           ],
           Expanded(
             child: widget.onRenameConversation == null

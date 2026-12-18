@@ -1033,7 +1033,7 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
       onTap: () => _openHistoryPage(allItems),
     );
 
-    if (!canPop && widget.bottomPadding != null) {
+    if (!canPop) {
       return Padding(
         padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 10),
         child: Column(
@@ -1041,6 +1041,7 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
           children: [
             const SizedBox(height: 6),
             MetaGymBrandHeader(
+              titleIcon: MetaGymIcons.navCoachScheduleOutline,
               title: 'Lịch dạy',
               actions: [notifAction, historyAction],
             ),
@@ -1053,63 +1054,28 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
       padding: EdgeInsets.fromLTRB(gutter, 8, gutter, 10),
       child: Row(
         children: [
-          if (canPop) ...[
-            _SessionsCircleSvgButton(
-              svgAsset: MetaGymIcons.commonBack,
-              fallbackIcon: Icons.arrow_back_rounded,
-              tooltip: 'Quay lại',
-              isLight: isLight,
-              onTap: () => Navigator.of(context).maybePop(),
-            ),
-            const SizedBox(width: 11),
-          ] else ...[
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: colors.circleButtonBg,
-                borderRadius: BorderRadius.circular(13),
-                border: Border.all(color: colors.circleButtonBorder),
-              ),
-              alignment: Alignment.center,
-              child: const MetaGymIcon(
-                MetaGymIcons.appIconMark,
-                size: 24,
-                excludeFromSemantics: true,
+          _SessionsCircleSvgButton(
+            svgAsset: MetaGymIcons.commonBack,
+            fallbackIcon: Icons.arrow_back_rounded,
+            tooltip: 'Quay lại',
+            isLight: isLight,
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Text(
+              'Lịch dạy',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                height: 1.2,
               ),
             ),
-            const SizedBox(width: 10),
-          ],
-          if (canPop)
-            Expanded(
-              child: Text(
-                'Lịch dạy',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  height: 1.2,
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: Text(
-                'Lịch dạy',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  height: 1.15,
-                ),
-              ),
-            ),
+          ),
           const SizedBox(width: 6),
           notifAction,
           const SizedBox(width: 4),

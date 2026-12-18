@@ -663,6 +663,7 @@ class _TrainingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MetaGymBrandHeader(
+      titleIcon: MetaGymIcons.navTrainingOutline,
       title: 'Tập luyện',
       actionSpacing: 4,
       actions: [

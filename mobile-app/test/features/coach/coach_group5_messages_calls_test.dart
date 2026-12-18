@@ -183,19 +183,19 @@ void main() {
         verify: (_) {
           expect(find.text('META GYM · COACH'), findsNothing);
           expect(find.text('Tin nhắn'), findsOneWidget);
-          expect(find.byTooltip('Cuộc gọi 1:1'), findsOneWidget);
+          expect(find.byTooltip('Cuộc gọi 1:1'), findsNothing);
           expect(find.byTooltip('Tìm kiếm cuộc trò chuyện'), findsOneWidget);
           expect(find.byTooltip('Tải lại'), findsNothing);
           expect(find.byIcon(Icons.refresh_rounded), findsNothing);
           expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
           expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
-          expect(find.text('Học viên (2)'), findsOneWidget);
-          expect(find.text('Quản trị'), findsOneWidget);
+          expect(find.text('Học viên'), findsOneWidget);
+          expect(find.text('MG'), findsNothing);
         },
       );
     });
 
-    testWidgets('5.1 header Cuộc gọi 1:1 links to CallsPage and tapping student opens ConversationDetailPage & MemberProfile', (
+    testWidgets('5.1 search, clear, and open student conversation and profile', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(375, 812);
@@ -218,17 +218,19 @@ void main() {
       );
       await flushAsync(tester);
 
-      // 5.1 -> 5.3 Cuộc gọi 1:1
-      await tester.tap(find.byTooltip('Cuộc gọi 1:1'));
-      await flushAsync(tester);
-      expect(find.byType(CallsPage), findsOneWidget);
-      expect(find.text('Cuộc gọi 1:1'), findsOneWidget);
-      expect(find.byTooltip('Tải lại'), findsNothing);
-
-      // Quay lại 5.1
-      await tester.tap(find.byTooltip('Quay lại'));
-      await flushAsync(tester);
+      await tester.tap(find.byTooltip('Tìm kiếm cuộc trò chuyện'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tin nhắn'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'Ngọc');
+      await tester.pumpAndSettle();
+      expect(find.text('Nguyễn Minh Quân'), findsNothing);
+      expect(find.text('Trần Bảo Ngọc'), findsOneWidget);
+      await tester.tap(find.byTooltip('Xóa tìm kiếm'));
+      await tester.pumpAndSettle();
       expect(find.text('Nguyễn Minh Quân'), findsOneWidget);
+      await tester.tap(find.byTooltip('Đóng tìm kiếm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tin nhắn'), findsOneWidget);
 
       // 5.1 -> 5.2 Chi tiết tin nhắn (Coach ↔ HV)
       await tester.tap(find.text('Nguyễn Minh Quân'));
