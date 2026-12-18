@@ -89,13 +89,13 @@ test('Gemini sends profile and chronological chat with native model roles and he
   assert.equal(request.body.generationConfig.candidateCount, 1);
   assert.equal(request.body.generationConfig.responseMimeType, 'application/json');
   assert.deepEqual(request.body.generationConfig.responseSchema.required, ['scope', 'answer']);
-  assert.equal(request.body.generationConfig.thinkingConfig, undefined);
+  assert.deepEqual(request.body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
   assert.deepEqual(result, { content: 'Tập vừa sức.\nGiữ đúng kỹ thuật.',
     provider: 'GEMINI', modelName: 'gemini-3.5-flash', providerRequestId: 'gemini-response-123',
     inputTokens: 120, outputTokens: 40, safetyCategory: 'GYM' });
 });
 
-test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MODEL to gemini-3.5-flash without LOW thinkingConfig', async () => {
+test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MODEL to gemini-3.5-flash with LOW thinkingConfig', async () => {
   for (const modelEnv of [undefined, '', '   ', 'models/gemini-3.5-flash', '  models/gemini-3.5-flash  ']) {
     let request;
     const responder = createAiResponderFromEnv({
@@ -109,7 +109,7 @@ test('Gemini defaults missing, empty, whitespace and models/-prefixed GEMINI_MOD
     assert.equal(request.url,
       'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
     assert.equal(request.body.generationConfig.maxOutputTokens, 6000);
-    assert.equal(request.body.generationConfig.thinkingConfig, undefined);
+    assert.deepEqual(request.body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
     assert.equal(result.modelName, 'gemini-3.5-flash');
   }
 });
