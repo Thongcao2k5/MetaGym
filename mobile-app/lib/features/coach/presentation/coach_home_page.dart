@@ -1043,7 +1043,6 @@ class _CoachHomePageState extends State<CoachHomePage> {
           bottomPadding: bottomPadding,
           isActive: _index == 3,
           coachMode: true,
-          onAvatarTap: () => _selectTab(4),
         )
       else
         const SizedBox.shrink(),

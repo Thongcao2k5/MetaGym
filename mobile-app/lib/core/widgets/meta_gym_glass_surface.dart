@@ -344,12 +344,33 @@ class MetaGymMetricPanel extends StatelessWidget {
   }
 }
 
-/// Header thương hiệu Meta Gym dùng chung cho các tab chính (Trang chủ,
-/// Tập luyện/Lịch dạy, Trợ lý AI, Tin nhắn, Hồ sơ).
+/// Biểu tượng trang dùng chung, không lặp lại tiêu đề cho trình đọc màn hình.
+class MetaGymHeaderIcon extends StatelessWidget {
+  const MetaGymHeaderIcon(this.asset, {this.size = 24, super.key});
+
+  final String asset;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: MetaGymSvgIcon(
+          asset,
+          size: size,
+          color: MetaGymColors.of(context).primary,
+        ),
+      ),
+    );
+  }
+}
+
 class MetaGymBrandHeader extends StatelessWidget {
   const MetaGymBrandHeader({
     required this.title,
     this.leading,
+    this.titleIcon,
     this.actions = const <Widget>[],
     this.actionSpacing = 8,
     super.key,
@@ -357,6 +378,8 @@ class MetaGymBrandHeader extends StatelessWidget {
 
   final String title;
   final Widget? leading;
+  final String? titleIcon;
+  bool get compact => titleIcon == null;
   final List<Widget> actions;
   final double actionSpacing;
 
@@ -364,64 +387,36 @@ class MetaGymBrandHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (leading != null) ...[leading!, const SizedBox(width: 8)],
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  MetaGymTheme.brandOrangeAccessible,
-                  MetaGymTheme.lightPrimaryText,
-                ],
-              ),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0x40FFFFFF), width: 1.2),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x4DFF5A36),
-                  blurRadius: 10,
-                  offset: Offset(0, 3),
+      padding: compact
+          ? const EdgeInsets.symmetric(vertical: 4)
+          : const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: compact ? 0 : 48),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 8)],
+            if (titleIcon != null) MetaGymHeaderIcon(titleIcon!, size: 32),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: compact ? 1 : 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: compact ? 18 : 26,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  height: 1.2,
                 ),
-              ],
-            ),
-            alignment: Alignment.center,
-            child: const Text(
-              'MG',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 14,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.5,
               ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-                height: 1.2,
-              ),
-            ),
-          ),
-          for (final action in actions) ...[
-            SizedBox(width: actionSpacing),
-            action,
+            for (final action in actions) ...[
+              SizedBox(width: actionSpacing),
+              action,
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -432,6 +427,7 @@ class MetaGymBrandHeader extends StatelessWidget {
 class MetaGymCircleIconButton extends StatefulWidget {
   const MetaGymCircleIconButton({
     this.icon,
+    this.iconSize = 20,
     required this.onTap,
     this.svgAsset,
     this.tooltip,
@@ -440,6 +436,7 @@ class MetaGymCircleIconButton extends StatefulWidget {
   }) : assert(icon != null || svgAsset != null);
 
   final IconData? icon;
+  final double iconSize;
   final String? svgAsset;
   final VoidCallback? onTap;
   final String? tooltip;
@@ -484,10 +481,14 @@ class _MetaGymCircleIconButtonState extends State<MetaGymCircleIconButton> {
         widget.svgAsset ??
         (widget.icon != null ? resolveMetaGymSvgAsset(widget.icon!) : null);
     final Widget iconWidget = resolvedSvg != null
-        ? MetaGymSvgIcon(resolvedSvg, size: 20, fallbackIcon: widget.icon)
+        ? MetaGymSvgIcon(
+            resolvedSvg,
+            size: widget.iconSize,
+            fallbackIcon: widget.icon,
+          )
         : Icon(
             widget.icon ?? Icons.circle_outlined,
-            size: 20,
+            size: widget.iconSize,
             color: widget.isActive ? palette.primaryText : palette.textPrimary,
           );
 

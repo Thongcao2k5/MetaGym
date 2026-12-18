@@ -559,6 +559,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   const SizedBox(height: 6),
                   MetaGymBrandHeader(
+                    titleIcon: MetaGymIcons.navProfileOutline,
                     title: isCoachView ? 'Hồ sơ cá nhân' : 'Hồ sơ',
                     actions: [
                       if (isBusy)

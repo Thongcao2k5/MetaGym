@@ -12,7 +12,7 @@ import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_skeleton.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
 import 'package:meta_gym_app/features/auth/presentation/session_controller.dart';
-import 'package:meta_gym_app/features/calls/presentation/calls_page.dart';
+
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/messaging/data/messaging_service.dart';
 import 'package:meta_gym_app/features/messaging/domain/chat_message.dart';
@@ -62,7 +62,6 @@ class ConversationsPage extends StatefulWidget {
     this.bottomPadding,
     this.isActive = true,
     this.coachMode,
-    this.onAvatarTap,
     this.initialConversationId,
     super.key,
   });
@@ -73,7 +72,6 @@ class ConversationsPage extends StatefulWidget {
   final double? bottomPadding;
   final bool isActive;
   final bool? coachMode;
-  final VoidCallback? onAvatarTap;
   final String? initialConversationId;
 
   static void clearSessionCache() => MessagingSessionCache.clearAll();
@@ -622,16 +620,6 @@ class _ConversationsPageState extends State<ConversationsPage> {
     }
   }
 
-  String _userInitials(BuildContext context, {required bool isCoach}) {
-    final cleanName =
-        (optionalProvider<SessionController>(context)?.user?.fullName ?? '')
-            .trim();
-    if (cleanName.isNotEmpty) {
-      return coachInitials(cleanName);
-    }
-    return isCoach ? 'LN' : 'MQ';
-  }
-
   List<_MockThread> get _filteredMockThreads {
     final query = _searchQuery.trim().toLowerCase();
     return _mockThreads.where((thread) {
@@ -641,10 +629,6 @@ class _ConversationsPageState extends State<ConversationsPage> {
       }
       if (_filter == _MessageFilter.unread &&
           thread.conversation.unreadCount == 0) {
-        return false;
-      }
-      if (_filter == _MessageFilter.support &&
-          thread.category != _MessageFilter.support) {
         return false;
       }
       if (query.isNotEmpty) {
@@ -661,15 +645,21 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final query = _searchQuery.trim().toLowerCase();
     final userId = _effectiveUserId;
     return _items.where((item) {
+      if (_filter == _MessageFilter.all &&
+          item.coachId == userId &&
+          query.isEmpty &&
+          item.lastMessageAt == null &&
+          item.lastMessageType == null &&
+          item.lastMessageContent == null &&
+          item.unreadCount == 0) {
+        return false;
+      }
       if (_filter == _MessageFilter.coach &&
           item.memberId != userId &&
           item.coachId != userId) {
         return false;
       }
       if (_filter == _MessageFilter.unread && item.unreadCount == 0) {
-        return false;
-      }
-      if (_filter == _MessageFilter.support) {
         return false;
       }
       if (query.isNotEmpty) {
@@ -741,20 +731,6 @@ class _ConversationsPageState extends State<ConversationsPage> {
     await _load();
   }
 
-  void _openCallsHub({required bool isCoach}) {
-    MetaGymNavigation.pushOnce<void>(
-      context,
-      MetaGymPageRoute(
-        builder: (_) => CallsPage(
-          currentUserId: _effectiveUserId.isNotEmpty
-              ? _effectiveUserId
-              : (isCoach ? 'coach-demo' : 'member-demo'),
-          coachMode: isCoach,
-        ),
-      ),
-    );
-  }
-
   bool _resolveCoachHeader(BuildContext context) {
     if (widget.coachMode != null) return widget.coachMode!;
     try {
@@ -771,7 +747,15 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final effectiveBottomPadding =
         widget.bottomPadding ?? MetaGymBottomNav.contentBottomPadding(context);
     final useCoachHeader = _resolveCoachHeader(context);
-    final initials = _userInitials(context, isCoach: useCoachHeader);
+    final showBack =
+        widget.bottomPadding == null &&
+        (ModalRoute.of(context)?.canPop ?? false);
+    final threads = _usingMockShowcase
+        ? _filteredMockThreads
+        : const <_MockThread>[];
+    final items = _usingMockShowcase
+        ? const <Conversation>[]
+        : _filteredRealItems;
     final gutter = MediaQuery.sizeOf(context).width >= 600
         ? MetaGymTheme.tabletGutter
         : MetaGymTheme.pageGutter;
@@ -784,6 +768,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
           fit: StackFit.expand,
           children: [
             const MetaGymBackground(),
+            ColoredBox(color: colors.canvas.withValues(alpha: 0.18)),
             SafeArea(
               bottom: false,
               child: RefreshIndicator(
@@ -800,106 +785,92 @@ class _ConversationsPageState extends State<ConversationsPage> {
                   ),
                   children: [
                     const SizedBox(height: 6),
-                    useCoachHeader
-                        ? _buildCoachHeader(context, colors, initials)
-                        : _buildHeader(context, colors, initials),
-                    if (_showSearch) ...[
-                      const SizedBox(height: 10),
-                      _buildSearchBar(
-                        colors,
-                        isLight: isLight,
-                        useCoachHeader: useCoachHeader,
+                    if (_showSearch)
+                      _buildSearchBar(colors)
+                    else
+                      MetaGymBrandHeader(
+                        titleIcon: showBack
+                            ? null
+                            : MetaGymIcons.navMessagesFilled,
+                        leading: showBack
+                            ? MetaGymCircleIconButton(
+                                svgAsset: MetaGymIcons.commonBack,
+                                icon: Icons.arrow_back_rounded,
+                                tooltip: 'Quay lại',
+                                onTap: () => Navigator.of(context).maybePop(),
+                              )
+                            : null,
+                        title: 'Tin nhắn',
+                        actions: [
+                          MetaGymCircleIconButton(
+                            tooltip: 'Tìm kiếm cuộc trò chuyện',
+                            icon: Icons.search_rounded,
+                            iconSize: 26,
+                            onTap: () => setState(() => _showSearch = true),
+                          ),
+                        ],
                       ),
-                    ],
-                    const SizedBox(height: 12),
-                    _buildQuickFilterDock(
-                      colors,
-                      isLight: isLight,
-                      useCoachHeader: useCoachHeader,
-                    ),
-                    const SizedBox(height: 10),
+                    _buildTabs(colors, useCoachHeader),
+                    const SizedBox(height: 6),
                     if (_loading && widget.isActive)
-                      MetaGymListSkeleton(
-                        itemCount: 4,
-                        solid: false,
-                      )
+                      MetaGymListSkeleton(itemCount: 4, solid: false)
                     else if (_error != null && !_usingMockShowcase)
                       _buildErrorCard(colors)
-                    else if (_usingMockShowcase) ...[
-                      if (_filter == _MessageFilter.all ||
-                          _filter == _MessageFilter.coach) ...[
-                        _buildFeaturedCard(
-                          colors,
-                          useCoachHeader: useCoachHeader,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      _buildSectionTitle(
-                        colors,
-                        useCoachHeader
-                            ? 'Cuộc trò chuyện học viên'
-                            : 'Cuộc trò chuyện gần đây',
-                      ),
-                      const SizedBox(height: 8),
-                      if (_filteredMockThreads.isEmpty)
+                    else ...[
+                      if (threads.isEmpty && items.isEmpty)
                         _buildEmptyCard(
                           colors,
-                          title: 'Không tìm thấy cuộc trò chuyện phù hợp.',
+                          title: _filter == _MessageFilter.unread
+                              ? 'Không có tin nhắn chưa đọc.'
+                              : _filter == _MessageFilter.all &&
+                                    _searchQuery.trim().isEmpty
+                              ? 'Bạn chưa có cuộc trò chuyện nào.'
+                              : 'Không tìm thấy cuộc trò chuyện phù hợp.',
                           subtitle:
-                              'Thử đổi bộ lọc hoặc từ khóa tìm kiếm của bạn.',
-                        )
-                      else
-                        for (var i = 0; i < _filteredMockThreads.length; i++)
-                          _buildMockConversationCard(
-                            colors,
-                            _filteredMockThreads[i],
-                            paletteIndex: i + 1,
-                            useCoachHeader: useCoachHeader,
-                          ),
-                    ] else ...[
-                      if (_items.isEmpty)
-                        _buildEmptyCard(
+                              useCoachHeader && _searchQuery.trim().isEmpty
+                              ? 'Chọn Học viên để bắt đầu trò chuyện.'
+                              : 'Thử đổi bộ lọc hoặc từ khóa tìm kiếm.',
+                        ),
+                      for (final thread in threads)
+                        _conversationRow(
                           colors,
-                          title: 'Bạn chưa có cuộc trò chuyện nào.',
-                          subtitle: useCoachHeader
-                              ? 'Khi có học viên kết nối PT 1:1, tin nhắn sẽ hiển thị tại đây.'
-                              : 'Khi bạn kết nối với Huấn luyện viên, tin nhắn sẽ hiển thị tại đây.',
-                        )
-                      else ...[
-                        if (_filteredRealItems.isEmpty)
-                          _buildEmptyCard(
-                            colors,
-                            title: 'Không tìm thấy cuộc trò chuyện phù hợp.',
-                            subtitle: 'Thử đổi bộ lọc hoặc từ khóa tìm kiếm.',
-                          )
-                        else
-                          for (var i = 0; i < _filteredRealItems.length; i++)
-                            _buildRealConversationCard(
-                              colors,
-                              _filteredRealItems[i],
-                              paletteIndex: i + 1,
-                              useCoachHeader: useCoachHeader,
-                              isFeatured:
-                                  !useCoachHeader &&
-                                  i == 0 &&
-                                  _filteredRealItems[i].status == 'ACTIVE' &&
-                                  _filteredRealItems[i].memberId ==
-                                      _effectiveUserId,
-                            ),
-                        if (_hasMore)
-                          Center(
-                            child: TextButton(
-                              onPressed: _loadingMore ? null : _loadMore,
-                              child: Text(
-                                _loadingMore ? 'Đang tải…' : 'Tải thêm',
-                                style: TextStyle(
-                                  color: colors.primaryText,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                          item: thread.conversation,
+                          name: thread.displayName,
+                          preview: thread.lastMessage,
+                          time: thread.timeLabel,
+                          online: thread.isOnline,
+                          isCoach: useCoachHeader,
+                          onTap: () =>
+                              _openMockThread(thread, isCoach: useCoachHeader),
+                        ),
+                      for (final item in items)
+                        _conversationRow(
+                          colors,
+                          item: item,
+                          name: item.displayNameFor(_effectiveUserId),
+                          preview: item.lastMessageSenderId == _effectiveUserId
+                              ? 'Bạn: ${item.lastMessagePreview}'
+                              : item.lastMessagePreview,
+                          time: item.formatLastMessageTime(),
+                          isCoach: useCoachHeader,
+                          onTap: () => _openRealConversation(
+                            item,
+                            isCoach: useCoachHeader,
+                          ),
+                        ),
+                      if (!_usingMockShowcase && _hasMore)
+                        Center(
+                          child: TextButton(
+                            onPressed: _loadingMore ? null : _loadMore,
+                            child: Text(
+                              _loadingMore ? 'Đang tải…' : 'Tải thêm',
+                              style: TextStyle(
+                                color: colors.primaryText,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                      ],
+                        ),
                     ],
                     const SizedBox(height: 16),
                   ],
@@ -912,47 +883,38 @@ class _ConversationsPageState extends State<ConversationsPage> {
     );
   }
 
-  Widget _buildHeader(
-    BuildContext context,
-    MetaGymColors colors,
-    String initials,
-  ) {
-    return MetaGymBrandHeader(
-      title: 'Tin nhắn',
-      actions: [
-        MetaGymCircleIconButton(
-          svgAsset: _showSearch
-              ? MetaGymIcons.commonClose
-              : MetaGymIcons.commonSearch,
-          icon: _showSearch ? Icons.close_rounded : Icons.search_rounded,
-          tooltip: 'Tìm kiếm cuộc trò chuyện',
-          isActive: _showSearch,
-          onTap: () {
-            setState(() {
-              _showSearch = !_showSearch;
-              if (!_showSearch) {
-                _searchController.clear();
-                _searchQuery = '';
-              }
-            });
-          },
+  Widget _buildSearchBar(MetaGymColors colors) {
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'Đóng tìm kiếm',
+          icon: Icon(Icons.arrow_back_rounded, color: colors.textPrimary),
+          onPressed: () => setState(() {
+            _searchController.clear();
+            _searchQuery = '';
+            _showSearch = false;
+          }),
         ),
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: colors.circleButtonBg,
-            shape: BoxShape.circle,
-            border: Border.all(color: colors.circleButtonBorder, width: 1.0),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            initials,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.3,
+        Expanded(
+          child: TextField(
+            autofocus: true,
+            controller: _searchController,
+            onChanged: (value) => setState(() => _searchQuery = value),
+            textInputAction: TextInputAction.search,
+            style: TextStyle(color: colors.textPrimary, fontSize: 15),
+            decoration: InputDecoration(
+              hintText: 'Tìm cuộc trò chuyện',
+              hintStyle: TextStyle(color: colors.textSecondary),
+              suffixIcon: _searchQuery.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Xóa tìm kiếm',
+                      icon: const Icon(Icons.clear_rounded),
+                      onPressed: () => setState(() {
+                        _searchController.clear();
+                        _searchQuery = '';
+                      }),
+                    ),
             ),
           ),
         ),
@@ -960,668 +922,180 @@ class _ConversationsPageState extends State<ConversationsPage> {
     );
   }
 
-  Widget _buildCoachHeader(
-    BuildContext context,
-    MetaGymColors colors,
-    String initials,
-  ) {
-    final canPop =
-        widget.onAvatarTap == null &&
-        (ModalRoute.of(context)?.canPop ?? Navigator.of(context).canPop());
-    final avatarCircle = Container(
-      width: 42,
-      height: 42,
-      decoration: const BoxDecoration(
-        color: MetaGymTheme.coachAvatarBackground,
-        shape: BoxShape.circle,
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        initials,
-        style: const TextStyle(
-          color: MetaGymTheme.coachAvatarForeground,
-          fontSize: 13.5,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-
-    return MetaGymBrandHeader(
-      title: 'Tin nhắn',
-      leading: canPop
-          ? MetaGymCircleIconButton(
-              svgAsset: MetaGymIcons.commonBack,
-              icon: Icons.arrow_back_rounded,
-              tooltip: 'Quay lại',
-              onTap: () => Navigator.of(context).maybePop(),
-            )
-          : null,
-      actions: [
-        MetaGymCircleIconButton(
-          svgAsset: MetaGymIcons.callAudioBadge,
-          icon: Icons.call_outlined,
-          tooltip: 'Cuộc gọi 1:1',
-          onTap: () => _openCallsHub(isCoach: true),
-        ),
-        MetaGymCircleIconButton(
-          svgAsset: _showSearch
-              ? MetaGymIcons.commonClose
-              : MetaGymIcons.commonSearch,
-          icon: _showSearch ? Icons.close_rounded : Icons.search_rounded,
-          tooltip: 'Tìm kiếm cuộc trò chuyện',
-          isActive: _showSearch,
-          onTap: () {
-            setState(() {
-              _showSearch = !_showSearch;
-              if (!_showSearch) {
-                _searchController.clear();
-                _searchQuery = '';
-              }
-            });
-          },
-        ),
-        widget.onAvatarTap != null
-            ? Semantics(
-                button: true,
-                label: 'Hồ sơ Coach',
-                child: InkWell(
-                  onTap: widget.onAvatarTap,
-                  customBorder: const CircleBorder(),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    child: Center(child: avatarCircle),
-                  ),
-                ),
-              )
-            : avatarCircle,
-      ],
-    );
-  }
-
-  Widget _buildSearchBar(
-    MetaGymColors colors, {
-    required bool isLight,
-    required bool useCoachHeader,
-  }) {
-    return MetaGymGlassCard(
-      solid: false,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+  Widget _buildTabs(MetaGymColors colors, bool isCoach) {
+    final labels = {
+      _MessageFilter.all: 'Tất cả',
+      _MessageFilter.unread: 'Chưa đọc',
+      _MessageFilter.coach: isCoach ? 'Học viên' : 'Huấn luyện viên',
+    };
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          const MetaGymSvgIcon(
-            MetaGymIcons.commonSearch,
-            size: 19,
-            fallbackIcon: Icons.search_rounded,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              onChanged: (value) => setState(() => _searchQuery = value),
-              style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
-              decoration: InputDecoration(
-                hintText: useCoachHeader
-                    ? 'Tìm học viên hoặc nội dung tin nhắn...'
-                    : 'Tìm Coach hoặc nội dung tin nhắn...',
-                hintStyle: TextStyle(color: colors.textSecondary, fontSize: 13),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+          for (final entry in labels.entries)
+            Padding(
+              padding: const EdgeInsets.only(right: 20),
+              child: Semantics(
+                selected: _filter == entry.key,
+                button: true,
+                child: InkWell(
+                  onTap: () => setState(() => _filter = entry.key),
+                  child: Container(
+                    alignment: Alignment.center,
+                    constraints: const BoxConstraints(
+                      minHeight: 48,
+                      minWidth: 48,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          width: 3,
+                          color: _filter == entry.key
+                              ? colors.primary
+                              : Colors.transparent,
+                        ),
+                      ),
+                    ),
+                    child: Text(
+                      entry.value,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: _filter == entry.key
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: _filter == entry.key
+                            ? colors.textPrimary
+                            : colors.textPrimary.withValues(alpha: 0.76),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-          if (_searchQuery.isNotEmpty)
-            IconButton(
-              onPressed: () {
-                _searchController.clear();
-                setState(() => _searchQuery = '');
-              },
-              icon: const MetaGymSvgIcon(
-                MetaGymIcons.commonClose,
-                size: 18,
-                fallbackIcon: Icons.clear_rounded,
-              ),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildQuickFilterDock(
+  Widget _conversationRow(
     MetaGymColors colors, {
-    required bool isLight,
-    required bool useCoachHeader,
+    required Conversation item,
+    required String name,
+    required String preview,
+    required String time,
+    required bool isCoach,
+    required VoidCallback onTap,
+    bool online = false,
   }) {
-    final studentCount = _usingMockShowcase
-        ? _mockThreads.where((t) => t.category == _MessageFilter.coach).length
-        : _items.length;
-    final unreadCount = _usingMockShowcase
-        ? _mockThreads.where((t) => t.conversation.unreadCount > 0).length
-        : _items.where((i) => i.unreadCount > 0).length;
-
-    final coachStudentsLabel = studentCount > 0
-        ? 'Học viên ($studentCount)'
-        : 'Học viên';
-    final unreadLabel = useCoachHeader && unreadCount > 0
-        ? 'Chưa đọc ($unreadCount)'
-        : 'Chưa đọc';
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+    final unread = item.unreadCount > 0;
+    return InkWell(
+      key: ValueKey('inbox-${item.id}'),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: colors.border)),
+        ),
         child: Row(
           children: [
-            _buildFilterButton(
-              colors,
-              isLight: isLight,
-              label: 'Tất cả',
-              filter: _MessageFilter.all,
+            Stack(
+              children: [
+                CoachingAvatar(
+                  fullName: name,
+                  round: true,
+                  paletteIndex: isCoach ? 1 + item.id.hashCode % 2 : 0,
+                ),
+                if (online)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: Semantics(
+                      label: 'Đang trực tuyến',
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: colors.success,
+                          border: Border.all(color: colors.canvas, width: 1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: unread
+                          ? colors.textPrimary
+                          : colors.textPrimary.withValues(alpha: 0.76),
+                      fontSize: 14,
+                      fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(width: 8),
-            _buildFilterButton(
-              colors,
-              isLight: isLight,
-              label: useCoachHeader ? coachStudentsLabel : 'Coach',
-              filter: _MessageFilter.coach,
-            ),
-            const SizedBox(width: 8),
-            _buildFilterButton(
-              colors,
-              isLight: isLight,
-              label: unreadLabel,
-              filter: _MessageFilter.unread,
-            ),
-            const SizedBox(width: 8),
-            _buildFilterButton(
-              colors,
-              isLight: isLight,
-              label: useCoachHeader ? 'Quản trị' : 'Hỗ trợ',
-              filter: _MessageFilter.support,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (time.isNotEmpty)
+                  Text(
+                    time,
+                    style: TextStyle(
+                      color: colors.textPrimary.withValues(alpha: 0.76),
+                      fontSize: 12,
+                      fontFeatures: MetaGymTheme.tabularFigures,
+                    ),
+                  ),
+                if (unread) ...[
+                  const SizedBox(height: 4),
+                  Container(
+                    alignment: Alignment.center,
+                    constraints: const BoxConstraints(
+                      minWidth: 22,
+                      minHeight: 22,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    decoration: BoxDecoration(
+                      color: MetaGymTheme.brandOrangeAccessible,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      item.unreadCount > 99 ? '99+' : '${item.unreadCount}',
+                      semanticsLabel: '${item.unreadCount} tin chưa đọc',
+                      style: TextStyle(
+                        color: colors.onPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildFilterButton(
-    MetaGymColors colors, {
-    required bool isLight,
-    required String label,
-    required _MessageFilter filter,
-  }) {
-    final isActive = _filter == filter;
-    final body = Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: isActive
-            ? colors.chipActiveBg
-            : (isLight ? colors.surface : colors.liquidGlass),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isActive
-              ? MetaGymTheme.primary
-              : (isLight ? colors.border : colors.liquidGlassBorder),
-          width: isActive ? 1.2 : 1.0,
-        ),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        label,
-        style: TextStyle(
-          color: isActive
-              ? (isLight ? colors.chipActiveText : Colors.white)
-              : colors.textSecondary,
-          fontSize: 12.5,
-          fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-        ),
-        maxLines: 1,
-      ),
-    );
-
-    return Semantics(
-      button: true,
-      selected: isActive,
-      label: label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => setState(() => _filter = filter),
-          borderRadius: BorderRadius.circular(20),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            child: Center(child: body),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFeaturedCard(
-    MetaGymColors colors, {
-    required bool useCoachHeader,
-  }) {
-    final topThread = _mockThreads.first;
-    return MetaGymHeroGlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const MetaGymSvgIcon(
-                MetaGymIcons.commChat,
-                size: 13,
-                fallbackIcon: Icons.chat_bubble_outline_rounded,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                useCoachHeader ? 'HỌC VIÊN NỔI BẬT' : 'COACH CÁ NHÂN',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              const SizedBox(width: 8),
-              const CoachingPill(
-                label: 'Đang hoạt động',
-                tone: CoachingPillTone.green,
-                icon: Icons.circle,
-              ),
-            ],
-          ),
-          const SizedBox(height: 9),
-          Row(
-            children: [
-              CoachingAvatar(
-                fullName: topThread.displayName,
-                size: 40,
-                round: true,
-                paletteIndex: useCoachHeader ? 1 : 0,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      topThread.displayName,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      topThread.contextTitle,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                height: 38,
-                child: FilledButton(
-                  onPressed: () =>
-                      _openMockThread(topThread, isCoach: useCoachHeader),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: MetaGymTheme.primary,
-                    foregroundColor: MetaGymTheme.onPrimary,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Text(
-                    'Nhắn ngay',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSectionTitle(MetaGymColors colors, String title) {
-    return Row(
-      children: [
-        const MetaGymSvgIcon(
-          MetaGymIcons.workoutHistory,
-          size: 16,
-          fallbackIcon: Icons.history_rounded,
-        ),
-        const SizedBox(width: 6),
-        Text(
-          title,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 14,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMockConversationCard(
-    MetaGymColors colors,
-    _MockThread thread, {
-    required int paletteIndex,
-    required bool useCoachHeader,
-  }) {
-    final unread = thread.conversation.unreadCount;
-    return MetaGymGlassCard(
-      solid: false,
-      margin: const EdgeInsets.only(bottom: 8),
-      onTap: () => _openMockThread(thread, isCoach: useCoachHeader),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              CoachingAvatar(
-                fullName: thread.displayName,
-                size: 42,
-                round: true,
-                paletteIndex: thread.category == _MessageFilter.support
-                    ? 2
-                    : paletteIndex,
-              ),
-              if (thread.isOnline)
-                Positioned(
-                  right: -1,
-                  bottom: -1,
-                  child: Container(
-                    width: 11,
-                    height: 11,
-                    decoration: BoxDecoration(
-                      color: colors.success,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.surface, width: 1.5),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        thread.displayName,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.metricPanelBg,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        thread.roleLabel,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  thread.lastMessage,
-                  style: TextStyle(
-                    color: unread > 0
-                        ? colors.textPrimary
-                        : colors.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: unread > 0 ? FontWeight.w500 : FontWeight.w400,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                thread.timeLabel,
-                style: TextStyle(
-                  color: unread > 0 ? colors.primaryText : colors.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: MetaGymTheme.tabularFigures,
-                ),
-              ),
-              if (unread > 0) ...[
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: MetaGymTheme.primary,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '$unread',
-                    style: const TextStyle(
-                      color: MetaGymTheme.onPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRealConversationCard(
-    MetaGymColors colors,
-    Conversation item, {
-    required int paletteIndex,
-    required bool useCoachHeader,
-    bool isFeatured = false,
-  }) {
-    final userId = _effectiveUserId;
-    final peerName = item.displayNameFor(userId);
-    final timeLabel = item.formatLastMessageTime();
-
-    return MetaGymGlassCard(
-      solid: false,
-      featured: isFeatured,
-      margin: const EdgeInsets.only(bottom: 8),
-      onTap: () => _openRealConversation(item, isCoach: useCoachHeader),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      child: Row(
-        children: [
-          CoachingAvatar(
-            fullName: peerName,
-            size: 42,
-            round: true,
-            paletteIndex: useCoachHeader ? paletteIndex : 0,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (isFeatured) ...[
-                  Row(
-                    children: [
-                      const MetaGymSvgIcon(
-                        MetaGymIcons.commChat,
-                        size: 13,
-                        fallbackIcon: Icons.chat_bubble_outline_rounded,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          'COACH CÁ NHÂN',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                ],
-                Text(
-                  peerName,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: item.canSend
-                            ? colors.success
-                            : colors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        item.lastMessagePreview,
-                        style: TextStyle(
-                          color: item.unreadCount > 0
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                          fontSize: 12.5,
-                          fontWeight: item.unreadCount > 0
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (timeLabel.isNotEmpty)
-                Text(
-                  timeLabel,
-                  style: TextStyle(
-                    color: item.unreadCount > 0
-                        ? colors.primaryText
-                        : colors.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: MetaGymTheme.tabularFigures,
-                  ),
-                ),
-              if (timeLabel.isNotEmpty && item.unreadCount > 0)
-                const SizedBox(height: 4),
-              if (item.unreadCount > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: MetaGymTheme.primary,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x4DFF5A36),
-                        blurRadius: 8,
-                        offset: Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    '${item.unreadCount} tin chưa đọc',
-                    style: const TextStyle(
-                      color: MetaGymTheme.onPrimary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                )
-              else if (timeLabel.isEmpty)
-                const MetaGymSvgIcon(
-                  MetaGymIcons.commonChevronRight,
-                  size: 20,
-                  fallbackIcon: Icons.chevron_right,
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
