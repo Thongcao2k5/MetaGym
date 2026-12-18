@@ -18,6 +18,26 @@ function success(extra = {}) {
   };
 }
 
+test('Gemini diagnostics distinguish timeout and HTTP errors without exposing inputs or keys', async () => {
+  const logs = [];
+  const original = console.warn;
+  console.warn = (line) => logs.push(JSON.parse(line));
+  try {
+    const responder = createAiResponderFromEnv({ GEMINI_API_KEY: 'PRIVATE_KEY',
+      GEMINI_MODEL: 'gemini-3.5-flash' }, async () => {
+      return json({ error: { message: 'PRIVATE_RESPONSE' } }, 403);
+    });
+    await assert.rejects(responder({ content: 'PRIVATE_PROMPT' }));
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].httpStatus, 403);
+    assert.equal(logs[0].failure, 'UPSTREAM_HTTP');
+    assert.equal(logs[0].event, 'gemini_request_failed');
+    assert.doesNotMatch(JSON.stringify(logs), /PRIVATE_/);
+    assert.ok(logs[0].timeoutMs > 0);
+    assert.ok(logs[0].elapsedMs >= 0);
+  } finally { console.warn = original; }
+});
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }

@@ -179,7 +179,10 @@ function createGeminiResponder({ apiKey, model, maxOutputTokens, maxInputChars =
       if (contents.at(-1)?.role === role) contents.at(-1).parts.push(part);
       else contents.push({ role, parts: [part] });
     }
-    const payload = await withAiRetry((timeoutMs) => postJson(fetchImpl,
+    const payload = await withAiRetry(async (timeoutMs) => {
+      const startedAt = Date.now();
+      try {
+        return await postJson(fetchImpl,
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         systemInstruction: { parts: [{ text: instructions }] },
         contents,
@@ -191,7 +194,18 @@ function createGeminiResponder({ apiKey, model, maxOutputTokens, maxInputChars =
           // Keep demo chat responsive on the default model. Other models use their defaults.
           ...(model.startsWith('gemini-3.8-flash') ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {}),
         },
-      }, undefined, timeoutMs, { 'x-goog-api-key': apiKey }));
+      }, undefined, timeoutMs, { 'x-goog-api-key': apiKey });
+      } catch (error) {
+        // Only fixed diagnostic fields. Never log prompts, response bodies, URLs or keys.
+        console.warn(JSON.stringify({ event: 'gemini_request_failed', model,
+          httpStatus: Number.isInteger(error?.status) ? error.status : null,
+          failure: error?.name === 'TimeoutError' ? 'TIMEOUT'
+            : error?.name === 'AbortError' ? 'ABORTED'
+            : error?.message === 'fetch failed' ? 'NETWORK' : 'UPSTREAM_HTTP',
+          elapsedMs: Date.now() - startedAt, timeoutMs }));
+        throw error;
+      }
+    });
     const candidate = payload.candidates?.[0];
     const content = candidate?.content?.parts
       ?.filter((part) => !part.thought && typeof part.text === 'string')
