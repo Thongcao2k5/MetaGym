@@ -1,9 +1,9 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { createDatabasePool } from '../src/config/database.js';
+import { createLocalTestPool } from './local-test-pool.js';
 
-const pool = createDatabasePool();
+const pool = createLocalTestPool();
 
 async function cleanup() {
   console.log('--- BẮT ĐẦU DỌN DẸP TOÀN BỘ DỮ LIỆU MẪU (CLEANUP DEMO DATA) ---');

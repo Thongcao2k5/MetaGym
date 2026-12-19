@@ -5,7 +5,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 
-import { createAdminUsersRouter } from '../src/routes/admin-users.routes.js';
+import { createAdminUsersRouter } from '../src/modules/users/admin-users.routes.js';
 import { createUsersRouter } from '../src/routes/users.routes.js';
 
 const JWT_SECRET = 'admin-member-update-unit-test-secret-32chars';

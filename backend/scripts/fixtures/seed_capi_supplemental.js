@@ -1,6 +1,6 @@
 import dotenv from 'dotenv';
 import { createHash } from 'node:crypto';
-import { createDatabasePool } from '../src/config/database.js';
+import { createDatabasePool } from '../../src/config/database.js';
 
 // Additive, idempotent supplemental fixtures for Checkpoint A (locked user, Diamond grant, and snapshot-tracked catalog activation).
 dotenv.config({ quiet: true });

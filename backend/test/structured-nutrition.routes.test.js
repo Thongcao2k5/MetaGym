@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import { createStructuredNutritionRouter } from '../src/routes/structured-nutrition.routes.js';
+import { createStructuredNutritionRouter } from '../src/modules/nutrition/structured-nutrition.routes.js';
 
 const coachId = '11111111-1111-4111-8111-111111111111';
 const memberId = '22222222-2222-4222-8222-222222222222';

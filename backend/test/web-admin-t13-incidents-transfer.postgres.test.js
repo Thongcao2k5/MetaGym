@@ -6,8 +6,8 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
-import { hasCoachCapacity } from '../src/services/coach-capacity.js';
-import { reconcileMembershipLifecycles } from '../src/services/membership-lifecycle.js';
+import { hasCoachCapacity } from '../src/modules/coaching/coach-capacity.js';
+import { reconcileMembershipLifecycles } from '../src/modules/memberships/membership-lifecycle.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'web-admin-t13-incidents-transfer-secret-32-chars';

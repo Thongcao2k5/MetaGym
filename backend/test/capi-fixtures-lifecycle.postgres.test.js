@@ -169,7 +169,7 @@ test(
 
     t.after(async () => {
       await new Promise((resolve) => server.close(resolve));
-      await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv).catch(() => {});
+      await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv).catch(() => {});
       for (const row of baselineCatalog) {
         await database.query(
           `UPDATE coach_package_plans SET status = $2, price = $3 WHERE code = $1`,
@@ -196,9 +196,9 @@ test(
     });
 
     // --- 1. Initial Seed ---
-    const fullSeed1 = await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    const fullSeed1 = await runScript('scripts/fixtures/seed_coach_fullflow.js', ['--apply'], scriptEnv);
     assert.equal(fullSeed1.mode, 'COMMITTED');
-    const suppSeed1 = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const suppSeed1 = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     assert.equal(suppSeed1.mode, 'COMMITTED');
     assert.equal(suppSeed1.diamondMember.grantApplied, true);
     assert.equal(suppSeed1.diamondMember.availablePoints, 1200);
@@ -206,7 +206,7 @@ test(
     assert.equal(suppSeed1.diamondMember.ledgerBalance, 1200);
 
     // --- 2. A1: Rerun supplemental seed before spend -> no change ---
-    const suppSeed2 = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const suppSeed2 = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     assert.equal(suppSeed2.diamondMember.grantApplied, false);
     assert.equal(suppSeed2.diamondMember.availablePoints, 1200);
     assert.equal(suppSeed2.diamondMember.ledgerBalance, 1200);
@@ -228,7 +228,7 @@ test(
       txClient.release();
     }
 
-    const suppSeedAfterSpend = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const suppSeedAfterSpend = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     assert.equal(suppSeedAfterSpend.diamondMember.grantApplied, false);
     assert.equal(suppSeedAfterSpend.diamondMember.availablePoints, 900);
     assert.equal(suppSeedAfterSpend.diamondMember.tierPoints, 6200);
@@ -308,7 +308,7 @@ test(
     );
 
     // Dry-run cleanup must succeed cleanly without altering DB.
-    const dryCleanup = await runScript('scripts/cleanup_capi_fixtures.js', [], scriptEnv);
+    const dryCleanup = await runScript('scripts/fixtures/cleanup_capi_fixtures.js', [], scriptEnv);
     assert.equal(dryCleanup.mode, 'DRY_RUN_ROLLED_BACK');
     assert.equal(dryCleanup.catalogRestorations.length, 3);
     assert.ok(dryCleanup.catalogRestorations.every((r) => r.action === 'WOULD_RESTORE'));
@@ -318,7 +318,7 @@ test(
     assert.equal(fixtureUsersDuringDry, 15);
 
     // Apply cleanup -> must remove all fixture & runtime random-UUID child rows while preserving control rows.
-    const applyCleanup = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const applyCleanup = await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
     assert.equal(applyCleanup.mode, 'COMMITTED');
     assert.ok(applyCleanup.catalogRestorations.every((r) => r.action === 'RESTORED'));
 
@@ -354,11 +354,11 @@ test(
     assert.equal(hasSnapshotAfter, false);
 
     // Reseed, simulate an operator editing STANDARD after seed, then run cleanup --apply.
-    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
-    await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     await database.query(`UPDATE coach_package_plans SET price = 3100000 WHERE code = 'STANDARD'`);
 
-    const applyCleanupWithEdit = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const applyCleanupWithEdit = await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
     const byCode = Object.fromEntries(applyCleanupWithEdit.catalogRestorations.map((r) => [r.code, r]));
     assert.equal(byCode.BASIC.action, 'RESTORED');
     assert.equal(byCode.ADVANCED.action, 'RESTORED');
@@ -381,11 +381,11 @@ test(
       baselineStandard.status,
       baselineStandard.price,
     ]);
-    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
-    await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     await database.query(`UPDATE coach_package_plans SET status = 'INACTIVE' WHERE code = 'STANDARD'`);
 
-    const rerunSamePrice = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const rerunSamePrice = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     const rerunSameByCode = Object.fromEntries(rerunSamePrice.catalogOverrides.map((r) => [r.code, r]));
     assert.equal(rerunSameByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
     assert.equal(rerunSameByCode.BASIC.action, 'SKIPPED_ALREADY_OVERRIDDEN');
@@ -396,7 +396,7 @@ test(
     )).rows[0];
     assert.deepEqual(stdAfterRerunSamePrice, { status: 'INACTIVE', price: 2800000 });
 
-    const cleanupSamePrice = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const cleanupSamePrice = await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
     const cleanupSameByCode = Object.fromEntries(cleanupSamePrice.catalogRestorations.map((r) => [r.code, r]));
     assert.equal(cleanupSameByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
     assert.equal(cleanupSameByCode.BASIC.action, 'RESTORED');
@@ -412,11 +412,11 @@ test(
       baselineStandard.status,
       baselineStandard.price,
     ]);
-    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
-    await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     await database.query(`UPDATE coach_package_plans SET status = 'INACTIVE', price = 3100000 WHERE code = 'STANDARD'`);
 
-    const rerunChangedPrice = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    const rerunChangedPrice = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     const rerunChangedByCode = Object.fromEntries(rerunChangedPrice.catalogOverrides.map((r) => [r.code, r]));
     assert.equal(rerunChangedByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
     assert.equal(rerunChangedByCode.BASIC.action, 'SKIPPED_ALREADY_OVERRIDDEN');
@@ -427,7 +427,7 @@ test(
     )).rows[0];
     assert.deepEqual(stdAfterRerunChangedPrice, { status: 'INACTIVE', price: 3100000 });
 
-    const cleanupChangedPrice = await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
+    const cleanupChangedPrice = await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv);
     const cleanupChangedByCode = Object.fromEntries(cleanupChangedPrice.catalogRestorations.map((r) => [r.code, r]));
     assert.equal(cleanupChangedByCode.STANDARD.action, 'SKIPPED_OPERATOR_MODIFIED');
     assert.equal(cleanupChangedByCode.BASIC.action, 'RESTORED');

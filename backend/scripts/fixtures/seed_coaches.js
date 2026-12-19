@@ -1,9 +1,9 @@
 import dotenv from 'dotenv';
 dotenv.config();
 import crypto from 'crypto';
-import { createDatabasePool } from '../src/config/database.js';
+import { createLocalTestPool } from './local-test-pool.js';
 
-const pool = createDatabasePool();
+const pool = createLocalTestPool();
 
 const coachesData = [
   {

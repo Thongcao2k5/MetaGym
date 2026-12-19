@@ -109,7 +109,7 @@ Sau khi chạy migration và baseline seed, có thể tạo bộ dữ liệu dem
 ```powershell
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 `
   -v demo_seed_environment='development' `
-  -f database/seeds/0002_demo.sql
+  -f database/fixtures/0002_demo.sql
 ```
 
 Seed này dùng UUID cố định và upsert nên có thể chạy lặp mà không tạo bản ghi

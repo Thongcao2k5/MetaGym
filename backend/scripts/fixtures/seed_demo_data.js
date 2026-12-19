@@ -1,9 +1,9 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import { createDatabasePool } from '../src/config/database.js';
+import { createLocalTestPool } from './local-test-pool.js';
 
-const pool = createDatabasePool();
+const pool = createLocalTestPool();
 
 const MEMBER_ID = '10000000-0000-4000-8000-000000000003'; // Member Demo (m@m.com)
 const COACH_MIA_ID = '10000000-0000-4000-8000-000000000014'; // Hoàng Thảo My

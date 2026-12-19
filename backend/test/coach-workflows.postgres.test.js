@@ -4,7 +4,7 @@ import test from 'node:test';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
-import { settleCoachHold } from '../src/services/coach-entitlements.js';
+import { settleCoachHold } from '../src/modules/coaching/coach-entitlements.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'coach-workflow-compatibility-test-secret-2026';

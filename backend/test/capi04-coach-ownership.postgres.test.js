@@ -102,7 +102,7 @@ test(
 
     t.after(async () => {
       await new Promise((resolve) => server.close(resolve));
-      await runScript('scripts/cleanup_capi_fixtures.js', ['--apply'], scriptEnv).catch(() => {});
+      await runScript('scripts/fixtures/cleanup_capi_fixtures.js', ['--apply'], scriptEnv).catch(() => {});
       for (const row of baselineCatalog) {
         await database.query(
           `UPDATE coach_package_plans SET status = $2, price = $3 WHERE code = $1`,
@@ -120,8 +120,8 @@ test(
       await rm(isolatedHome, { recursive: true, force: true });
     });
 
-    await runScript('scripts/seed_coach_fullflow.js', ['--apply'], scriptEnv);
-    const supp = await runScript('scripts/seed_capi_supplemental.js', ['--apply'], scriptEnv);
+    await runScript('scripts/fixtures/seed_coach_fullflow.js', ['--apply'], scriptEnv);
+    const supp = await runScript('scripts/fixtures/seed_capi_supplemental.js', ['--apply'], scriptEnv);
     assert.equal(supp.mode, 'COMMITTED');
 
     const membersRes = await database.query(

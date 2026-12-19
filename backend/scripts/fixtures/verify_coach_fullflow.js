@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { createDatabasePool } from '../src/config/database.js';
+import { createDatabasePool } from '../../src/config/database.js';
 
 dotenv.config({ quiet: true });
 const base = `http://127.0.0.1:${process.env.PORT || 3000}/api/v1`;

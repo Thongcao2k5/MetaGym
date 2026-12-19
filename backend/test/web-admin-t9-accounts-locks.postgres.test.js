@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
-import { reconcileMembershipLifecycles } from '../src/services/membership-lifecycle.js';
+import { reconcileMembershipLifecycles } from '../src/modules/memberships/membership-lifecycle.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'web-admin-t9-accounts-locks-secret-32-chars';

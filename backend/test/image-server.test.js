@@ -9,9 +9,9 @@ import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 
 import { createApp } from '../src/app.js';
-import { hashApiKey } from '../src/middleware/image-server-auth.js';
-import { processUploadedImage, transformImage } from '../src/services/image-processor.js';
-import { assertSafeRemoteUrl, detectImageType, isBotUserAgent, sanitizeSvg } from '../src/services/image-validation.js';
+import { hashApiKey } from '../src/modules/media/image-server-auth.js';
+import { processUploadedImage, transformImage } from '../src/modules/media/image-processor.js';
+import { assertSafeRemoteUrl, detectImageType, isBotUserAgent, sanitizeSvg } from '../src/modules/media/image-validation.js';
 import { createLocalImageStorage } from '../src/storage/local-image-storage.js';
 import {
   assertValidStorageKey,

@@ -8,7 +8,7 @@ import pg from 'pg';
 
 import { createApp } from '../src/app.js';
 import { resolveCurrentWeekStart } from '../src/modules/training/weekly-plan-dates.js';
-import { settleCoachHold } from '../src/services/coach-entitlements.js';
+import { settleCoachHold } from '../src/modules/coaching/coach-entitlements.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'coach-hold-integration-secret-32-characters';
@@ -289,7 +289,7 @@ test('Coach holds serialize the final seat and release it on expiry or cancellat
            original_ends_on = CURRENT_DATE - 9, grace_days_added = 7, ends_on = CURRENT_DATE - 2 WHERE id = $1`,
         [settled[0].entitlementId],
       );
-      const { reconcileMembershipLifecycles } = await import('../src/services/membership-lifecycle.js');
+      const { reconcileMembershipLifecycles } = await import('../src/modules/memberships/membership-lifecycle.js');
       const lifecyclePool = new pg.Pool({ connectionString: databaseUrl });
       try {
         await reconcileMembershipLifecycles(lifecyclePool);

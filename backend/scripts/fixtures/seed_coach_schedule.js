@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createDatabasePool } from '../src/config/database.js';
+import { createLocalTestPool } from './local-test-pool.js';
 
 const VIETNAM_TZ = 'Asia/Ho_Chi_Minh';
 
@@ -40,7 +40,7 @@ function buildStartsAtIso(isoDate, startMinute) {
 }
 
 async function seedCoachSchedule() {
-  const database = createDatabasePool();
+  const database = createLocalTestPool();
   const client = await database.connect();
   const baseDate = todayVietnamDate();
   const dayOffsets = [0, 1, 2, 3, 4, 5, 6, 7];

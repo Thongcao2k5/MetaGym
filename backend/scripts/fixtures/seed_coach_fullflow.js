@@ -4,8 +4,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { createDatabasePool } from '../src/config/database.js';
-import { hasCoachCapacity } from '../src/services/coach-capacity.js';
+import { createDatabasePool } from '../../src/config/database.js';
+import { hasCoachCapacity } from '../../src/modules/coaching/coach-capacity.js';
 
 // Additive fixtures only. Stable IDs make reruns preserve changes made while testing.
 dotenv.config({ quiet: true });

@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { createDatabasePool } from '../src/config/database.js';
+import { createDatabasePool } from '../../src/config/database.js';
 
 // Removes Checkpoint A / coach_fullflow fixtures via FK-owned graph traversal (including random-UUID runtime children)
 // and restores baseline catalog overrides recorded by seed_capi_supplemental.js unless modified later by an operator.
