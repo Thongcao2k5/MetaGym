@@ -1,9 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'package:meta_gym_app/core/config/api_config.dart';
 
 abstract final class FlowWorkbenchConfig {
-  static const _environment = String.fromEnvironment(
-    'APP_ENV',
-    defaultValue: kDebugMode ? 'emulator' : 'production',
-  );
-  static const enabled = _environment == 'emulator' || _environment == 'local';
+  static const enabled =
+      ApiConfig.buildEnvironment == 'emulator' ||
+      ApiConfig.buildEnvironment == 'local';
 }

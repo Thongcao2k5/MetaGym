@@ -20,7 +20,7 @@ Flutter web hoặc Windows chạy cùng máy backend dùng loopback:
 F:\flutter\bin\flutter.bat run -d chrome --dart-define=APP_ENV=local
 ```
 
-Production bắt buộc truyền URL HTTPS, không có URL mặc định:
+Production chỉ chấp nhận HTTPS. Nếu không truyền API_BASE_URL, ứng dụng dùng API production trên Render. Để kiểm thử với staging, truyền URL HTTPS của staging như sau.
 
 ```powershell
 F:\flutter\bin\flutter.bat run --release `
@@ -93,4 +93,4 @@ Workbench nằm trong `lib/dev/workbench`. Bộ mô phỏng ngoại tuyến nằ
 
 - Dùng `--dart-define=APP_ENV=emulator` hoặc `--dart-define=APP_ENV=local` khi kiểm thử Workbench. Đặt môi trường rõ ràng để API cũng dùng máy chủ thử.
 - Với `APP_ENV=production`, router không đăng ký hai đường dẫn Workbench, kể cả khi truyền `ENABLE_LOCAL_DEMO=true` ứng dụng vẫn tắt mô phỏng. Bản profile và release thiếu APP_ENV cũng tắt hai công cụ.
-- Trong debug thiếu APP_ENV, Workbench giữ mặc định phục vụ widget test. API lại mặc định production. Không thao tác với dữ liệu thật khi kiểm thử.
+- Khi thiếu APP_ENV, bản debug dùng local trên web và emulator trên các nền tảng khác. Profile và release mặc định production. API và Workbench đọc chung ApiConfig.buildEnvironment.

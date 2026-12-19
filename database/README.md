@@ -1,8 +1,6 @@
 # Meta Gym Database
 
-PostgreSQL schema cho MVP Meta Gym gồm 53 bảng nghiệp vụ và 2 bảng vận hành
-cho giới hạn đăng nhập/khôi phục mật khẩu. Migration được chia theo thứ tự phụ
-thuộc và có file rollback tương ứng.
+Meta Gym có 59 migration từ `0001` đến `0059` và 89 bảng trong schema `public`. Bảng lịch sử của trình chạy migration nằm riêng trong `metagym_ops`.
 
 ## Yêu cầu
 
@@ -15,7 +13,7 @@ Tự động cập nhật database trên Render và ghi lịch sử migration: x
 
 ## Thứ tự migration
 
-Chạy các file `*.up.sql` theo thứ tự:
+Danh sách dưới đây theo thứ tự chạy của `npm run db:migrate --prefix backend`.
 
 1. `0001_foundation.up.sql`
 2. `0002_coaching_and_content.up.sql`
@@ -50,8 +48,34 @@ Chạy các file `*.up.sql` theo thứ tự:
 31. `0031_simulated_refunds_and_payment_adjustments.up.sql`
 32. `0032_early_termination_v2_disputes.up.sql`
 33. `0033_web_admin_reporting_and_audit_indexes.up.sql`
+34. `0034_image_server_core.up.sql`
+35. `0035_image_server_sharing_api_analytics.up.sql`
+36. `0036_membership_plan_cards.up.sql`
+37. `0037_membership_plan_sale_window.up.sql`
+38. `0038_system_info_defaults.up.sql`
+39. `0039_staff_positions.up.sql`
+40. `0040_vouchers.up.sql`
+41. `0041_member_self_training_multi_session.up.sql`
+42. `0042_notifications_v2.up.sql`
+43. `0043_exercise_videos.up.sql`
+44. `0044_equipment_icons.up.sql`
+45. `0045_notifications_automation.up.sql`
+46. `0046_news_articles.up.sql`
+47. `0047_loyalty_meta_points.up.sql`
+48. `0048_admin_account_identity.up.sql`
+49. `0049_face_id.up.sql`
+50. `0050_face_id_admin_template.up.sql`
+51. `0051_vietqr_sepay_webhook.up.sql`
+52. `0052_ai_workout_suggestions.up.sql`
+53. `0053_ai_meal_suggestions.up.sql`
+54. `0054_training_plan_ai_review_notes.up.sql`
+55. `0055_ai_conversation_workspaces.up.sql`
+56. `0056_weekly_coach_plans.up.sql`
+57. `0057_ai_plan_access.up.sql`
+58. `0058_ai_proposals.up.sql`
+59. `0059_weekly_publish_receipts.up.sql`
 
-Ví dụ với PowerShell và `psql`:
+Nếu muốn chạy thủ công trên database trống, có thể dùng PowerShell và `psql`. Chỉ chọn một cách chạy để tránh áp dụng migration hai lần.
 
 ```powershell
 $env:DATABASE_URL = 'postgresql://postgres:password@localhost:5432/meta_gym'
@@ -66,20 +90,9 @@ Rollback chạy các file `*.down.sql` theo thứ tự ngược lại.
 
 Git chỉ đồng bộ mã nguồn và migration, không chuyển dữ liệu PostgreSQL hay ảnh đã tải lên. Trước khi nâng cấp một database đang dùng, sao lưu bằng `pg_dump --format=custom`; giữ `DATABASE_URL` trong cấu hình riêng của từng máy.
 
-- **Đã chạy đến `0021`:** sao lưu database, rồi chạy `0022_member_health_declaration.up.sql` và `database/tests/schema_assertions.sql`.
-- **Đã chạy đến `0020`:** chạy `0021_member_self_training_days.up.sql`, sau đó `0022_member_health_declaration.up.sql` và schema assertions.
-- **Đã chạy V2 đến `0019`:** chạy `0020_gym_checkins.up.sql` rồi `0021_member_self_training_days.up.sql`, sau đó chạy schema assertions.
-- **Database từ `main` cũ (đến `0008_daily_training_meals`):** chạy các file `0008_member_journal.up.sql` đến `0021_member_self_training_days.up.sql` theo tên tăng dần. `0018_daily_training_meals` tương thích với bảng ngày tập và bữa ăn của bản cũ. Sau đó chạy schema assertions.
-- **Database mới hoàn toàn:** chạy toàn bộ migration `*.up.sql` theo thứ tự, rồi baseline seed và schema assertions.
-
-Ví dụ khi database đã ở V2 đến `0019`:
-
-```powershell
-pg_dump --dbname=$env:DATABASE_URL --format=custom --file=meta_gym_before_0020.dump
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/migrations/0020_gym_checkins.up.sql
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/migrations/0021_member_self_training_days.up.sql
-psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql
-```
+- Với database mới, chạy đủ migration, kiểm tra `database/tests/schema_assertions.sql`, rồi nạp baseline. Chỉ nạp dữ liệu mẫu ở môi trường thử.
+- Với database đã có lịch sử trong `metagym_ops.schema_migrations`, sao lưu rồi chạy `npm run db:migrate --prefix backend` từ thư mục gốc. Trình chạy kiểm tra checksum và áp dụng các bản còn thiếu.
+- Với database cũ tạo thủ công, xác minh cấu trúc thực tế và phiên bản cuối đã áp dụng trước khi đánh dấu baseline. Đặc biệt chú ý các phiên bản cũ có file `0008_daily_training_meals` khác tên hiện tại.
 
 Không chạy lại toàn bộ migration hoặc seed trên database đã có dữ liệu. Với database từng chạy SQL thủ công, cần xác nhận điểm xuất phát và khởi tạo baseline trước khi dùng runner `npm run db:migrate --prefix backend`; sau đó runner lưu lịch sử trong `metagym_ops.schema_migrations`. Xem hướng dẫn Render ở trên. Nếu muốn **hai máy có cùng cả dữ liệu**, xuất một bản `pg_dump` và phục hồi vào database trống của máy còn lại; sao chép thêm thư mục `MEDIA_STORAGE_DIR` nếu có ảnh. Hai database tách rời sẽ tiếp tục khác nhau sau đó. Nếu cả hai cần cùng dữ liệu theo thời gian thực, hãy trỏ backend của hai máy tới cùng một PostgreSQL server.
 
@@ -127,6 +140,8 @@ File seed chỉ chứa bcrypt hash; không chứa khóa API hoặc thông tin pr
 Seed từ chối chạy nếu không truyền `demo_seed_environment` bằng `development`
 hoặc `test`.
 
+Nếu cần thêm gói Gym mẫu, chạy `database/fixtures/0003_gym_plans_demo.sql` sau `0002_demo.sql` cùng biến `demo_seed_environment`.
+
 Kiểm tra riêng dữ liệu demo:
 
 ```powershell
@@ -142,8 +157,7 @@ Sau migration, chạy:
 psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql
 ```
 
-Kiểm tra xác nhận đủ 50 bảng nghiệp vụ và 2 bảng vận hành giới hạn đăng
-nhập/khôi phục mật khẩu, các FK sở hữu quan trọng, constraint chỉ cho phép tối
+Kiểm tra xác nhận đủ 89 bảng trong schema `public`, các FK sở hữu quan trọng, constraint chỉ cho phép tối
 đa một Admin và constraint chống chồng ngày membership. Sự tồn tại của Admin
 và `gym_profile` được kiểm tra khi chạy baseline seed.
 
