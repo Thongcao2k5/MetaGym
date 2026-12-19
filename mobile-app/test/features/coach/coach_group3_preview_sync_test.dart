@@ -15,10 +15,10 @@ import 'package:meta_gym_app/core/widgets/muscle_anatomy_tile.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
+import '../../support/legacy/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import '../../support/legacy/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
 

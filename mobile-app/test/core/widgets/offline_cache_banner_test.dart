@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/network/api_cache_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
-import 'package:meta_gym_app/core/widgets/offline_cache_banner.dart';
+import '../../support/legacy/offline_cache_banner.dart';
 
 void main() {
   testWidgets('cached status reserves space so page header remains tappable', (

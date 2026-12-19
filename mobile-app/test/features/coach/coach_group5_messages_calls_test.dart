@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart' as rtc;
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
-import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
+import 'package:meta_gym_app/dev/demo/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/auth/data/auth_api.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';

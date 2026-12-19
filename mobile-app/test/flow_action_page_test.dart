@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
-import 'package:meta_gym_app/features/workbench/flow_action.dart';
-import 'package:meta_gym_app/features/workbench/flow_action_page.dart';
-import 'package:meta_gym_app/features/workbench/flow_service.dart';
+import 'package:meta_gym_app/dev/workbench/flow_action.dart';
+import 'package:meta_gym_app/dev/workbench/flow_action_page.dart';
+import 'package:meta_gym_app/dev/workbench/flow_service.dart';
 
 void main() {
   testWidgets('requires an ID before sending and renders empty result', (

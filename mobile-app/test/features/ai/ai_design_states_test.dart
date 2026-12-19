@@ -15,7 +15,7 @@ import 'package:meta_gym_app/features/ai/domain/ai_conversation.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_message.dart';
 import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart';
 import 'package:meta_gym_app/features/ai/presentation/ai_messages_page.dart';
-import 'package:meta_gym_app/features/ai/presentation/coach_ai_nutrition_edit_page.dart';
+import '../../support/legacy/coach_ai_nutrition_edit_page.dart';
 import 'package:meta_gym_app/features/ai/presentation/coach_ai_plan_result_page.dart';
 import 'package:meta_gym_app/features/ai/presentation/member_ai_suggestion_detail_page.dart';
 import 'package:meta_gym_app/features/coaching/data/coach_members_service.dart';

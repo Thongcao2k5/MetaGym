@@ -5,10 +5,10 @@ import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/data/member_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
+import '../../support/legacy/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_nutrition_page.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_editor_page.dart';
+import '../../support/legacy/coach_nutrition_editor_page.dart';
 
 void main() {
   testWidgets(

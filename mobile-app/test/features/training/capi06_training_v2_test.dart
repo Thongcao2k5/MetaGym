@@ -13,7 +13,7 @@ import 'package:meta_gym_app/features/training/data/weekly_plan_cache.dart';
 import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import '../../support/legacy/coach_training_page.dart';
 
 void main() {
   setUp(() {

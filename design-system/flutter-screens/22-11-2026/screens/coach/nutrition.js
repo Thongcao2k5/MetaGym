@@ -7,7 +7,7 @@ window.METAGYM_SCREENS.coach = (window.METAGYM_SCREENS.coach || []).concat([
     groupLabel: '4. Dinh dưỡng Coach',
     title: '4.1 Chọn hội viên dinh dưỡng',
     shortFile: 'coach_nutrition_page.dart',
-    flutterFile: 'mobile-app/lib/features/training/presentation/coach_nutrition_page.dart',
+    flutterFile: 'mobile-app/test/support/legacy/coach_nutrition_page.dart',
     tag: 'P0 • Dinh dưỡng (Bước 1)',
     tagClass: 'p0',
     status: 'Đang review',

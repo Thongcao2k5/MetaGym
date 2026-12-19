@@ -1,4 +1,4 @@
-import 'package:meta_gym_app/features/ai/presentation/coach_ai_nutrition_edit_page.dart';
+import '../../support/legacy/coach_ai_nutrition_edit_page.dart';
 
 import 'dart:convert';
 

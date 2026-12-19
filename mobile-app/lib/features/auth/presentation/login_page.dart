@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
-import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
+import 'package:meta_gym_app/dev/demo/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
@@ -168,8 +168,9 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final demoEnabled =
-        context.watch<ApiClient?>()?.isLocalDemoMode ??
-        ApiClient.localDemoFromEnvironment;
+        ApiClient.devToolsEnabled &&
+        (context.watch<ApiClient?>()?.isLocalDemoMode ??
+            ApiClient.localDemoFromEnvironment);
     final palette = MetaGymTheme.paletteOf(context);
     void clearErrorsOnEdit(String _) {
       if (auth.fieldErrors.isNotEmpty || auth.errorMessage != null) {

@@ -86,3 +86,11 @@ Trên Windows, nếu dự án và Pub cache ở hai ổ đĩa khác nhau, Kotlin
 cache của plugin có thể lỗi khi tính đường dẫn tương đối. Dự án tắt Kotlin
 incremental trong `android/gradle.properties` để APK vẫn build được trong cấu
 hình này; đổi lại thời gian build Android có thể tăng.
+
+### Công cụ phát triển
+
+Workbench nằm trong `lib/dev/workbench`. Bộ mô phỏng ngoại tuyến nằm trong `lib/dev/demo`. Các màn hình cũ chỉ còn dùng trong test được lưu dưới `test/support/legacy`.
+
+- Dùng `--dart-define=APP_ENV=emulator` hoặc `--dart-define=APP_ENV=local` khi kiểm thử Workbench. Đặt môi trường rõ ràng để API cũng dùng máy chủ thử.
+- Với `APP_ENV=production`, router không đăng ký hai đường dẫn Workbench, kể cả khi truyền `ENABLE_LOCAL_DEMO=true` ứng dụng vẫn tắt mô phỏng. Bản profile và release thiếu APP_ENV cũng tắt hai công cụ.
+- Trong debug thiếu APP_ENV, Workbench giữ mặc định phục vụ widget test. API lại mặc định production. Không thao tác với dữ liệu thật khi kiểm thử.

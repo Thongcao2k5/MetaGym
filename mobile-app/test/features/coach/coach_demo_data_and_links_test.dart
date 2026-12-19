@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
-import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
+import 'package:meta_gym_app/dev/demo/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_bottom_nav.dart';
 import 'package:meta_gym_app/features/auth/data/auth_api.dart';
@@ -18,9 +18,9 @@ import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart'
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_page.dart';
+import '../../support/legacy/coach_nutrition_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import '../../support/legacy/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 import 'package:provider/provider.dart';
 

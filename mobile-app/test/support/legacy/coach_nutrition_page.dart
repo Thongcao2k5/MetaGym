@@ -15,7 +15,7 @@ import 'package:meta_gym_app/features/training/data/weekly_plan_api.dart';
 import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_nutrition_service.dart';
 import 'package:meta_gym_app/features/training/domain/nutrition_models.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_nutrition_editor_page.dart';
+import 'coach_nutrition_editor_page.dart';
 import 'package:meta_gym_app/features/training/presentation/meal_plans_page.dart';
 
 enum _NutritionFilter { all, hasMeal, noMeal }
