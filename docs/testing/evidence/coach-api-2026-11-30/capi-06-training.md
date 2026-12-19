@@ -8,7 +8,7 @@
 
 ## 1. Fixes & Behavior Verified
 
-- **`mobile-app/lib/features/training/presentation/coach_training_page.dart` (`CoachMemberPlansPage`)**:
+- **`mobile-app/test/support/legacy/coach_training_page.dart` (`CoachMemberPlansPage`)**:
   - Removed premature `_plans = const [];` clearing in `_load()` so pull-to-refresh or reload errors preserve loaded `ACTIVE` and `ARCHIVED` plans.
   - Updated `build()` so `CoachingErrorBanner` + `Thử lại` render above preserved plans (`visiblePlans.isNotEmpty`) rather than replacing the list on partial refresh errors.
   - Gated write CTAs (`canWrite = widget.member.status == 'ACTIVE'`, `canCreate`, and bottom sticky dock) so `PAUSED` and `ENDED` members do not show create/update plan CTAs.
@@ -34,8 +34,8 @@
 3. **Member `gain@coachtest.metagym.local` UI Sync**: Logged in as `gain@coachtest.metagym.local` -> opened `Giáo trình` -> confirmed updated title `TEST · Đang áp dụn-CAPI06g · Nền tảng sức mạnh 4 tuần` and exercises (`Goblet Squat`, `Dumbbell Chest Press`, `Seated Cable Row`) rendered cleanly.
 
 ### Screenshots (all visually inspected)
-- [01-coacha-training-saved.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi06/01-coacha-training-saved.png)
-- [02-member-training-synced.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi06/02-member-training-synced.png)
+- [01-coacha-training-saved.png](screenshots-capi06/01-coacha-training-saved.png)
+- [02-member-training-synced.png](screenshots-capi06/02-member-training-synced.png)
 
 ---
 
@@ -51,5 +51,5 @@
 ## 4. B06-R1 Follow-up Fix (Read-Only Detail for `PAUSED`/`ENDED` Members)
 
 - **`mobile-app/lib/features/training/presentation/coach_plan_detail_page.dart`**: Added optional `readOnly` flag (`this.readOnly = false`), gated `canEditActive`, `canEditOrPublishDraft`, `_edit()`, and `_publish()` on `!widget.readOnly`.
-- **`mobile-app/lib/features/training/presentation/coach_training_page.dart`**: `_openPlan` passes `readOnly: widget.member.status != 'ACTIVE'` to `CoachPlanDetailPage`, and `_createOrUpdate` early-returns when `widget.member.status != 'ACTIVE'`.
+- **`mobile-app/test/support/legacy/coach_training_page.dart`**: `_openPlan` passes `readOnly: widget.member.status != 'ACTIVE'` to `CoachPlanDetailPage`, and `_createOrUpdate` early-returns when `widget.member.status != 'ACTIVE'`.
 - **`mobile-app/test/features/training/capi06_training_v2_test.dart`**: Fixed detail mock field from `exerciseNameSnapshot` to `exerciseName` (matching `TrainingPlan.fromJson`) and added `B06-R1` widget regressions verifying fresh `PAUSED` detail (read-only), fresh `ACTIVE` detail (editable), and fresh `ARCHIVED` detail (read-only).

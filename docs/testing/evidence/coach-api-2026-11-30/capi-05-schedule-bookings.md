@@ -50,12 +50,12 @@
    - `Lịch Coach` (`Tất cả` & `Lịch sử` tabs) showed `7/10 Còn lại · 0 buổi Đã đặt · 7 lượt Chưa đặt`, `Hôm nay · 08:30 – 10:00 Đã hoàn thành`, and `02/12/2026 · 08:30 – 10:00 Đã hủy · Lý do: Bận đột xuất`.
 
 ### Screenshots (all visually inspected)
-- [01-coachb-workweek-saved.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/01-coachb-workweek-saved.png)
-- [02-coacha-sessions-v2.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/02-coacha-sessions-v2.png)
-- [03-coacha-blocked-slot.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/03-coacha-blocked-slot.png)
-- [04-coacha-sessions-after-actions.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/04-coacha-sessions-after-actions.png)
-- [05-member-bookings-synced.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/05-member-bookings-synced.png)
-- [06-member-booking-history.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi05/06-member-booking-history.png)
+- [01-coachb-workweek-saved.png](screenshots-capi05/01-coachb-workweek-saved.png)
+- [02-coacha-sessions-v2.png](screenshots-capi05/02-coacha-sessions-v2.png)
+- [03-coacha-blocked-slot.png](screenshots-capi05/03-coacha-blocked-slot.png)
+- [04-coacha-sessions-after-actions.png](screenshots-capi05/04-coacha-sessions-after-actions.png)
+- [05-member-bookings-synced.png](screenshots-capi05/05-member-bookings-synced.png)
+- [06-member-booking-history.png](screenshots-capi05/06-member-booking-history.png)
 
 ---
 

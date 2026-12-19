@@ -36,8 +36,8 @@
 3. **Member `gain@coachtest.metagym.local` UI Sync**: Logged in as `gain@coachtest.metagym.local` -> opened `Dinh dưỡng` -> read-only `Thực đơn & Dinh dưỡng` rendered `TEST · Đang áp dụng · Thực đơn cân bằng 7 ngày` from `Coach Demo` starting with `Ngày 1 · Sáng · TEST · Ức gà 150 g` (`Cơm gạo lứt` removed) and synced `Ngày 1 · Trưa · TEST · Cá hồi 250 g`.
 
 ### Screenshots (all visually inspected)
-- [01-coacha-meal-saved.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi07/01-coacha-meal-saved.png)
-- [02-member-meal-synced.png](file:///f:/MetaGym/tasks/evidence/coach-api-2026-11-30/screenshots-capi07/02-member-meal-synced.png)
+- [01-coacha-meal-saved.png](screenshots-capi07/01-coacha-meal-saved.png)
+- [02-member-meal-synced.png](screenshots-capi07/02-member-meal-synced.png)
 
 ---
 

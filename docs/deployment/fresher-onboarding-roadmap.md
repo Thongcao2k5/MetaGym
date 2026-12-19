@@ -49,7 +49,7 @@ flowchart TD
 
 **Mục tiêu:** Biết cách đổ dữ liệu test nhanh mà không gây trùng lặp hoặc lỗi khóa ngoại.
 
-1. Tham khảo mẫu [0002_demo.sql](../../database/seeds/0002_demo.sql).
+1. Tham khảo mẫu [0002_demo.sql](../../database/fixtures/0002_demo.sql).
 2. Tuân thủ **3 nguyên tắc vàng** khi seed:
    - **Đúng thứ tự khóa ngoại (Foreign Key Order):** Bảng cha trước → bảng con sau (`users` → `coach_profiles`/`member_profiles` → `membership_plans` → `member_memberships` → `coach_relationships`).
    - **Idempotent (`UPSERT`):** Dùng UUID cố định + `ON CONFLICT (...) DO UPDATE` hoặc `DO NOTHING` để chạy lặp lại nhiều lần không lỗi.

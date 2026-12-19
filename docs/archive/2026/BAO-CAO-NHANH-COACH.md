@@ -95,7 +95,7 @@ Trên máy ảo đã quan sát trực tiếp một số màn Coach ở giao di�
 ## 6. Gợi ý chuẩn bị PR
 
 - Review cả commit `8aed25b` và từng thay đổi chưa commit, kể cả tệp mới, ảnh nền và thay đổi dùng chung Member/Coach.
-- Không tự động đưa `Meta-Gym-UI-Design-Rules.zip`, `.env`, token, dữ liệu cá nhân hoặc các tệp không liên quan vào commit; kiểm tra nội dung và phạm vi trước.
+- Không tự động đưa `docs/archive/2026/Meta-Gym-UI-Design-Rules.zip`, `.env`, token, dữ liệu cá nhân hoặc các tệp không liên quan vào commit; kiểm tra nội dung và phạm vi trước.
 - Làm rõ và xử lý chế độ Demo Offline trước khi quảng bá như tích hợp backend thật; phân biệt các test mock, test database và test thiết bị thật.
 - Theo quy trình trong `CONTRIBUTING.md`, tạo/đưa công việc sang nhánh theo chuẩn từ `develop`, mở PR vào `develop`, chờ CI và review. Cần fetch và kiểm tra lịch sử thực tế trước khi chọn merge/cherry-pick; không push trực tiếp vào `main`.
 
@@ -120,7 +120,7 @@ Các danh sách dưới đây là snapshot lúc lập báo cáo. Tệp báo cáo
 - `design-system/flutter-screens/22-11-2026/screens-preview.html`
 - `mobile-app/lib/app/app_router.dart`
 - `mobile-app/lib/app/meta_gym_app.dart`
-- `mobile-app/lib/core/network/local_demo_interceptor.dart`
+- `mobile-app/lib/dev/demo/local_demo_interceptor.dart`
 - `mobile-app/lib/core/widgets/meta_gym_bottom_nav.dart`
 - `mobile-app/lib/core/widgets/meta_gym_glass_surface.dart`
 - `mobile-app/lib/core/widgets/muscle_anatomy_tile.dart`
@@ -152,11 +152,11 @@ Các danh sách dưới đây là snapshot lúc lập báo cáo. Tệp báo cáo
 - `mobile-app/lib/features/sessions/presentation/coach_booking_history_page.dart`
 - `mobile-app/lib/features/sessions/presentation/coach_booking_page.dart`
 - `mobile-app/lib/features/sessions/presentation/coach_sessions_page.dart`
-- `mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart`
-- `mobile-app/lib/features/training/presentation/coach_nutrition_page.dart`
+- `mobile-app/test/support/legacy/coach_nutrition_editor_page.dart`
+- `mobile-app/test/support/legacy/coach_nutrition_page.dart`
 - `mobile-app/lib/features/training/presentation/coach_plan_detail_page.dart`
 - `mobile-app/lib/features/training/presentation/coach_plan_form_page.dart`
-- `mobile-app/lib/features/training/presentation/coach_training_page.dart`
+- `mobile-app/test/support/legacy/coach_training_page.dart`
 - `mobile-app/lib/features/training/presentation/meal_plans_page.dart`
 - `mobile-app/lib/features/training/presentation/member_curriculum_detail_page.dart`
 - `mobile-app/lib/features/training/presentation/training_plan_content.dart`
@@ -172,7 +172,7 @@ Các danh sách dưới đây là snapshot lúc lập báo cáo. Tệp báo cáo
 
 ### 7.3. Tệp mới chưa được Git theo dõi (16)
 
-- `Meta-Gym-UI-Design-Rules.zip`
+- `docs/archive/2026/Meta-Gym-UI-Design-Rules.zip`
 - `mobile-app/assets/images/backgrounds/bg_app_dark.webp`
 - `mobile-app/assets/images/backgrounds/bg_app_light.webp`
 - `mobile-app/lib/core/theme/theme_controller.dart`

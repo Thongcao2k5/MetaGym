@@ -12,7 +12,6 @@ Kết quả rà soát các file ảnh hiện có trong mã nguồn (không tính
 |---|---|---|---|
 | `mobile-app/assets/images/gym_banner.png` | **930.3 KB** | Banner trong Flutter app | Quá nặng cho ảnh tĩnh; cần chuyển sang **WebP** (hoặc JPEG tối ưu) + resize đúng kích thước hiển thị. |
 | `mobile-app/assets/images/loading_arm_lift.jpg` | **413.8 KB** | Ảnh màn hình loading Flutter | Có thể nén xuống ~60–120 KB bằng WebP/JPEG progressive mà không giảm chất lượng mắt thường. |
-| `admin-web/src/assets/hero.png` | **12.8 KB** | Ảnh hero của Admin Web | Nhỏ, có thể chuyển WebP hoặc nén lossless nếu muốn. |
 | `mobile-app/web/icons/*.png` | **5.2 – 20.5 KB** | Icon PWA/Web | Đã nhỏ, giữ PNG để đảm bảo tương thích manifest. |
 | `admin-web/public/*.svg` | **4.9 – 9.3 KB** | Favicon & icon vector | Đã nhẹ, có thể chạy SVGO nếu cần. |
 

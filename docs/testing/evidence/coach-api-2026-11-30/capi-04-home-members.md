@@ -9,7 +9,7 @@
   - `tasks/plan.md`
   - `tasks/todo.md`
   - `tasks/coach-api-integration-2026-11-30.md`
-  - `tasks/evidence/coach-api-2026-11-30/capi-03-auth-emulator.md` (CRLF stat-only, zero diff)
+  - `docs/testing/evidence/coach-api-2026-11-30/capi-03-auth-emulator.md` (CRLF stat-only, zero diff)
 
 ---
 
@@ -74,7 +74,7 @@ Seeded in order: `0001_baseline.sql` -> `0002_demo.sql` (`demo_seed_environment=
 
 ## 4. Real Emulator UI Screenshots (`emulator-5554`, `ENABLE_LOCAL_DEMO=false`, `http://10.0.2.2:3056/api/v1`)
 
-All PNGs stored under `tasks/evidence/coach-api-2026-11-30/screenshots-capi04/` and visually inspected:
+All PNGs stored under `docs/testing/evidence/coach-api-2026-11-30/screenshots-capi04/` and visually inspected:
 
 - `01-coach-a-home.png`: Coach A Home shows `5/8 suất học viên`, `Còn 3 suất`, and `Đang phụ trách 4 học viên`.
 - `02-coach-a-booking-sheet.png` & `03-coach-a-detail-from-booking.png`: Tapping `Ca dạy tiếp theo` (`Lê Minh Dũng`) -> `Xem hồ sơ học viên` opens `TEST Coach · Lê Minh Dũng`.
@@ -104,7 +104,7 @@ All PNGs stored under `tasks/evidence/coach-api-2026-11-30/screenshots-capi04/` 
 | OpenAPI contract test | `node --test test/docs.routes.test.js` | `0` | `1 pass / 0 fail / 0 skip` |
 | PostgreSQL 17 focused suite | `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:15458/metagym_capi04_clean node --test --test-concurrency=1 test/capi-fixtures-lifecycle.postgres.test.js test/capi04-coach-ownership.postgres.test.js test/loyalty-voucher-coach-pricing.postgres.test.js` | `0` | `5 pass / 0 fail / 0 skip` |
 | Backend default suite (no DB) | `npm test` (unset `TEST_DATABASE_URL`) | `0` | `120 pass / 0 fail / 55 skip` |
-| Fixture cleanup verification | `node scripts/cleanup_capi_fixtures.js --apply` (against `metagym_capi04_live`) | `0` | `COMMITTED`, `remainingNonFixtureUsers: 3`, catalog `RESTORED` |
+| Fixture cleanup verification | `node scripts/fixtures/cleanup_capi_fixtures.js --apply` (against `metagym_capi04_live`) | `0` | `COMMITTED`, `remainingNonFixtureUsers: 3`, catalog `RESTORED` |
 
 ---
 

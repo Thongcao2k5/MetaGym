@@ -9,12 +9,12 @@
   ],
   "seedScripts": [
     "database/seeds/0001_baseline.sql",
-    "database/seeds/0002_demo.sql",
-    "database/seeds/0003_gym_plans_demo.sql",
-    "backend/scripts/seed_coach_fullflow.js --apply",
-    "backend/scripts/seed_capi_supplemental.js --apply"
+    "database/fixtures/0002_demo.sql",
+    "database/fixtures/0003_gym_plans_demo.sql",
+    "backend/scripts/fixtures/seed_coach_fullflow.js --apply",
+    "backend/scripts/fixtures/seed_capi_supplemental.js --apply"
   ],
-  "cleanupScript": "backend/scripts/cleanup_capi_fixtures.js --apply",
+  "cleanupScript": "backend/scripts/fixtures/cleanup_capi_fixtures.js --apply",
   "cleanupContract": {
     "dryRunDefault": true,
     "ownershipTraversal": "Derives fixture user IDs (c0ac2026-*, ca102026-*) and traverses owned coach_relationships, training_plans, training_plan_days, nutrition_guides, workout_logs, conversations, ai_conversations, coach_entitlements, coach_bookings, training_sessions, coach_payment_holds, coach_termination_requests, coach_outcome_cases, member_journal_entries bottom-up so random-UUID children created during API tests are removed without affecting non-fixture records.",

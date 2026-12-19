@@ -8,7 +8,7 @@
 
 ## 1. Thay đổi OpenAPI & Bảo vệ Contract Route
 
-- [openapi.yaml](file:///f:/MetaGym/backend/docs/openapi.yaml):
+- [openapi.yaml](../../../../backend/docs/openapi.yaml):
   - Bổ sung đầy đủ 6 endpoint `/loyalty/*` dưới tag `06. Vouchers & Promotions` (giữ nguyên đúng 19 section theo invariant của `docs.routes.test.js`):
     - `GET /loyalty/me`
     - `GET /loyalty/rewards`
@@ -17,7 +17,7 @@
     - `POST /loyalty/redemptions/{redemptionId}/use`
     - `GET /loyalty/transactions/me`
   - Bổ sung response `401 / 403 / 404 / 422` cho `GET /coach-payment-holds/quote`.
-- [docs.routes.test.js](file:///f:/MetaGym/backend/test/docs.routes.test.js):
+- [docs.routes.test.js](../../../../backend/test/docs.routes.test.js):
   - Bổ sung `createLoyaltyRouter` vào `listMountedOperations()` để CI bắt buộc kiểm tra phủ OpenAPI cho cả `/loyalty/*`.
 
 ---
