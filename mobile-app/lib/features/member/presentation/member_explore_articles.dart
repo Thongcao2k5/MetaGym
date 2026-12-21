@@ -675,28 +675,7 @@ class _MemberExploreArticleDetailPageState
   }
 
   void _toggleBookmark() {
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
     setState(() => _bookmarked = !_bookmarked);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isLight
-              ? palette.surfaceSolid
-              : const Color(0xFF2B2622),
-          content: Text(
-            _bookmarked
-                ? 'Đã lưu bài viết vào danh sách đọc.'
-                : 'Đã bỏ lưu bài viết.',
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
   }
 
   void _openCta() {
@@ -857,22 +836,31 @@ class _MemberExploreArticleDetailPageState
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(
-                        decoration: _bookmarked
-                            ? BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: MetaGymTheme.brandOrange.withValues(
-                                  alpha: 0.22,
-                                ),
-                              )
-                            : null,
-                        child: MetaGymCircleIconButton(
-                          svgAsset: MetaGymIcons.socialBookmark,
-                          icon: _bookmarked
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          tooltip: _bookmarked ? 'Bỏ lưu bài viết' : 'Lưu bài',
-                          onTap: _toggleBookmark,
+                      Semantics(
+                        toggled: _bookmarked,
+                        label: _bookmarked
+                            ? 'Đã lưu bài viết, chạm để bỏ lưu'
+                            : 'Lưu bài viết',
+                        child: Container(
+                          decoration: _bookmarked
+                              ? BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: MetaGymTheme.brandOrange.withValues(
+                                    alpha: 0.22,
+                                  ),
+                                )
+                              : null,
+                          child: MetaGymCircleIconButton(
+                            key: const Key('article-bookmark-btn'),
+                            svgAsset: MetaGymIcons.socialBookmark,
+                            icon: _bookmarked
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            isActive: _bookmarked,
+                            tooltip:
+                                _bookmarked ? 'Bỏ lưu bài viết' : 'Lưu bài',
+                            onTap: _toggleBookmark,
+                          ),
                         ),
                       ),
                     ],

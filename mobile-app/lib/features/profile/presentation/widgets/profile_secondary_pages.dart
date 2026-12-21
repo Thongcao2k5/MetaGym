@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
 import 'package:meta_gym_app/core/network/offline_sync_manager.dart';
@@ -2855,49 +2857,242 @@ class _AppSettingsDetailPageState extends State<AppSettingsDetailPage> {
 /// - Card 2 (`MetaGymGlassCard`): 5 thông tin phòng tập & phiên bản
 /// - Thanh CTA đáy `.bottom-cta-dock`: `Liên hệ hỗ trợ ngay` (`setting_support_headset.svg`)
 ///   mở Level 3 Overlay Glass modal chọn Chat CSKH / Gọi Hotline 1900 6868 / Gửi Email CSKH.
-class SupportInfoDetailPage extends StatelessWidget {
+class SupportInfoDetailPage extends StatefulWidget {
   const SupportInfoDetailPage({
     required this.onShowToast,
     this.isCoach = false,
+    this.urlLauncher,
     super.key,
   });
 
   final void Function(String message) onShowToast;
   final bool isCoach;
+  final Future<bool> Function(Uri uri)? urlLauncher;
+
+  @override
+  State<SupportInfoDetailPage> createState() => _SupportInfoDetailPageState();
+}
+
+class _SupportInfoDetailPageState extends State<SupportInfoDetailPage> {
+  static const _hotlineDisplay = '1900 6868';
+  static const _hotlineTel = '19006868';
+  static const _supportEmail = 'cskh@metagym.vn';
+
+  _SupportContactChannel? _failedChannel;
+  bool _fallbackCopied = false;
+  Timer? _copyResetTimer;
+  int _copySeq = 0;
+
+  @override
+  void dispose() {
+    _copyResetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<bool> _launchSupportUri(Uri uri) async {
+    final customLauncher = widget.urlLauncher;
+    if (customLauncher != null) {
+      return await customLauncher(uri);
+    }
+    return await launchUrl(uri);
+  }
+
+  Future<void> _tryLaunchChannel(_SupportContactChannel channel) async {
+    final uri = switch (channel) {
+      _SupportContactChannel.call => Uri(scheme: 'tel', path: _hotlineTel),
+      _SupportContactChannel.email => Uri(
+        scheme: 'mailto',
+        path: _supportEmail,
+        queryParameters: <String, String>{
+          'subject': widget.isCoach
+              ? 'Hỗ trợ Huấn luyện viên Meta Gym'
+              : 'Hỗ trợ Hội viên Meta Gym',
+        },
+      ),
+      _SupportContactChannel.chat => null,
+    };
+    if (uri == null) return;
+    var launched = false;
+    try {
+      launched = await _launchSupportUri(uri);
+    } catch (_) {
+      launched = false;
+    }
+    if (!mounted) return;
+    _copyResetTimer?.cancel();
+    setState(() {
+      _failedChannel = launched ? null : channel;
+      _fallbackCopied = false;
+    });
+  }
+
+  Future<void> _copyFallbackContact() async {
+    final channel = _failedChannel;
+    if (channel == null) return;
+    final value = channel == _SupportContactChannel.call
+        ? _hotlineDisplay
+        : _supportEmail;
+    final seq = ++_copySeq;
+    _copyResetTimer?.cancel();
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+    } catch (_) {
+      return;
+    }
+    if (!mounted || seq != _copySeq) return;
+    setState(() => _fallbackCopied = true);
+    _copyResetTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted || seq != _copySeq) return;
+      setState(() => _fallbackCopied = false);
+    });
+  }
 
   Future<void> _openSupportModal(BuildContext context) async {
     final action = await _showSupportContactDialog(context);
     if (action == null) return;
     switch (action) {
       case _SupportContactChannel.chat:
-        onShowToast(
+        widget.onShowToast(
           'Chat CSKH chưa khả dụng. Vui lòng gọi hotline hoặc gửi email.',
         );
       case _SupportContactChannel.call:
-        onShowToast('Đang kết nối tổng đài Meta Gym 1900 6868...');
-        if (!MetaGymTheme.isFlutterTestEnvironment) {
-          try {
-            await launchUrl(Uri(scheme: 'tel', path: '19006868'));
-          } catch (_) {}
-        }
+        await _tryLaunchChannel(_SupportContactChannel.call);
       case _SupportContactChannel.email:
-        onShowToast('Đã mở soạn email tới cskh@metagym.vn');
-        if (!MetaGymTheme.isFlutterTestEnvironment) {
-          try {
-            await launchUrl(
-              Uri(
-                scheme: 'mailto',
-                path: 'cskh@metagym.vn',
-                queryParameters: <String, String>{
-                  'subject': isCoach
-                      ? 'Hỗ trợ Huấn luyện viên Meta Gym'
-                      : 'Hỗ trợ Hội viên Meta Gym',
-                },
-              ),
-            );
-          } catch (_) {}
-        }
+        await _tryLaunchChannel(_SupportContactChannel.email);
     }
+  }
+
+  Widget _buildFallbackCard(MetaGymColors colors) {
+    final channel = _failedChannel!;
+    final isCall = channel == _SupportContactChannel.call;
+    final contactValue = isCall ? _hotlineDisplay : _supportEmail;
+    final message = isCall
+        ? 'Không thể mở ứng dụng gọi điện. Bạn có thể sao chép số hotline bên dưới:'
+        : 'Không thể mở ứng dụng email. Bạn có thể sao chép địa chỉ email bên dưới:';
+
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const Key('support-launch-fallback-card'),
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: colors.warning.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(MetaGymTheme.radiusCard),
+          border: Border.all(color: colors.warning.withValues(alpha: 0.42)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: colors.warning,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('support-fallback-dismiss-btn'),
+                  tooltip: 'Đóng thông báo',
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  onPressed: () {
+                    _copyResetTimer?.cancel();
+                    setState(() {
+                      _failedChannel = null;
+                      _fallbackCopied = false;
+                    });
+                  },
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SelectableText(
+                  contactValue,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: isCall ? MetaGymTheme.tabularFigures : null,
+                  ),
+                ),
+                Semantics(
+                  liveRegion: _fallbackCopied,
+                  button: true,
+                  label: _fallbackCopied
+                      ? 'Đã chép $contactValue'
+                      : 'Sao chép $contactValue',
+                  child: OutlinedButton.icon(
+                    key: const Key('support-fallback-copy-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      foregroundColor: _fallbackCopied
+                          ? colors.success
+                          : colors.textPrimary,
+                      side: BorderSide(
+                        color: _fallbackCopied
+                            ? colors.success
+                            : colors.metricPanelBorder,
+                      ),
+                      backgroundColor: colors.metricPanelBg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                      ),
+                    ),
+                    onPressed: _copyFallbackContact,
+                    icon: Icon(
+                      _fallbackCopied
+                          ? Icons.check_rounded
+                          : Icons.content_copy_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      _fallbackCopied ? 'Đã chép' : 'Sao chép',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -2976,6 +3171,7 @@ class SupportInfoDetailPage extends StatelessWidget {
               ],
             ),
           ),
+          if (_failedChannel != null) _buildFallbackCard(colors),
           const SizedBox(height: 12),
           MetaGymGlassCard(
             solid: false,

@@ -330,10 +330,7 @@ class _ProfilePageState extends State<ProfilePage> {
     if (!mounted || action == null) return;
 
     if (action == ProfileAvatarAction.remove) {
-      final ok = await _persistAvatar(null, _photoAccessMode);
-      if (mounted && ok) {
-        _showToast('Đã gỡ ảnh đại diện (dùng chữ viết tắt $_initials)');
-      }
+      await _persistAvatar(null, _photoAccessMode);
       return;
     }
 
@@ -359,10 +356,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
-      final ok = await _persistAvatar(bytes, _photoAccessMode);
-      if (mounted && ok) {
-        _showToast('Đã cập nhật ảnh đại diện');
-      }
+      await _persistAvatar(bytes, _photoAccessMode);
     } catch (_) {
       if (mounted) {
         _showToast(

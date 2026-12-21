@@ -38,6 +38,9 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
     });
   }
 
+  final Map<String, String> _cardFeedback = <String, String>{};
+  String? _openingVoucherId;
+
   LoyaltyController? _optionalLoyalty(BuildContext context) {
     try {
       return context.read<LoyaltyController>();
@@ -61,24 +64,27 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
 
   Future<void> _applyVoucherDirectly(LoyaltyRedemption item) async {
     if (_openingCheckout) return;
+    setState(() => _cardFeedback.remove(item.id));
     final loyaltyCtrl = _optionalLoyalty(context);
     loyaltyCtrl?.selectVoucherForCheckout(item);
+    final selectionRecorded =
+        loyaltyCtrl != null &&
+        loyaltyCtrl.selectedCheckoutVoucher?.id == item.id;
     final membershipCtrl = _optionalMembership(context);
     if (membershipCtrl == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              'Đã chọn "${item.title}" — sẽ tự động áp dụng khi bạn mở thanh toán gói tập.',
-            ),
-          ),
-        );
+      setState(() {
+        _cardFeedback[item.id] = selectionRecorded
+            ? 'Đã ghi nhận chọn voucher cho lần thanh toán tới. Chưa thể mở thanh toán từ màn hình này — hãy vào mục Gói tập để kiểm tra điều kiện áp dụng hoặc thử lại.'
+            : 'Chưa mở được màn thanh toán từ màn hình này. Hãy vào mục Gói tập và chọn lại voucher.';
+      });
       return;
     }
 
-    setState(() => _openingCheckout = true);
+    setState(() {
+      _openingCheckout = true;
+      _openingVoucherId = item.id;
+    });
     try {
       if (membershipCtrl.plans.isEmpty && !membershipCtrl.isLoading) {
         await membershipCtrl.load();
@@ -86,15 +92,12 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
       if (!mounted) return;
       final plans = membershipCtrl.plans;
       if (plans.isEmpty) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                'Đã chọn "${item.title}" — tự động áp dụng khi thanh toán gói tập.',
-              ),
-            ),
-          );
+        final loadError = membershipCtrl.errorMessage?.trim();
+        setState(() {
+          _cardFeedback[item.id] = (loadError != null && loadError.isNotEmpty)
+              ? 'Chưa tải được danh sách gói tập ($loadError). Nhấn nút bên dưới để thử lại.'
+              : 'Hiện chưa có gói tập khả dụng để mở thanh toán. Nhấn nút bên dưới để tải lại và thử lại.';
+        });
         return;
       }
       final activeName = membershipCtrl.memberships.firstOrNull?.planName;
@@ -103,7 +106,14 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
         orElse: () => plans.first,
       );
       final quote = await membershipCtrl.quote(targetPlan);
-      if (!mounted || quote == null) return;
+      if (!mounted) return;
+      if (quote == null) {
+        setState(() {
+          _cardFeedback[item.id] =
+              'Chưa lấy được báo giá gói tập lúc này. Hãy nhấn thử lại.';
+        });
+        return;
+      }
       await MetaGymNavigation.pushOnce<void>(
         context,
         MetaGymPageRoute<void>(
@@ -115,7 +125,12 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
         await loyaltyCtrl?.refreshSummaryAndRewards();
       }
     } finally {
-      if (mounted) setState(() => _openingCheckout = false);
+      if (mounted) {
+        setState(() {
+          _openingCheckout = false;
+          _openingVoucherId = null;
+        });
+      }
     }
   }
 
@@ -396,7 +411,13 @@ class _LoyaltyMyRewardsPageState extends State<LoyaltyMyRewardsPage> {
                                 for (final item in filtered)
                                   _RedemptionCard(
                                     item: item,
-                                    busy: _openingCheckout,
+                                    busy:
+                                        _openingCheckout &&
+                                        _openingVoucherId == item.id,
+                                    isSelected:
+                                        controller.selectedCheckoutVoucher?.id ==
+                                        item.id,
+                                    inlineFeedback: _cardFeedback[item.id],
                                     onUseVoucher: item.canApplyAtCheckout
                                         ? () => _applyVoucherDirectly(item)
                                         : null,
@@ -480,12 +501,16 @@ class _RedemptionCard extends StatelessWidget {
   const _RedemptionCard({
     required this.item,
     required this.busy,
+    this.isSelected = false,
+    this.inlineFeedback,
     this.onUseVoucher,
     this.onShowQr,
   });
 
   final LoyaltyRedemption item;
   final bool busy;
+  final bool isSelected;
+  final String? inlineFeedback;
   final VoidCallback? onUseVoucher;
   final VoidCallback? onShowQr;
 
@@ -585,6 +610,89 @@ class _RedemptionCard extends StatelessWidget {
               ),
             ],
           ),
+          if (isSelected) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                key: ValueKey<String>('loyalty-voucher-selected-${item.id}'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.success.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusFull),
+                  border: Border.all(
+                    color: palette.success.withValues(alpha: 0.42),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 15,
+                      color: palette.success,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Đã chọn · Chờ xác nhận khi thanh toán',
+                        style: TextStyle(
+                          color: palette.success,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (inlineFeedback != null) ...[
+            const SizedBox(height: 10),
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                key: ValueKey<String>('loyalty-voucher-feedback-${item.id}'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: palette.warning.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  border: Border.all(
+                    color: palette.warning.withValues(alpha: 0.42),
+                  ),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: palette.warning,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        inlineFeedback!,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (onUseVoucher != null) ...[
             const SizedBox(height: 12),
             MembershipPrimaryButton(

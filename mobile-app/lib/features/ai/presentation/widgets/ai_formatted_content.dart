@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/ai/domain/ai_source_uri.dart';
@@ -10,17 +11,21 @@ class AiFormattedContent extends StatefulWidget {
     required this.text,
     required this.textColor,
     this.allowedSourceUrls,
+    this.notice,
   });
 
   final String text;
   final Color textColor;
   final Set<String>? allowedSourceUrls;
+  final NoticeAnchor? notice;
 
   @override
   State<AiFormattedContent> createState() => _AiFormattedContentState();
 }
 
 class _AiFormattedContentState extends State<AiFormattedContent> {
+  final _localNotice = NoticeAnchor();
+  NoticeAnchor get _notice => widget.notice ?? _localNotice;
   final Map<String, TapGestureRecognizer> _links = {};
   String get text => widget.text;
   Color get textColor => widget.textColor;
@@ -45,15 +50,15 @@ class _AiFormattedContentState extends State<AiFormattedContent> {
   }
 
   Future<void> _openSource(Uri uri) async {
+    _notice.clear();
+    _notice.clear();
     try {
       if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
     } catch (_) {
       /* Report the launch failure without changing the conversation. */
     }
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không mở được nguồn tham khảo.')),
-      );
+      _notice.show('Không mở được nguồn tham khảo.');
     }
   }
 
@@ -190,7 +195,7 @@ class _AiFormattedContentState extends State<AiFormattedContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
-      children: widgets,
+      children: [...widgets, if (widget.notice == null) _localNotice.slot(reveal: true)],
     );
   }
 }

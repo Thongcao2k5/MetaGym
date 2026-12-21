@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
@@ -52,6 +53,7 @@ class MembershipCheckoutPage extends StatefulWidget {
 
 class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     with WidgetsBindingObserver {
+  final _notice = NoticeAnchor();
   late bool _reviewing = widget.quote != null;
   late final Timer _statusPoll;
   final TextEditingController _voucherController = TextEditingController();
@@ -62,12 +64,16 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
   String? _voucherMessage;
   bool _faceIdVerifying = false;
   bool _mandatoryFaceIdPending = false;
+  String? _copiedFieldKey;
+  Timer? _copyResetTimer;
+  int _copySeq = 0;
 
   Future<bool> _buyWithFaceId(
     MembershipController controller,
     MembershipPlan plan,
     num? amount,
   ) async {
+    _notice.clear();
     if (_faceIdVerifying) return false;
     if (!FaceIdApi.enabled) {
       return controller.buy(plan, voucherCode: _appliedVoucher?.code);
@@ -81,12 +87,9 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       final voucher = _appliedVoucher?.code;
       if (status.paymentEnabled) {
         if (!FaceIdApi.supported || amount == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Hãy dùng app Android hỗ trợ camera để xác thực FaceID.',
-              ),
-            ),
+          _notice.show(
+            'Hãy dùng app Android hỗ trợ camera để xác thực FaceID.',
+            tone: NoticeTone.warning,
           );
           return false;
         }
@@ -119,19 +122,12 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       );
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        _notice.show(error.message);
       }
       return false;
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Không kiểm tra được FaceID. Hãy thử lại khi có kết nối.',
-            ),
-          ),
-        );
+        _notice.show('Không kiểm tra được FaceID. Hãy thử lại khi có kết nối.');
       }
       return false;
     } finally {
@@ -171,6 +167,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
 
   @override
   void dispose() {
+    _copyResetTimer?.cancel();
     _statusPoll.cancel();
     _voucherController.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -388,6 +385,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
   }
 
   Future<void> _openOnlinePayment(Payment payment) async {
+    _notice.clear();
     if (payment.method == 'ZALOPAY') return;
     final url = _paymentCheckoutUri(payment);
     if (url != null) {
@@ -406,12 +404,8 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       }
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Chưa mở được ${formatPaymentMethodLabel(payment.method)}. Bạn có thể thử mở lại từ màn thanh toán.',
-        ),
-      ),
+    _notice.show(
+      'Chưa mở được ${formatPaymentMethodLabel(payment.method)}. Bạn có thể thử mở lại từ màn thanh toán.',
     );
   }
 
@@ -419,12 +413,19 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     Payment payment,
     VietQrBankOption bank,
   ) async {
+    _notice.clear();
     final transfer = payment.bankTransfer;
     final content =
         transfer?.transferContent.isNotEmpty == true
             ? transfer!.transferContent
             : _resolvedTransferContent(payment);
-    await Clipboard.setData(ClipboardData(text: content));
+    var copied = false;
+    try {
+      await Clipboard.setData(ClipboardData(text: content));
+      copied = true;
+    } catch (_) {
+      copied = false;
+    }
     final uri = buildVietQrBankDeeplinkUri(
       bank: bank,
       transfer: transfer,
@@ -442,19 +443,13 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     } catch (_) {
       launched = false;
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            launched
-                ? 'Đã sao chép nội dung chuyển khoản & đang mở ${bank.name}…'
-                : 'Đã sao chép nội dung chuyển khoản. Mở ${bank.name} trên máy để quét mã QR hoặc dán nội dung.',
-          ),
-        ),
-      );
+    if (!mounted || launched) return;
+    _notice.show(
+      copied
+          ? 'Đã sao chép nội dung chuyển khoản ($content). Mở ${bank.name} trên máy để quét mã QR hoặc dán nội dung.'
+          : 'Không mở được ${bank.name}. Hãy mở ứng dụng ngân hàng và nhập nội dung: $content.',
+      tone: NoticeTone.warning,
+    );
   }
 
   Future<void> _leavePendingCheckout(MembershipController controller) async {
@@ -792,47 +787,25 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     return 'METAGYM $raw';
   }
 
-  Future<void> _copyToClipboard(String value, String label) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (!mounted) return;
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isLight
-              ? palette.surfaceSolid
-              : const Color(0xFF231C18),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
-            ),
-          ),
-          content: Row(
-            children: [
-              const Icon(
-                Icons.check_circle_rounded,
-                color: MetaGymTheme.brandOrange,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Đã sao chép $label',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+  Future<void> _copyToClipboard(
+    String value,
+    String label, {
+    String? fieldKey,
+  }) async {
+    final resolvedKey = fieldKey ?? label;
+    final seq = ++_copySeq;
+    _copyResetTimer?.cancel();
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+    } catch (_) {
+      return;
+    }
+    if (!mounted || seq != _copySeq) return;
+    setState(() => _copiedFieldKey = resolvedKey);
+    _copyResetTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted || seq != _copySeq) return;
+      setState(() => _copiedFieldKey = null);
+    });
   }
 
   Widget _info(
@@ -842,6 +815,8 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
     String? copyValue,
   }) {
     final palette = MetaGymTheme.paletteOf(context);
+    final colors = MetaGymColors.of(context);
+    final copied = copyLabel != null && _copiedFieldKey == copyLabel;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -874,21 +849,58 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                 ),
                 if (copyLabel != null) ...[
                   const SizedBox(width: 6),
-                  InkWell(
-                    onTap: () =>
-                        _copyToClipboard(copyValue ?? value, copyLabel),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: palette.metricPanelBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: palette.metricPanelBorder),
+                  Semantics(
+                    liveRegion: copied,
+                    button: true,
+                    label: copied ? 'Đã chép $copyLabel' : 'Sao chép $copyLabel',
+                    child: InkWell(
+                      onTap: () => _copyToClipboard(
+                        copyValue ?? value,
+                        copyLabel,
+                        fieldKey: copyLabel,
                       ),
-                      child: Icon(
-                        Icons.content_copy_rounded,
-                        size: 14,
-                        color: palette.primaryText,
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.metricPanelBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: copied
+                                ? colors.success
+                                : palette.metricPanelBorder,
+                          ),
+                        ),
+                        child: copied
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 14,
+                                    color: colors.success,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'Đã chép',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      color: colors.success,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Icon(
+                                Icons.content_copy_rounded,
+                                size: 14,
+                                color: palette.primaryText,
+                              ),
                       ),
                     ),
                   ),
@@ -958,29 +970,10 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
       canPop: !waiting && !lockForFaceId,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && lockForFaceId) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(
-              SnackBar(
-                behavior: SnackBarBehavior.floating,
-                backgroundColor: isLight
-                    ? palette.surfaceSolid
-                    : const Color(0xFF231C18),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: MetaGymTheme.brandOrange.withValues(alpha: 0.45),
-                  ),
-                ),
-                content: Text(
-                  'Vui lòng hoàn tất đăng ký khuôn mặt để tiếp tục.',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            );
+          _notice.show(
+            'Vui lòng hoàn tất đăng ký khuôn mặt để tiếp tục.',
+            tone: NoticeTone.warning,
+          );
           return;
         }
         if (!didPop && waiting && !busy) {
@@ -1051,7 +1044,12 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                         true
                                     ? payment.bankTransfer!.transferContent
                                     : _resolvedTransferContent(payment),
-                                onCopy: _copyToClipboard,
+                                copiedFieldKey: _copiedFieldKey,
+                                onCopy: (value, label) => _copyToClipboard(
+                                  value,
+                                  label,
+                                  fieldKey: label,
+                                ),
                               ),
                               if (vietQr) ...[
                                 const SizedBox(height: 12),
@@ -1617,53 +1615,96 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                                               ),
                                             ),
                                             const SizedBox(width: 10),
-                                            OutlinedButton.icon(
-                                              key: const Key(
-                                                'copy-transfer-code-btn',
-                                              ),
-                                              onPressed: () => _copyToClipboard(
-                                                _resolvedTransferContent(
-                                                  payment,
-                                                ),
-                                                'mã chuyển khoản',
-                                              ),
-                                              style: OutlinedButton.styleFrom(
-                                                backgroundColor: MetaGymTheme
-                                                    .brandOrange
-                                                    .withValues(
-                                                      alpha: isLight
-                                                          ? 0.14
-                                                          : 0.22,
+                                            Builder(
+                                              builder: (context) {
+                                                final colors = MetaGymColors.of(
+                                                  context,
+                                                );
+                                                final copied =
+                                                    _copiedFieldKey ==
+                                                    'manual-transfer-code';
+                                                return Semantics(
+                                                  liveRegion: copied,
+                                                  button: true,
+                                                  label: copied
+                                                      ? 'Đã chép mã chuyển khoản'
+                                                      : 'Sao chép mã chuyển khoản',
+                                                  child: OutlinedButton.icon(
+                                                    key: const Key(
+                                                      'copy-transfer-code-btn',
                                                     ),
-                                                foregroundColor:
-                                                    palette.primaryText,
-                                                side: BorderSide(
-                                                  color: MetaGymTheme
-                                                      .brandOrange
-                                                      .withValues(alpha: 0.48),
-                                                ),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 11,
-                                                      vertical: 8,
+                                                    onPressed: () =>
+                                                        _copyToClipboard(
+                                                          _resolvedTransferContent(
+                                                            payment,
+                                                          ),
+                                                          'mã chuyển khoản',
+                                                          fieldKey:
+                                                              'manual-transfer-code',
+                                                        ),
+                                                    style: OutlinedButton.styleFrom(
+                                                      backgroundColor: copied
+                                                          ? colors.success
+                                                                .withValues(
+                                                                  alpha: 0.14,
+                                                                )
+                                                          : MetaGymTheme
+                                                                .brandOrange
+                                                                .withValues(
+                                                                  alpha: isLight
+                                                                      ? 0.14
+                                                                      : 0.22,
+                                                                ),
+                                                      foregroundColor: copied
+                                                          ? colors.success
+                                                          : palette.primaryText,
+                                                      side: BorderSide(
+                                                        color: copied
+                                                            ? colors.success
+                                                            : MetaGymTheme
+                                                                  .brandOrange
+                                                                  .withValues(
+                                                                    alpha: 0.48,
+                                                                  ),
+                                                      ),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 11,
+                                                            vertical: 8,
+                                                          ),
+                                                      minimumSize: const Size(
+                                                        0,
+                                                        44,
+                                                      ),
+                                                      shape: RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              11,
+                                                            ),
+                                                      ),
                                                     ),
-                                                minimumSize: const Size(0, 38),
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(11),
-                                                ),
-                                              ),
-                                              icon: const Icon(
-                                                Icons.content_copy_rounded,
-                                                size: 14,
-                                              ),
-                                              label: const Text(
-                                                'Sao chép',
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
+                                                    icon: Icon(
+                                                      copied
+                                                          ? Icons.check_rounded
+                                                          : Icons
+                                                                .content_copy_rounded,
+                                                      size: 14,
+                                                    ),
+                                                    label: Text(
+                                                      copied
+                                                          ? 'Đã chép'
+                                                          : 'Sao chép',
+                                                      maxLines: 1,
+                                                      softWrap: false,
+                                                      style: const TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                );
+                                              },
                                             ),
                                           ],
                                         ),
@@ -1800,6 +1841,7 @@ class _MembershipCheckoutPageState extends State<MembershipCheckoutPage>
                     ),
                   ),
 
+                  _notice.slot(),
                   // BOTTOM CHECKOUT BAR: CTA toàn chiều rộng khớp 1.2c (chỉ VNPay thật)
                   if (reviewing)
                     Container(
@@ -2699,6 +2741,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
     required this.transactionCode,
     required this.transferContent,
     required this.onCopy,
+    this.copiedFieldKey,
     this.vietQr = false,
     this.bankTransfer,
   });
@@ -2713,6 +2756,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
   final Color statusColor;
   final String transactionCode;
   final String transferContent;
+  final String? copiedFieldKey;
   final Future<void> Function(String value, String label) onCopy;
 
   @override
@@ -2851,41 +2895,86 @@ class _CheckoutFintechTicket extends StatelessWidget {
                   ),
                   if (amount != null) ...[
                     const SizedBox(height: 3),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          formatMembershipMoney(amount!),
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.6,
-                            fontFeatures: MetaGymTheme.tabularFigures,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () =>
-                              onCopy(amount!.toInt().toString(), 'số tiền'),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: palette.metricPanelBg,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: palette.metricPanelBorder,
+                    Builder(
+                      builder: (context) {
+                        final colors = MetaGymColors.of(context);
+                        final copied = copiedFieldKey == 'số tiền';
+                        return Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              formatMembershipMoney(amount!),
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 30,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: -0.6,
+                                fontFeatures: MetaGymTheme.tabularFigures,
                               ),
                             ),
-                            child: Icon(
-                              Icons.content_copy_rounded,
-                              size: 13,
-                              color: palette.primaryText,
+                            Semantics(
+                              liveRegion: copied,
+                              button: true,
+                              label: copied
+                                  ? 'Đã chép số tiền'
+                                  : 'Sao chép số tiền',
+                              child: InkWell(
+                                key: const Key('copy-amount-btn'),
+                                onTap: () => onCopy(
+                                  amount!.toInt().toString(),
+                                  'số tiền',
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.metricPanelBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: copied
+                                          ? colors.success
+                                          : palette.metricPanelBorder,
+                                    ),
+                                  ),
+                                  child: copied
+                                      ? Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.check_rounded,
+                                              size: 13,
+                                              color: colors.success,
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              'Đã chép',
+                                              maxLines: 1,
+                                              softWrap: false,
+                                              style: TextStyle(
+                                                color: colors.success,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
+                                        )
+                                      : Icon(
+                                          Icons.content_copy_rounded,
+                                          size: 13,
+                                          color: palette.primaryText,
+                                        ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ],
                   const SizedBox(height: 14),
@@ -3029,6 +3118,7 @@ class _CheckoutFintechTicket extends StatelessWidget {
                       label: 'Số tài khoản',
                       value: bankTransfer!.accountNumber,
                       copyKey: const Key('copy-bank-account-btn'),
+                      copied: copiedFieldKey == 'số tài khoản',
                       onCopy: () =>
                           onCopy(bankTransfer!.accountNumber, 'số tài khoản'),
                     ),
@@ -3038,12 +3128,15 @@ class _CheckoutFintechTicket extends StatelessWidget {
                   _TicketDetailRow(
                     label: 'Mã giao dịch',
                     value: transactionCode,
+                    copyKey: const Key('copy-ticket-tx-code-btn'),
+                    copied: copiedFieldKey == 'mã giao dịch',
                     onCopy: () => onCopy(transactionCode, 'mã giao dịch'),
                   ),
                   _TicketDetailRow(
                     label: 'Nội dung chuyển khoản',
                     value: transferContent,
                     copyKey: const Key('copy-transfer-code-btn'),
+                    copied: copiedFieldKey == 'nội dung chuyển khoản',
                     onCopy: () =>
                         onCopy(transferContent, 'nội dung chuyển khoản'),
                   ),
@@ -3087,17 +3180,20 @@ class _TicketDetailRow extends StatelessWidget {
     required this.label,
     required this.value,
     this.onCopy,
+    this.copied = false,
     this.copyKey,
   });
 
   final String label;
   final String value;
   final VoidCallback? onCopy;
+  final bool copied;
   final Key? copyKey;
 
   @override
   Widget build(BuildContext context) {
     final palette = MetaGymTheme.paletteOf(context);
+    final colors = MetaGymColors.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -3112,43 +3208,75 @@ class _TicketDetailRow extends StatelessWidget {
           const SizedBox(width: 10),
           Flexible(
             flex: 2,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.end,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    value,
-                    textAlign: TextAlign.end,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
+                Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: MetaGymTheme.tabularFigures,
                   ),
                 ),
-                if (onCopy != null) ...[
-                  const SizedBox(width: 6),
-                  InkWell(
-                    key: copyKey,
-                    onTap: onCopy,
-                    borderRadius: BorderRadius.circular(7),
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: palette.metricPanelBg,
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(color: palette.metricPanelBorder),
-                      ),
-                      child: Icon(
-                        Icons.content_copy_rounded,
-                        size: 13,
-                        color: palette.primaryText,
+                if (onCopy != null)
+                  Semantics(
+                    liveRegion: copied,
+                    button: true,
+                    label: copied ? 'Đã chép $label' : 'Sao chép $label',
+                    child: InkWell(
+                      key: copyKey,
+                      onTap: onCopy,
+                      borderRadius: BorderRadius.circular(7),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.metricPanelBg,
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                            color: copied
+                                ? colors.success
+                                : palette.metricPanelBorder,
+                          ),
+                        ),
+                        child: copied
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 13,
+                                    color: colors.success,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'Đã chép',
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      color: colors.success,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Icon(
+                                Icons.content_copy_rounded,
+                                size: 13,
+                                color: palette.primaryText,
+                              ),
                       ),
                     ),
                   ),
-                ],
               ],
             ),
           ),

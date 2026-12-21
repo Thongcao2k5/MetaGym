@@ -343,7 +343,7 @@ class _CoachSchedulePickerPageState extends State<CoachSchedulePickerPage> {
       if (currentPick == null &&
           maxAllowed > 0 &&
           _pickedByDate.length >= maxAllowed) {
-        showCoachingSnackBar(
+        showCoachingWarning(
           context,
           'Gói hiện chỉ còn đặt thêm tối đa $maxAllowed buổi.',
         );

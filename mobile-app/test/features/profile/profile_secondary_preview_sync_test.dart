@@ -552,19 +552,87 @@ void main() {
         );
         expect(toasts, isNot(contains('Đã mở phòng chat Hỗ trợ Meta Gym')));
 
-        // Re-open and test Hotline channel
+        // Re-open and test Hotline channel (mock launcher returns true -> no toast)
+        final launchedUris = <Uri>[];
+        var nextLaunchResult = true;
+        var nextLaunchThrows = false;
+        await tester.pumpWidget(
+          wrapScreen(
+            child: SupportInfoDetailPage(
+              onShowToast: toasts.add,
+              urlLauncher: (uri) async {
+                launchedUris.add(uri);
+                if (nextLaunchThrows) throw Exception('Cannot open app');
+                return nextLaunchResult;
+              },
+            ),
+            brightness: Brightness.dark,
+            textScale: 1.0,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final toastsBeforeLaunch = toasts.length;
         await tester.tap(find.byKey(const Key('support-contact-btn')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('support-channel-call')));
         await tester.pumpAndSettle();
-        expect(toasts.last, 'Đang kết nối tổng đài Meta Gym 1900 6868...');
+        expect(launchedUris.last.toString(), 'tel:19006868');
+        expect(toasts.length, toastsBeforeLaunch);
+        expect(toasts, isNot(contains('Đang kết nối tổng đài Meta Gym 1900 6868...')));
+        expect(
+          find.byKey(const Key('support-launch-fallback-card')),
+          findsNothing,
+        );
 
-        // Re-open and test Email channel
+        // Re-open and test Email channel (launch true -> no toast)
         await tester.tap(find.byKey(const Key('support-contact-btn')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('support-channel-email')));
         await tester.pumpAndSettle();
-        expect(toasts.last, 'Đã mở soạn email tới cskh@metagym.vn');
+        expect(launchedUris.last.scheme, 'mailto');
+        expect(launchedUris.last.path, 'cskh@metagym.vn');
+        expect(toasts.length, toastsBeforeLaunch);
+        expect(toasts, isNot(contains('Đã mở soạn email tới cskh@metagym.vn')));
+        expect(
+          find.byKey(const Key('support-launch-fallback-card')),
+          findsNothing,
+        );
+
+        // Launch returns false -> inline fallback card with copyable hotline
+        nextLaunchResult = false;
+        await tester.tap(find.byKey(const Key('support-contact-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('support-channel-call')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('support-launch-fallback-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Không thể mở ứng dụng gọi điện'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('support-fallback-copy-btn')),
+          findsOneWidget,
+        );
+
+        // Launch throws -> inline fallback card with copyable email
+        nextLaunchThrows = true;
+        await tester.tap(find.byKey(const Key('support-contact-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('support-channel-email')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('support-launch-fallback-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Không thể mở ứng dụng email'),
+          findsOneWidget,
+        );
+        expect(toasts.length, toastsBeforeLaunch);
 
         expect(tester.takeException(), isNull);
       },

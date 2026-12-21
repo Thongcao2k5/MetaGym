@@ -114,8 +114,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(adapter.lastWorkoutBody?['deduplicate'], true);
       expect(adapter.workouts, hasLength(1));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const Key('ai-suggestion-saved-banner')), findsOneWidget);
       expect(find.textContaining('Không thêm bản trùng'), findsOneWidget);
-      await tester.tap(find.text('Xem lịch tập'));
+      await tester.tap(find.byKey(const Key('ai-view-workout-schedule-btn')));
       await tester.pumpAndSettle();
       expect(find.byType(MemberSelfTrainingPage), findsOneWidget);
       expect(find.textContaining('17:30'), findsWidgets);
@@ -145,10 +147,15 @@ void main() {
           vnNow.day + (tomorrow ? 1 : 0),
         );
         expect(adapter.workouts.single['planDate'], _iso(day));
+        expect(find.byType(SnackBar), findsNothing);
+        expect(
+          find.byKey(const Key('ai-suggestion-saved-banner')),
+          findsOneWidget,
+        );
         // A second tap after success cannot create a duplicate session.
         await _tap(tester, const Key('ai-add-workout-to-training-btn'));
         expect(adapter.workouts, hasLength(1));
-        await tester.tap(find.text('Xem lịch tập'));
+        await tester.tap(find.byKey(const Key('ai-view-workout-schedule-btn')));
         await tester.pumpAndSettle();
         expect(find.byType(MemberSelfTrainingPage), findsOneWidget);
         expect(find.text('COACH_WORKOUT_DESTINATION'), findsNothing);
@@ -157,6 +164,8 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byType(AiMessagesPage), findsOneWidget);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(find.byKey(const Key('ai-card-view-workout-btn')), findsOneWidget);
       },
     );
   }
@@ -177,9 +186,11 @@ void main() {
         adapter.meals.every((e) => (e['eatenAt'] as String).endsWith('+07:00')),
         isTrue,
       );
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const Key('ai-suggestion-saved-banner')), findsOneWidget);
       await _tap(tester, const Key('ai-add-meal-to-nutrition-btn'));
       expect(adapter.meals, hasLength(2));
-      await tester.tap(find.text('Xem dinh dưỡng'));
+      await tester.tap(find.byKey(const Key('ai-view-nutrition-btn')));
       await tester.pumpAndSettle();
       expect(find.byType(NutritionTrackingPage), findsOneWidget);
       expect(find.text('COACH_MEAL_DESTINATION'), findsNothing);
@@ -279,7 +290,33 @@ void main() {
       await _tap(tester, const Key('ai-add-meal-to-nutrition-btn'));
       expect(adapter.meals, hasLength(2));
       expect(adapter.meals.map((e) => e['mealName']).toSet(), hasLength(2));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const Key('ai-view-nutrition-btn')), findsOneWidget);
       expect(find.text('Xem dinh dưỡng'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'popping back to chat immediately after saving workout leaves no SnackBar covering composer',
+    (tester) async {
+      final adapter = await _mount(tester);
+      await _ask(tester, 'Bài tập hôm nay');
+      await _tap(tester, const Key('ai-open-workout-detail'));
+      await _tap(tester, const Key('ai-add-workout-to-training-btn'));
+      await tester.tap(find.byKey(const Key('ai-workout-pick-today')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AiMessagesPage), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const Key('ai-card-view-workout-btn')), findsOneWidget);
+      expect(adapter.workouts, hasLength(1));
+      await tester.tap(find.byTooltip('Hỏi AI'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
     },
   );
 

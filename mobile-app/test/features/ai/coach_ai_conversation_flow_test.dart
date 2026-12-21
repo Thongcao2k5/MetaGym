@@ -211,7 +211,7 @@ void main() {
       await _tap(tester, find.byKey(const Key('coach-ai-review-send')));
       await _tap(tester, find.byKey(const Key('weekly-preview-confirm-btn')));
       expect(adapter.publishes, 1);
-      expect(find.text('Chưa gửi • Chỉ Coach xem được'), findsOneWidget);
+      expect(find.text('Đã lưu nháp · Chưa gửi học viên'), findsOneWidget);
 
       await _tap(tester, find.byKey(const Key('coach-ai-review-send')));
       await _tap(tester, find.byKey(const Key('weekly-preview-confirm-btn')));

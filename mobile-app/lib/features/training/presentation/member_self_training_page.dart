@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
@@ -34,16 +35,32 @@ class _ExerciseDraft {
   final TextEditingController nameController;
   final TextEditingController setsController;
   final TextEditingController repsController;
+  final FocusNode nameFocus = FocusNode();
+  final FocusNode setsFocus = FocusNode();
+  final FocusNode repsFocus = FocusNode();
+  final GlobalKey cardKey = GlobalKey();
+  String? nameError;
+  String? setsError;
+  String? repsError;
 
   bool get isCompletelyEmpty =>
       nameController.text.trim().isEmpty &&
       setsController.text.trim().isEmpty &&
       repsController.text.trim().isEmpty;
 
+  void clearErrors() {
+    nameError = null;
+    setsError = null;
+    repsError = null;
+  }
+
   void dispose() {
     nameController.dispose();
     setsController.dispose();
     repsController.dispose();
+    nameFocus.dispose();
+    setsFocus.dispose();
+    repsFocus.dispose();
   }
 }
 
@@ -66,6 +83,7 @@ class MemberSelfTrainingPage extends StatefulWidget {
 }
 
 class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
+  final _notice = NoticeAnchor();
   static const _weekdays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
   late final MemberSelfTrainingApi _api;
   late final SelfTrainingIconStore _iconStore;
@@ -79,6 +97,10 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
         );
   final _title = TextEditingController();
   final _notes = TextEditingController();
+  final _titleFocus = FocusNode();
+  final _titleFieldKey = GlobalKey();
+  final _timeFieldKey = GlobalKey();
+  final _exercisesHeaderKey = GlobalKey();
   final Map<String, List<MemberSelfTrainingDay>> _plans = {};
   final Map<String, String> _iconKeys = {};
   final List<_ExerciseDraft> _exerciseDrafts = [];
@@ -87,6 +109,9 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
   String? _selectedIconKey;
   String? _editingSessionId;
   String? _error;
+  String? _titleError;
+  String? _timeError;
+  String? _exercisesSectionError;
   bool _loading = true;
   bool _saving = false;
   bool _editing = false;
@@ -160,7 +185,38 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
     _clearExerciseDrafts();
     _title.dispose();
     _notes.dispose();
+    _titleFocus.dispose();
     super.dispose();
+  }
+
+  void _clearValidationErrors() {
+    _titleError = null;
+    _timeError = null;
+    _exercisesSectionError = null;
+    for (final draft in _exerciseDrafts) {
+      draft.clearErrors();
+    }
+  }
+
+  void _scrollToAndFocus(GlobalKey targetKey, {FocusNode? focusNode}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = targetKey.currentContext;
+      if (ctx != null) {
+        final disableAnimations =
+            MediaQuery.maybeDisableAnimationsOf(ctx) ?? false;
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.25,
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+        );
+      }
+      if (focusNode != null && focusNode.canRequestFocus) {
+        focusNode.requestFocus();
+      }
+    });
   }
 
   String _key(DateTime date) =>
@@ -267,6 +323,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
     } else {
       _appendExerciseDraft();
     }
+    _clearValidationErrors();
     setState(() {
       _editing = true;
     });
@@ -275,28 +332,8 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
   MetaGymPalette get _palette => MetaGymTheme.paletteOf(context);
   bool get _isLight => MetaGymTheme.isLightPalette(context);
 
-  void _showWarmSnackBar(String message) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final colors = MetaGymColors.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            message,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          backgroundColor: colors.overlayGlass,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
-            side: BorderSide(color: colors.overlayGlassBorder, width: 1.1),
-          ),
-        ),
-      );
+  void _showWarmSnackBar(String message, {NoticeTone tone = NoticeTone.error}) {
+    _notice.show(message, tone: tone);
   }
 
   Future<void> _chooseTime() async {
@@ -336,11 +373,12 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
       ),
     );
     if (picked != null && mounted) {
-      setState(
-        () => _time =
+      setState(() {
+        _time =
             '${picked.hour.toString().padLeft(2, '0')}:'
-            '${picked.minute.toString().padLeft(2, '0')}',
-      );
+            '${picked.minute.toString().padLeft(2, '0')}';
+        _timeError = null;
+      });
     }
   }
 
@@ -349,16 +387,21 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
       _showWarmSnackBar('Tối đa 20 bài tập trong một buổi.');
       return;
     }
-    setState(() => _appendExerciseDraft());
+    setState(() {
+      _exercisesSectionError = null;
+      _appendExerciseDraft();
+    });
   }
 
   void _removeExerciseDraftRow(int index) {
     if (index < 0 || index >= _exerciseDrafts.length) return;
     setState(() {
+      _exercisesSectionError = null;
       if (_exerciseDrafts.length == 1) {
         _exerciseDrafts.first.nameController.clear();
         _exerciseDrafts.first.setsController.clear();
         _exerciseDrafts.first.repsController.clear();
+        _exerciseDrafts.first.clearErrors();
       } else {
         final removed = _exerciseDrafts.removeAt(index);
         removed.nameController.removeListener(_onDraftTitleChanged);
@@ -369,43 +412,73 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
 
   Future<void> _save() async {
     if (_saving) return;
+    _clearValidationErrors();
+    GlobalKey? firstErrorKey;
+    FocusNode? firstErrorFocus;
+    var hasError = false;
+
     if (_title.text.trim().isEmpty) {
-      _showWarmSnackBar('Nhập tên buổi tập.');
-      return;
+      _titleError = 'Nhập tên buổi tập.';
+      firstErrorKey ??= _titleFieldKey;
+      firstErrorFocus ??= _titleFocus;
+      hasError = true;
     }
     if (_time == null) {
-      _showWarmSnackBar('Chọn giờ tập.');
-      return;
+      _timeError = 'Chọn giờ tập.';
+      firstErrorKey ??= _timeFieldKey;
+      hasError = true;
     }
     final activeDrafts =
         _exerciseDrafts.where((draft) => !draft.isCompletelyEmpty).toList();
-    if (activeDrafts.isEmpty) {
-      _showWarmSnackBar('Nhập ít nhất một bài tập.');
-      return;
-    }
     final builtExercises = <SelfTrainingExercise>[];
-    for (final draft in activeDrafts) {
-      final name = draft.nameController.text.trim();
-      final sets = int.tryParse(draft.setsController.text.trim());
-      final reps = draft.repsController.text.trim();
-      if (name.isEmpty ||
-          sets == null ||
-          sets < 1 ||
-          sets > 99 ||
-          reps.isEmpty) {
-        _showWarmSnackBar(
-          'Nhập đầy đủ tên bài tập, số set (1–99) và số rep.',
-        );
-        return;
+    if (activeDrafts.isEmpty) {
+      _exercisesSectionError = 'Nhập ít nhất một bài tập.';
+      firstErrorKey ??= _exercisesHeaderKey;
+      if (_exerciseDrafts.isNotEmpty) {
+        firstErrorFocus ??= _exerciseDrafts.first.nameFocus;
       }
-      builtExercises.add(
-        SelfTrainingExercise(
-          id: draft.id,
-          name: name,
-          sets: sets,
-          reps: reps,
-        ),
-      );
+      hasError = true;
+    } else {
+      for (final draft in activeDrafts) {
+        final name = draft.nameController.text.trim();
+        final sets = int.tryParse(draft.setsController.text.trim());
+        final reps = draft.repsController.text.trim();
+        if (name.isEmpty) {
+          draft.nameError = 'Nhập tên bài tập.';
+          firstErrorKey ??= draft.cardKey;
+          firstErrorFocus ??= draft.nameFocus;
+          hasError = true;
+        }
+        if (sets == null || sets < 1 || sets > 99) {
+          draft.setsError = 'Nhập số set (1–99).';
+          firstErrorKey ??= draft.cardKey;
+          firstErrorFocus ??= draft.setsFocus;
+          hasError = true;
+        }
+        if (reps.isEmpty) {
+          draft.repsError = 'Nhập số rep.';
+          firstErrorKey ??= draft.cardKey;
+          firstErrorFocus ??= draft.repsFocus;
+          hasError = true;
+        }
+        if (!hasError && sets != null) {
+          builtExercises.add(
+            SelfTrainingExercise(
+              id: draft.id,
+              name: name,
+              sets: sets,
+              reps: reps,
+            ),
+          );
+        }
+      }
+    }
+    if (hasError) {
+      setState(() {});
+      if (firstErrorKey != null) {
+        _scrollToAndFocus(firstErrorKey, focusNode: firstErrorFocus);
+      }
+      return;
     }
     setState(() => _saving = true);
     try {
@@ -455,7 +528,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
         _editing = false;
         _editingSessionId = null;
       });
-      _showWarmSnackBar('Đã lưu lịch tập.');
+      _showWarmSnackBar('Đã lưu lịch tập.', tone: NoticeTone.success);
     } on ApiException catch (error) {
       if (mounted) {
         _showWarmSnackBar(error.message);
@@ -534,7 +607,10 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
           ),
         ),
       ),
-      bottomNavigationBar: _bottomActionDock(),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [_notice.slot(), ?_bottomActionDock()],
+      ),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -547,7 +623,8 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
                 16,
                 8,
                 16,
-                MediaQuery.paddingOf(context).bottom + (_bottomActionDock() != null ? 104 : 24),
+                MediaQuery.paddingOf(context).bottom +
+                    (_bottomActionDock() != null ? 104 : 24),
               ),
               children: [
                 _calendar(),
@@ -1209,15 +1286,27 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
     String label, {
     String? hintText,
     EdgeInsetsGeometry? contentPadding,
+    String? errorText,
   }) {
     final palette = _palette;
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
       borderSide: BorderSide(color: palette.metricPanelBorder),
     );
+    final errorBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+      borderSide: BorderSide(color: palette.error, width: 1.2),
+    );
     return InputDecoration(
       labelText: label,
       hintText: hintText,
+      errorText: errorText,
+      errorMaxLines: 2,
+      errorStyle: TextStyle(
+        color: palette.error,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
       filled: true,
       fillColor: palette.metricPanelBg,
       contentPadding: contentPadding,
@@ -1233,6 +1322,11 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
       counterStyle: TextStyle(color: palette.textSecondary, fontSize: 11),
       border: border,
       enabledBorder: border,
+      errorBorder: errorBorder,
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+        borderSide: BorderSide(color: palette.error, width: 1.5),
+      ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
         borderSide: const BorderSide(
@@ -1246,7 +1340,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
   Widget _exerciseDraftCard(int index, _ExerciseDraft draft) {
     final palette = _palette;
     return Container(
-      key: ValueKey(draft.id),
+      key: draft.cardKey,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       decoration: BoxDecoration(
         color: palette.metricPanelBg,
@@ -1293,9 +1387,18 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
           TextField(
             key: Key('self-training-exercise-name-$index'),
             controller: draft.nameController,
+            focusNode: draft.nameFocus,
             enabled: !_saving,
             maxLength: 120,
             textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) {
+              if (draft.nameError != null || _exercisesSectionError != null) {
+                setState(() {
+                  draft.nameError = null;
+                  _exercisesSectionError = null;
+                });
+              }
+            },
             style: TextStyle(
               color: palette.textPrimary,
               fontSize: 14.5,
@@ -1310,6 +1413,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
             decoration: _warmInputDecoration(
               'Tên bài tập',
               hintText: 'VD: Đẩy ngực ngang, Squat...',
+              errorText: draft.nameError,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
                 vertical: 12,
@@ -1318,13 +1422,24 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
           ),
           const SizedBox(height: 10),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: TextField(
                   key: Key('self-training-exercise-sets-$index'),
                   controller: draft.setsController,
+                  focusNode: draft.setsFocus,
                   enabled: !_saving,
                   keyboardType: TextInputType.number,
+                  onChanged: (_) {
+                    if (draft.setsError != null ||
+                        _exercisesSectionError != null) {
+                      setState(() {
+                        draft.setsError = null;
+                        _exercisesSectionError = null;
+                      });
+                    }
+                  },
                   inputFormatters: [
                     FilteringTextInputFormatter.digitsOnly,
                     LengthLimitingTextInputFormatter(2),
@@ -1338,6 +1453,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
                   decoration: _warmInputDecoration(
                     'Số set',
                     hintText: 'VD: 4',
+                    errorText: draft.setsError,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 12,
@@ -1350,8 +1466,18 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
                 child: TextField(
                   key: Key('self-training-exercise-reps-$index'),
                   controller: draft.repsController,
+                  focusNode: draft.repsFocus,
                   enabled: !_saving,
                   maxLength: 20,
+                  onChanged: (_) {
+                    if (draft.repsError != null ||
+                        _exercisesSectionError != null) {
+                      setState(() {
+                        draft.repsError = null;
+                        _exercisesSectionError = null;
+                      });
+                    }
+                  },
                   style: TextStyle(
                     color: palette.textPrimary,
                     fontSize: 14.5,
@@ -1367,6 +1493,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
                   decoration: _warmInputDecoration(
                     'Số rep',
                     hintText: 'VD: 10 hoặc 8-12',
+                    errorText: draft.repsError,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 12,
@@ -1387,12 +1514,24 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _title,
-            enabled: !_saving,
-            maxLength: 120,
-            style: TextStyle(color: palette.textPrimary),
-            decoration: _warmInputDecoration('Tên buổi tập'),
+          Container(
+            key: _titleFieldKey,
+            child: TextField(
+              controller: _title,
+              focusNode: _titleFocus,
+              enabled: !_saving,
+              maxLength: 120,
+              onChanged: (_) {
+                if (_titleError != null) {
+                  setState(() => _titleError = null);
+                }
+              },
+              style: TextStyle(color: palette.textPrimary),
+              decoration: _warmInputDecoration(
+                'Tên buổi tập',
+                errorText: _titleError,
+              ),
+            ),
           ),
           const SizedBox(height: 10),
           CoachingGraphiteCard(
@@ -1404,32 +1543,78 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
             ),
           ),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                backgroundColor: palette.metricPanelBg,
-                foregroundColor: palette.textPrimary,
-                side: BorderSide(color: palette.metricPanelBorder),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+          Column(
+            key: _timeFieldKey,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  backgroundColor: palette.metricPanelBg,
+                  foregroundColor: palette.textPrimary,
+                  side: BorderSide(
+                    color: _timeError != null
+                        ? palette.error
+                        : palette.metricPanelBorder,
+                    width: _timeError != null ? 1.2 : 1,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      MetaGymTheme.radiusInput,
+                    ),
+                  ),
                 ),
+                onPressed: _chooseTime,
+                icon: MetaGymSvgIcon(
+                  MetaGymIcons.timeClock,
+                  fallbackIcon: Icons.schedule_rounded,
+                ),
+                label: Text(_time == null ? 'Chọn giờ tập' : 'Bắt đầu $_time'),
               ),
-              onPressed: _chooseTime,
-              icon: MetaGymSvgIcon(MetaGymIcons.timeClock, fallbackIcon: Icons.schedule_rounded),
-              label: Text(_time == null ? 'Chọn giờ tập' : 'Bắt đầu $_time'),
-            ),
+              if (_timeError != null) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Text(
+                    _timeError!,
+                    key: const Key('self-training-time-error'),
+                    style: TextStyle(
+                      color: palette.error,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 14),
-          Text(
-            'Bài tập (${_exerciseDrafts.length})',
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              fontFeatures: MetaGymTheme.tabularFigures,
-            ),
+          Column(
+            key: _exercisesHeaderKey,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Bài tập (${_exerciseDrafts.length})',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: MetaGymTheme.tabularFigures,
+                ),
+              ),
+              if (_exercisesSectionError != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _exercisesSectionError!,
+                  key: const Key('self-training-exercises-error'),
+                  style: TextStyle(
+                    color: palette.error,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 8),
           for (var i = 0; i < _exerciseDrafts.length; i++) ...[
@@ -1492,6 +1677,7 @@ class _MemberSelfTrainingPageState extends State<MemberSelfTrainingPage> {
                 onPressed: _saving
                     ? null
                     : () => setState(() {
+                        _clearValidationErrors();
                         _editing = false;
                         _editingSessionId = null;
                       }),

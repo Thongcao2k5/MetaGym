@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:meta_gym_app/app/meta_gym_app.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -259,7 +260,7 @@ void main() {
       await tester.tap(find.text('Nhắn tin').first);
       await tester.pumpAndSettle();
       expect(find.byType(ConversationDetailPage), findsNothing);
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.byType(MetaNotice), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -96,9 +96,24 @@ void main() {
     await loading;
     await tester.pump();
     expect(service.uploads, 1);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('profile-avatar-btn')),
+        matching: find.byType(Image),
+      ),
+      findsNothing,
+    );
     service.upload.complete(_coach);
     await tester.pumpAndSettle();
-    expect(find.text('Đã cập nhật ảnh đại diện'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('profile-avatar-btn')),
+        matching: find.byType(Image),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Đã cập nhật ảnh đại diện'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('busy profile cannot report avatar upload success', (
@@ -170,27 +185,52 @@ void main() {
           service.upload.complete(_coach);
         }
         await tester.pumpAndSettle();
-        expect(
-          find.text('Đã cập nhật ảnh đại diện'),
-          failure ? findsNothing : findsOneWidget,
+        expect(find.text('Đã cập nhật ảnh đại diện'), findsNothing);
+        final avatarImg = find.descendant(
+          of: find.byKey(const Key('profile-avatar-btn')),
+          matching: find.byType(Image),
         );
         if (failure) {
           expect(find.text('Không tải được ảnh lên máy chủ'), findsOneWidget);
-          expect(
-            find.descendant(
-              of: find.byKey(const Key('profile-avatar-btn')),
-              matching: find.byType(Image),
-            ),
-            findsNothing,
-          );
+          expect(avatarImg, findsNothing);
+        } else {
+          expect(avatarImg, findsOneWidget);
+          expect(find.byType(SnackBar), findsNothing);
         }
         expect(tester.takeException(), isNull);
       },
     );
   }
+  testWidgets('successful avatar removal restores initials without toast', (
+    tester,
+  ) async {
+    final service = _Service(allowDelete: true);
+    await _mount(tester, service);
+    service.upload.complete(_coach);
+    await tester.tap(find.byKey(const Key('profile-avatar-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chọn từ thư viện ảnh'));
+    await tester.pumpAndSettle();
+    final avatar = find.descendant(
+      of: find.byKey(const Key('profile-avatar-btn')),
+      matching: find.byType(Image),
+    );
+    expect(avatar, findsOneWidget);
+    await tester.tap(find.byKey(const Key('profile-avatar-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xóa ảnh đại diện hiện tại'));
+    await tester.pumpAndSettle();
+    expect(avatar, findsNothing);
+    expect(find.textContaining('Đã gỡ ảnh đại diện'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _Service implements ProfileService {
+  _Service({this.allowDelete = false});
+
+  final bool allowDelete;
   int uploads = 0;
   Completer<AuthUser>? profileLoad;
   final upload = Completer<AuthUser>();
@@ -204,10 +244,13 @@ class _Service implements ProfileService {
   }
 
   @override
-  Future<AuthUser> deleteAvatar() async => throw const ApiException(
-    kind: ApiExceptionKind.server,
-    message: 'Không thể gỡ ảnh lúc này',
-  );
+  Future<AuthUser> deleteAvatar() async {
+    if (allowDelete) return _coach;
+    throw const ApiException(
+      kind: ApiExceptionKind.server,
+      message: 'Không thể gỡ ảnh lúc này',
+    );
+  }
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

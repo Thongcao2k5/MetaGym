@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -93,6 +94,7 @@ class MealPlansPage extends StatefulWidget {
 }
 
 class _MealPlansPageState extends State<MealPlansPage> {
+  final _notice = NoticeAnchor();
   final TextEditingController _title = TextEditingController();
   final TextEditingController _notes = TextEditingController();
   ApiClient? _client;
@@ -1606,6 +1608,7 @@ class _MealPlansPageState extends State<MealPlansPage> {
                         ),
                       ),
                     ),
+                    _notice.slot(),
                     if (hasDock)
                       Container(
                         padding: EdgeInsets.fromLTRB(
@@ -1936,10 +1939,9 @@ class _MealPlansPageState extends State<MealPlansPage> {
           if (_isWeeklyCoachMode && targetWeek != _weekStart) {
             if (_busy) return;
             if (_isDirty) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Hãy lưu thay đổi trước khi đổi tuần.'),
-                ),
+              _notice.show(
+                'Hãy lưu thay đổi trước khi đổi tuần.',
+                tone: NoticeTone.warning,
               );
               return;
             }

@@ -206,8 +206,9 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     if (!mounted) return;
     setState(() {
       _weeklyBundle = bundle;
-      if (bundle.draft == null || bundle.publishedTrainingPlan == null)
+      if (bundle.draft == null || bundle.publishedTrainingPlan == null) {
         _viewingPublished = false;
+      }
       _plan = _pickPlanFromBundle(bundle);
       _archivedPlans = archived;
     });
@@ -389,7 +390,6 @@ class _CoachPlanDetailPageState extends State<CoachPlanDetailPage> {
     TrainingSessionPeriod? addSessionWithPeriod,
   }) async {
     if (widget.readOnly || widget.memberId == null) return;
-    ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
     final saved = await MetaGymNavigation.pushOnce<String>(
       context,
       MetaGymPageRoute(

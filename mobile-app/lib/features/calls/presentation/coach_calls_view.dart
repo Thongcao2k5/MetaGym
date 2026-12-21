@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -142,18 +143,19 @@ class _CoachCallsViewState extends State<CoachCallsView> {
   }
 
   Future<void> _startCall({
+    required NoticeAnchor notice,
     required String relationshipId,
     required String callType,
     required String peerName,
   }) async {
+    notice.clear();
     final service = _service;
     if (_busyStartingCall || service == null) return;
     if (service is! CallsApi) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cuộc gọi trực tiếp khả dụng khi kết nối máy chủ.'),
-        ),
+      notice.show(
+        'Cuộc gọi trực tiếp khả dụng khi kết nối máy chủ.',
+        tone: NoticeTone.warning,
       );
       return;
     }
@@ -173,14 +175,11 @@ class _CoachCallsViewState extends State<CoachCallsView> {
       if (mounted) await _load();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        notice.show(error.message);
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Không thể khởi tạo cuộc gọi.')),
-        );
+        notice.show('Không thể khởi tạo cuộc gọi.');
       }
     } finally {
       if (mounted) setState(() => _busyStartingCall = false);
@@ -188,6 +187,7 @@ class _CoachCallsViewState extends State<CoachCallsView> {
   }
 
   Future<void> _openConversationForRelationship(
+    NoticeAnchor notice,
     String relationshipId,
     String peerName,
   ) async {
@@ -219,9 +219,7 @@ class _CoachCallsViewState extends State<CoachCallsView> {
 
     if (!mounted) return;
     if (match == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Chưa tìm thấy phòng chat với $peerName.')),
-      );
+      notice.show('Chưa tìm thấy phòng chat với $peerName.');
       return;
     }
 
@@ -287,6 +285,13 @@ class _CoachCallsViewState extends State<CoachCallsView> {
                     ),
                     const SizedBox(height: 14),
                     _buildOverviewHeroCard(colors),
+                    if (!_loading && _service is! CallsApi)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          'Cuộc gọi trực tiếp khả dụng khi kết nối máy chủ.',
+                        ),
+                      ),
                     const SizedBox(height: 14),
                     _buildFilterDock(colors, isLight),
                     const SizedBox(height: 12),
@@ -509,71 +514,76 @@ class _CoachCallsViewState extends State<CoachCallsView> {
   }) {
     final name = conversation.displayNameFor(widget.currentUserId);
     final relId = conversation.relationshipId ?? conversation.id;
-    return MetaGymGlassCard(
-      solid: widget.useSolidGlassFallback,
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          CoachingAvatar(
-            fullName: name,
-            size: 42,
-            round: true,
-            paletteIndex: paletteIndex,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Học viên PT 1:1 · Kết nối trực tiếp',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-              ],
+    return _CallFeedbackRow(
+      builder: (notice) => MetaGymGlassCard(
+        solid: widget.useSolidGlassFallback,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            CoachingAvatar(
+              fullName: name,
+              size: 42,
+              round: true,
+              paletteIndex: paletteIndex,
             ),
-          ),
-          const SizedBox(width: 8),
-          MetaGymCircleIconButton(
-            svgAsset: MetaGymIcons.callAudioBadge,
-            icon: Icons.call_outlined,
-            tooltip: 'Gọi thoại $name',
-            onTap: _busyStartingCall
-                ? null
-                : () => _startCall(
-                    relationshipId: relId,
-                    callType: 'VOICE',
-                    peerName: name,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-          ),
-          const SizedBox(width: 6),
-          MetaGymCircleIconButton(
-            svgAsset: MetaGymIcons.callVideoBadge,
-            icon: Icons.videocam_outlined,
-            tooltip: 'Gọi video $name',
-            onTap: _busyStartingCall
-                ? null
-                : () => _startCall(
-                    relationshipId: relId,
-                    callType: 'VIDEO',
-                    peerName: name,
+                  const SizedBox(height: 2),
+                  Text(
+                    'Học viên PT 1:1 · Kết nối trực tiếp',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
                   ),
-          ),
-        ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            MetaGymCircleIconButton(
+              svgAsset: MetaGymIcons.callAudioBadge,
+              icon: Icons.call_outlined,
+              tooltip: 'Gọi thoại $name',
+              onTap: _busyStartingCall || _service is! CallsApi
+                  ? null
+                  : () => _startCall(
+                      notice: notice,
+                      relationshipId: relId,
+                      callType: 'VOICE',
+                      peerName: name,
+                    ),
+            ),
+            const SizedBox(width: 6),
+            MetaGymCircleIconButton(
+              svgAsset: MetaGymIcons.callVideoBadge,
+              icon: Icons.videocam_outlined,
+              tooltip: 'Gọi video $name',
+              onTap: _busyStartingCall || _service is! CallsApi
+                  ? null
+                  : () => _startCall(
+                      notice: notice,
+                      relationshipId: relId,
+                      callType: 'VIDEO',
+                      peerName: name,
+                    ),
+            ),
+          ],
+        ),
       ),
+      key: ValueKey('quick-${conversation.id}'),
     );
   }
 
@@ -641,202 +651,207 @@ class _CoachCallsViewState extends State<CoachCallsView> {
         ? _formatDuration(call.durationSeconds)
         : null;
 
-    return MetaGymGlassCard(
-      solid: widget.useSolidGlassFallback,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              CoachingAvatar(
-                fullName: peerName,
-                size: 44,
-                round: true,
-                paletteIndex: paletteIndex,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            peerName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        CoachingPill(label: call.statusLabel, tone: tone),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Icon(
-                          isVideo
-                              ? Icons.videocam_outlined
-                              : (isOutgoing
-                                    ? Icons.call_made_rounded
-                                    : Icons.call_received_rounded),
-                          size: 14,
-                          color: isVideo
-                              ? colors.reflection
-                              : colors.primaryText,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            [
-                              isVideo ? 'Cuộc gọi video' : 'Cuộc gọi thoại',
-                              isOutgoing ? 'Gọi đi' : 'Gọi đến',
-                              ?durationLabel,
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textSecondary,
-                              fontSize: 12.5,
-                              fontFeatures: MetaGymTheme.tabularFigures,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.metricPanelBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.metricPanelBorder),
-            ),
-            child: Row(
+    return _CallFeedbackRow(
+      builder: (notice) => MetaGymGlassCard(
+        solid: widget.useSolidGlassFallback,
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Icon(
-                  Icons.schedule_rounded,
-                  size: 14,
-                  color: colors.textSecondary,
+                CoachingAvatar(
+                  fullName: peerName,
+                  size: 44,
+                  round: true,
+                  paletteIndex: paletteIndex,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    formatVietnamTime(call.initiatedAt),
-                    style: TextStyle(
-                      color: colors.textWarmMuted,
-                      fontSize: 12,
-                      fontFeatures: MetaGymTheme.tabularFigures,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              peerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          CoachingPill(label: call.statusLabel, tone: tone),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            isVideo
+                                ? Icons.videocam_outlined
+                                : (isOutgoing
+                                      ? Icons.call_made_rounded
+                                      : Icons.call_received_rounded),
+                            size: 14,
+                            color: isVideo
+                                ? colors.reflection
+                                : colors.primaryText,
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              [
+                                isVideo ? 'Cuộc gọi video' : 'Cuộc gọi thoại',
+                                isOutgoing ? 'Gọi đi' : 'Gọi đến',
+                                ?durationLabel,
+                              ].join(' · '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 12.5,
+                                fontFeatures: MetaGymTheme.tabularFigures,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                if (call.failureReason != null &&
-                    call.failureReason!.trim().isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      call.failureReason!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.error,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openConversationForRelationship(
-                      call.relationshipId,
-                      peerName,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      side: BorderSide(color: colors.borderStrong),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    icon: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 17,
-                    ),
-                    label: const Text(
-                      'Mở tin nhắn',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.metricPanelBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.metricPanelBorder),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.schedule_rounded,
+                    size: 14,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      formatVietnamTime(call.initiatedAt),
                       style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        color: colors.textWarmMuted,
+                        fontSize: 12,
+                        fontFeatures: MetaGymTheme.tabularFigures,
+                      ),
+                    ),
+                  ),
+                  if (call.failureReason != null &&
+                      call.failureReason!.trim().isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        call.failureReason!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.error,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openConversationForRelationship(
+                        notice,
+                        call.relationshipId,
+                        peerName,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        side: BorderSide(color: colors.borderStrong),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      icon: const Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 17,
+                      ),
+                      label: const Text(
+                        'Mở tin nhắn',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: FilledButton.icon(
-                    onPressed: _busyStartingCall
-                        ? null
-                        : () => _startCall(
-                            relationshipId: call.relationshipId,
-                            callType: isVideo ? 'VIDEO' : 'VOICE',
-                            peerName: peerName,
-                          ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MetaGymTheme.primary,
-                      foregroundColor: MetaGymTheme.onPrimary,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 44,
+                    child: FilledButton.icon(
+                      onPressed: _busyStartingCall || _service is! CallsApi
+                          ? null
+                          : () => _startCall(
+                              notice: notice,
+                              relationshipId: call.relationshipId,
+                              callType: isVideo ? 'VIDEO' : 'VOICE',
+                              peerName: peerName,
+                            ),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MetaGymTheme.primary,
+                        foregroundColor: MetaGymTheme.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    icon: Icon(
-                      isVideo ? Icons.videocam_outlined : Icons.call_outlined,
-                      size: 17,
-                    ),
-                    label: Text(
-                      isVideo ? 'Gọi lại video' : 'Gọi lại thoại',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                      icon: Icon(
+                        isVideo ? Icons.videocam_outlined : Icons.call_outlined,
+                        size: 17,
+                      ),
+                      label: Text(
+                        isVideo ? 'Gọi lại video' : 'Gọi lại thoại',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
+      key: ValueKey('history-${call.id}'),
     );
   }
 }
@@ -908,4 +923,19 @@ class _CallFilterChip extends StatelessWidget {
       ),
     );
   }
+}
+
+class _CallFeedbackRow extends StatefulWidget {
+  const _CallFeedbackRow({super.key, required this.builder});
+  final Widget Function(NoticeAnchor) builder;
+
+  @override
+  State<_CallFeedbackRow> createState() => _CallFeedbackRowState();
+}
+
+class _CallFeedbackRowState extends State<_CallFeedbackRow> {
+  final notice = NoticeAnchor();
+  @override
+  Widget build(BuildContext context) =>
+      Column(children: [widget.builder(notice), notice.slot(reveal: true)]);
 }

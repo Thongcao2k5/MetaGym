@@ -590,6 +590,7 @@ test('T18 Group 2: Seat #8 concurrency race enforces hard cap <= 8 across concur
 
     const planId = randomUUID();
     const adminToken = signToken(adminId, 'ADMIN');
+    let originalPackagePlans = [];
 
     try {
       await database.query(
@@ -649,7 +650,10 @@ test('T18 Group 2: Seat #8 concurrency race enforces hard cap <= 8 across concur
         await insertActiveGymMembership(database, mid, planId, 500000, 60);
       }
 
-      // Ensure BASIC package is ACTIVE
+      // Snapshot and ensure BASIC package is ACTIVE
+      originalPackagePlans = (await database.query(
+        `SELECT code, status, price FROM coach_package_plans WHERE code = 'BASIC'`,
+      )).rows.map((p) => ({ code: p.code, status: p.status, price: p.price }));
       await database.query(`UPDATE coach_package_plans SET status = 'ACTIVE' WHERE code = 'BASIC'`);
 
       // Race A: 3 Members concurrently request seat #8 on Coach B via POST /coach-payment-holds
@@ -759,9 +763,29 @@ test('T18 Group 2: Seat #8 concurrency race enforces hard cap <= 8 across concur
       assert.ok(Number(seatsAfterRaceB) <= 8, `Occupied seats must never exceed 8, got ${seatsAfterRaceB}`);
       assert.equal(Number(seatsAfterRaceB), 8);
     } finally {
-      server.close();
-      await cleanupUsers(database, allUsers);
-      await database.end();
+      const restoreErrors = [];
+      try {
+        for (const plan of originalPackagePlans) {
+          try {
+            await database.query(
+              `UPDATE coach_package_plans SET status = $1, price = $2 WHERE code = $3`,
+              [plan.status, plan.price, plan.code],
+            );
+          } catch (err) {
+            restoreErrors.push(err);
+          }
+        }
+        await cleanupUsers(database, allUsers);
+      } finally {
+        server.close();
+        await database.end();
+      }
+      if (restoreErrors.length === 1) {
+        throw restoreErrors[0];
+      }
+      if (restoreErrors.length > 1) {
+        throw new AggregateError(restoreErrors, 'Failed to restore original coach_package_plans state');
+      }
     }
   });
 
@@ -1174,6 +1198,7 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
     const planBId = randomUUID();
     const adminToken = signToken(adminId, 'ADMIN');
     const memberToken = signToken(memberId, 'MEMBER');
+    let originalPackagePlans = [];
 
     try {
       await database.query(
@@ -1304,6 +1329,9 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
 
       // 6B. Coach payment hold Idempotency-Key conflict -> 409
       await insertActiveGymMembership(database, memberId, planBId, 600000, 30);
+      originalPackagePlans = (await database.query(
+        `SELECT code, status, price FROM coach_package_plans WHERE code IN ('BASIC', 'STANDARD')`,
+      )).rows.map((p) => ({ code: p.code, status: p.status, price: p.price }));
       await database.query(`UPDATE coach_package_plans SET status = 'ACTIVE' WHERE code IN ('BASIC', 'STANDARD')`);
       const holdKey = randomUUID();
       const holdRes = await api(
@@ -1418,9 +1446,29 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
         (err) => err.code === '23505',
       );
     } finally {
-      server.close();
-      await cleanupUsers(database, allUsers);
-      await database.end();
+      const restoreErrors = [];
+      try {
+        for (const plan of originalPackagePlans) {
+          try {
+            await database.query(
+              `UPDATE coach_package_plans SET status = $1, price = $2 WHERE code = $3`,
+              [plan.status, plan.price, plan.code],
+            );
+          } catch (err) {
+            restoreErrors.push(err);
+          }
+        }
+        await cleanupUsers(database, allUsers);
+      } finally {
+        server.close();
+        await database.end();
+      }
+      if (restoreErrors.length === 1) {
+        throw restoreErrors[0];
+      }
+      if (restoreErrors.length > 1) {
+        throw new AggregateError(restoreErrors, 'Failed to restore original coach_package_plans state');
+      }
     }
   });
 

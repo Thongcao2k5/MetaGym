@@ -161,6 +161,24 @@ Kiểm tra xác nhận đủ 89 bảng trong schema `public`, các FK sở hữu
 đa một Admin và constraint chống chồng ngày membership. Sự tồn tại của Admin
 và `gym_profile` được kiểm tra khi chạy baseline seed.
 
+### Kiểm tra RLS mặc định cho ba bảng riêng tư của Coach
+
+`database/tests/schema_assertions.sql` kiểm tra mặc định trên ba bảng riêng tư của Coach (`coach_ai_plan_results`, `coach_weekly_plan_drafts`, `coach_weekly_publish_receipts`):
+
+```powershell
+psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sql
+```
+
+Kiểm tra xác nhận RLS đang bật, không có quyền truy cập cho `PUBLIC`/`anon`/`authenticated` và **yêu cầu `0` policy** trên cả ba bảng nêu trên. Đây là chế độ chuẩn dùng cho `gym_tests` và CI.
+
+- Cấu hình và script phân quyền QA cục bộ (nếu dùng role backend không phải owner trên môi trường QA riêng) được quản lý **ngoài PR/CI này** và **không suy rộng** sang production. Nếu production dùng role không phải owner, cần thiết kế bảo mật và kiểm thử riêng.
+
+### Lưu ý chạy lặp kiểm thử backend trên `gym_tests` (lịch sử 6A và khắc phục 7A)
+
+- **Lịch sử 6A (trước vòng 7A):** Trong kiểm thử cũ, `backend/test/web-admin-t13-incidents-transfer.postgres.test.js` chỉ khôi phục `price` mà bỏ sót `status`, còn `backend/test/web-admin-t18-privacy-invariants.postgres.test.js` cập nhật `status = 'ACTIVE'` cho gói `BASIC`/`STANDARD` mà không hoàn tác. Do đó, lần chạy đầu trên `gym_tests` sạch đạt nhưng để lại ba gói `BASIC`, `STANDARD`, `ADVANCED` ở trạng thái `ACTIVE`, khiến lần chạy thứ hai trên cùng database bị lỗi bài `#100` và `#159` (`421` đạt, `2` lỗi, `1` bỏ qua).
+- **Khắc phục ở vòng 7A:** Cả `T13` và `T18` hiện lưu snapshot `status` và `price` ban đầu của các gói bị sửa và khôi phục nguyên trạng trong `finally` (không hardcode `'INACTIVE'`, không nuốt lỗi khôi phục, giữ nguyên toàn bộ assertions). Kiểm chứng hai lượt `npm test` liên tiếp trên cùng một `gym_tests` sạch (không reset giữa hai lượt) đều đạt **`423` đạt, `0` lỗi, `1` bỏ qua** (Supabase Storage `#364`), và cả ba gói giữ nguyên trạng thái trước, giữa và sau hai lượt chạy.
+- Nếu chạy trên một database cũ đã bị lượt kiểm thử trước vòng 7A làm đổi trạng thái gói, hãy tạo lại `gym_tests` sạch từ migrations trước khi kiểm tra lại.
+
 ## Quy tắc nằm ở backend
 
 PostgreSQL bảo vệ cấu trúc, ownership tĩnh, trạng thái của từng dòng và uniqueness. Những quy tắc động sau phải được kiểm tra trong transaction tại Node.js:
