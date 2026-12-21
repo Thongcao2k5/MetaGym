@@ -92,13 +92,16 @@ export function createApp({
     },
   });
 
-  function makeShell() {
-    return (opts) => renderShell({
-      root,
-      user: getCurrentUser(),
-      onSignOut: () => signOut({ expired: false }),
-      ...opts,
-    });
+  function makeShell(pageRoot = root, ownerId = routingId) {
+    return (opts) => {
+      if (ownerId !== routingId) return;
+      return renderShell({
+        root: pageRoot,
+        user: getCurrentUser(),
+        onSignOut: () => signOut({ expired: false }),
+        ...opts,
+      });
+    };
   }
 
   async function route() {
@@ -136,8 +139,12 @@ export function createApp({
 
       destroyDashboardChart();
       destroyAnalyticsCharts();
-      const shell = makeShell();
-      const ctx = { root, params: parsed.params, shell, ChartCtor, onSignOut: () => signOut({ expired: false }) };
+      // Each navigation owns its DOM. Late responses can only touch the old,
+      // detached page, and cannot replace or bind controls on the current page.
+      const pageRoot = document.createElement('div');
+      root.replaceChildren(pageRoot);
+      const shell = makeShell(pageRoot, currentId);
+      const ctx = { root: pageRoot, params: parsed.params, shell, ChartCtor, onSignOut: () => signOut({ expired: false }) };
 
       const roleFromAccounts = (parsed.params.get('role') || 'COACH').toUpperCase() === 'MEMBER' ? 'MEMBER' : 'COACH';
       const withTab = (baseParams, tabName) => {
