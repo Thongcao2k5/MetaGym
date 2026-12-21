@@ -5,7 +5,7 @@ import test from 'node:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 
-import { createGymVisitsRouter } from '../src/routes/gym-visits.routes.js';
+import { createGymVisitsRouter } from '../src/modules/memberships/gym-visits.routes.js';
 
 const secret = 'gym-checkin-test-secret-with-at-least-32-chars';
 const code = randomUUID();

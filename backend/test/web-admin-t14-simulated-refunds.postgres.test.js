@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 import {
   computeActiveSimulatedRefundBigInt,
   computeQueuedSimulatedRefundBigInt,
-} from '../src/services/simulated-refunds.js';
+} from '../src/modules/payments/simulated-refunds.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'web-admin-t14-simulated-refunds-secret-32-chars';

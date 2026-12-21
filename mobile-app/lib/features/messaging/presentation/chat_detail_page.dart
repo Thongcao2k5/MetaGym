@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
@@ -60,6 +61,7 @@ class ConversationDetailPage extends StatefulWidget {
 }
 
 class _ConversationDetailPageState extends State<ConversationDetailPage> {
+  final _notice = NoticeAnchor();
   static const String _recipientDisabledMessage =
       'Không thể gửi tin nhắn vì tài khoản người nhận đang bị khóa';
 
@@ -549,13 +551,9 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
   Future<void> _pickImage() async {
     if (_isMockMode || widget.service == null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Chế độ xem trước giao diện — chưa kết nối upload ảnh.',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
+      _notice.show(
+        'Chế độ xem trước giao diện — chưa kết nối upload ảnh.',
+        tone: NoticeTone.warning,
       );
       return;
     }
@@ -676,8 +674,7 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
   }
 
   void _showCallNotice(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    _notice.show(message);
   }
 
   void _openMemberProfile() {
@@ -883,6 +880,7 @@ class _ConversationDetailPageState extends State<ConversationDetailPage> {
                     ],
                   ),
                 ),
+                _notice.slot(),
                 if (widget.conversation.canSend)
                   _buildComposerArea(
                     context,

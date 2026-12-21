@@ -311,6 +311,12 @@ void main() {
       '2.3 CoachBlockedSlotsPage locks and unlocks 90-minute slots across Dark/Light matrix',
       (tester) async {
         final adapter = _Group2CoachApiAdapter(nowUtc: fixedNow());
+        // The screen opens tomorrow in gym time, including Sunday on Saturdays.
+        // Give this interaction a valid slot without changing the 6/7 week test.
+        adapter._days.add({
+          'weekday': DateTime.sunday,
+          'starts': ['06:00'],
+        });
         final api = ApiClient.withAdapter(
           config: ApiConfig.fromValues(environment: 'local'),
           adapter: adapter,

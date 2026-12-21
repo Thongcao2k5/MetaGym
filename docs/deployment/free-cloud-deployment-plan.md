@@ -76,7 +76,7 @@ psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f database/tests/schema_assertions.sq
    ```powershell
    psql $env:DATABASE_URL -v ON_ERROR_STOP=1 `
      -v demo_seed_environment='development' `
-     -f database/seeds/0002_demo.sql
+     -f database/fixtures/0002_demo.sql
    ```
    Tài khoản mẫu sau khi chạy `0002_demo.sql`:
    - Admin: `admin@metagym.local` / `MetaGymAdmin!2026`

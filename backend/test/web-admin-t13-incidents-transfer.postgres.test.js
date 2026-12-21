@@ -6,8 +6,8 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 
 import { createApp } from '../src/app.js';
-import { hasCoachCapacity } from '../src/services/coach-capacity.js';
-import { reconcileMembershipLifecycles } from '../src/services/membership-lifecycle.js';
+import { hasCoachCapacity } from '../src/modules/coaching/coach-capacity.js';
+import { reconcileMembershipLifecycles } from '../src/modules/memberships/membership-lifecycle.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'web-admin-t13-incidents-transfer-secret-32-chars';
@@ -91,19 +91,13 @@ test('T13: Coach lock incident queue, Member WAIT/REFUND choice, eligible coache
     const m4Token = token(m4Id, 'MEMBER');
     const m9Token = token(m9Id, 'MEMBER');
 
-    let originalBasicPrice;
-    let originalStandardPrice;
-    let originalAdvancedPrice;
+    let originalPackagePlans = [];
 
     try {
-      // Snapshot original package catalog prices to restore in finally
-      const origPlans = (await database.query(
-        `SELECT code, price FROM coach_package_plans WHERE code IN ('BASIC', 'STANDARD', 'ADVANCED')`,
-      )).rows;
-      const origByCode = Object.fromEntries(origPlans.map((p) => [p.code, Number(p.price)]));
-      originalBasicPrice = origByCode.BASIC;
-      originalStandardPrice = origByCode.STANDARD;
-      originalAdvancedPrice = origByCode.ADVANCED;
+      // Snapshot original package catalog status and price to restore in finally
+      originalPackagePlans = (await database.query(
+        `SELECT code, status, price FROM coach_package_plans WHERE code IN ('BASIC', 'STANDARD', 'ADVANCED')`,
+      )).rows.map((p) => ({ code: p.code, status: p.status, price: p.price }));
 
       await database.query(
         `UPDATE coach_package_plans SET status = 'ACTIVE' WHERE code IN ('BASIC', 'STANDARD', 'ADVANCED')`,
@@ -947,46 +941,57 @@ test('T13: Coach lock incident queue, Member WAIT/REFUND choice, eligible coache
         3,
       );
     } finally {
-      if (originalBasicPrice !== undefined) {
-        await database.query(`UPDATE coach_package_plans SET price = $1 WHERE code = 'BASIC'`, [originalBasicPrice]).catch(() => {});
+      const restoreErrors = [];
+      try {
+        for (const plan of originalPackagePlans) {
+          try {
+            await database.query(
+              `UPDATE coach_package_plans SET status = $1, price = $2 WHERE code = $3`,
+              [plan.status, plan.price, plan.code],
+            );
+          } catch (err) {
+            restoreErrors.push(err);
+          }
+        }
+        await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [allUsers]);
+        await database.query('DELETE FROM coach_lock_incidents WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_termination_requests WHERE coach_id = ANY($1::uuid[])', [coachIds]);
+        await database.query('DELETE FROM coach_transfer_history WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_bookings WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_entitlements WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_payment_holds WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_slot_blocks WHERE coach_id = ANY($1::uuid[])', [coachIds]);
+        await database.query('DELETE FROM coach_weekly_slots WHERE coach_id = ANY($1::uuid[])', [coachIds]);
+        await database.query('DELETE FROM training_plans WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM nutrition_guides WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query(
+          `DELETE FROM messages WHERE conversation_id IN
+           (SELECT id FROM conversations WHERE member_id = ANY($1::uuid[]))`,
+          [allMembers],
+        );
+        await database.query(
+          `DELETE FROM conversation_participants WHERE conversation_id IN
+           (SELECT id FROM conversations WHERE member_id = ANY($1::uuid[]))`,
+          [allMembers],
+        );
+        await database.query('DELETE FROM conversations WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM coach_relationships WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM member_memberships WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM payments WHERE member_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
+        await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [adminId]);
+        await database.query('DELETE FROM coach_profiles WHERE user_id = ANY($1::uuid[])', [coachIds]);
+        await database.query('DELETE FROM member_profiles WHERE user_id = ANY($1::uuid[])', [allMembers]);
+        await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [allUsers]);
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+        await database.end();
       }
-      if (originalStandardPrice !== undefined) {
-        await database.query(`UPDATE coach_package_plans SET price = $1 WHERE code = 'STANDARD'`, [originalStandardPrice]).catch(() => {});
+      if (restoreErrors.length === 1) {
+        throw restoreErrors[0];
       }
-      if (originalAdvancedPrice !== undefined) {
-        await database.query(`UPDATE coach_package_plans SET price = $1 WHERE code = 'ADVANCED'`, [originalAdvancedPrice]).catch(() => {});
+      if (restoreErrors.length > 1) {
+        throw new AggregateError(restoreErrors, 'Failed to restore original coach_package_plans state');
       }
-      await database.query('DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])', [allUsers]);
-      await database.query('DELETE FROM coach_lock_incidents WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_termination_requests WHERE coach_id = ANY($1::uuid[])', [coachIds]);
-      await database.query('DELETE FROM coach_transfer_history WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_bookings WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_entitlements WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_payment_holds WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_slot_blocks WHERE coach_id = ANY($1::uuid[])', [coachIds]);
-      await database.query('DELETE FROM coach_weekly_slots WHERE coach_id = ANY($1::uuid[])', [coachIds]);
-      await database.query('DELETE FROM training_plans WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM nutrition_guides WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query(
-        `DELETE FROM messages WHERE conversation_id IN
-         (SELECT id FROM conversations WHERE member_id = ANY($1::uuid[]))`,
-        [allMembers],
-      );
-      await database.query(
-        `DELETE FROM conversation_participants WHERE conversation_id IN
-         (SELECT id FROM conversations WHERE member_id = ANY($1::uuid[]))`,
-        [allMembers],
-      );
-      await database.query('DELETE FROM conversations WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM coach_relationships WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM member_memberships WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM payments WHERE member_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM membership_plans WHERE id = $1', [planId]);
-      await database.query('DELETE FROM admin_audit_logs WHERE admin_id = $1', [adminId]);
-      await database.query('DELETE FROM coach_profiles WHERE user_id = ANY($1::uuid[])', [coachIds]);
-      await database.query('DELETE FROM member_profiles WHERE user_id = ANY($1::uuid[])', [allMembers]);
-      await database.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [allUsers]);
-      await new Promise((resolve) => server.close(resolve));
-      await database.end();
     }
   });

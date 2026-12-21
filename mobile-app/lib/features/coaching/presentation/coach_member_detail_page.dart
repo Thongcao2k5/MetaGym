@@ -471,7 +471,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       if (mounted) await _load();
       return;
     }
-    showCoachingSnackBar(
+    showCoachingWarning(
       context,
       'Mục Giáo án tập luyện khả dụng khi kết nối tài khoản Coach.',
     );
@@ -494,7 +494,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       if (mounted) await _load();
       return;
     }
-    showCoachingSnackBar(
+    showCoachingWarning(
       context,
       'Mục Thực đơn dinh dưỡng khả dụng khi kết nối máy chủ.',
     );
@@ -546,11 +546,11 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
         return;
       } on ApiException catch (error) {
         if (!mounted) return;
-        showCoachingSnackBar(context, error.message);
+        showCoachingError(context, error.message);
         return;
       } catch (_) {
         if (!mounted) return;
-        showCoachingSnackBar(
+        showCoachingError(
           context,
           'Không mở được cuộc trò chuyện với hội viên.',
         );
@@ -563,7 +563,7 @@ class _CoachMemberDetailPageState extends State<CoachMemberDetailPage> {
       await router.push<void>('/coach/features/messages');
       return;
     }
-    showCoachingSnackBar(
+    showCoachingWarning(
       context,
       'Mục Tin nhắn khả dụng khi đăng nhập phiên Coach.',
     );

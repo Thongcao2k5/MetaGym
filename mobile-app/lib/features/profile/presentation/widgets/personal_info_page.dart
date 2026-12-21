@@ -95,6 +95,10 @@ class _PersonalInfoDetailPageState extends State<PersonalInfoDetailPage> {
     super.dispose();
   }
 
+  bool get _avatarRemovedPending =>
+      widget.avatarBytes != null && _avatar == null;
+  bool get _avatarEditedPending => !identical(_avatar, widget.avatarBytes);
+
   Future<void> _openAvatarActionSheet() async {
     final action = await showProfileAvatarPickerSheet(
       context,
@@ -109,7 +113,6 @@ class _PersonalInfoDetailPageState extends State<PersonalInfoDetailPage> {
         await _handleGalleryUpload();
       case ProfileAvatarAction.remove:
         setState(() => _avatar = null);
-        widget.onShowToast('Đã gỡ ảnh đại diện hiện tại');
     }
   }
 
@@ -422,6 +425,70 @@ class _PersonalInfoDetailPageState extends State<PersonalInfoDetailPage> {
                     ),
                   ],
                 ),
+                if (_avatarEditedPending) ...[
+                  const SizedBox(height: 10),
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      key: const Key('personal-info-avatar-unsaved-note'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.warning.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                        border: Border.all(
+                          color: colors.warning.withValues(alpha: 0.42),
+                        ),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: colors.warning,
+                          ),
+                          Text(
+                            _avatarRemovedPending
+                                ? 'Ảnh mặc định · Chưa lưu thay đổi'
+                                : 'Ảnh mới · Chưa lưu thay đổi',
+                            style: TextStyle(
+                              color: colors.warning,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextButton(
+                            key: const Key('personal-info-avatar-undo-btn'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              foregroundColor: colors.textPrimary,
+                            ),
+                            onPressed: () => setState(
+                              () => _avatar = widget.avatarBytes,
+                            ),
+                            child: const Text(
+                              'Hoàn tác',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

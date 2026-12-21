@@ -42,9 +42,9 @@ import 'package:meta_gym_app/features/progress/presentation/member_measurement_p
 import 'package:meta_gym_app/features/progress/presentation/member_photo_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/member_nutrition_page.dart';
-import 'package:meta_gym_app/features/workbench/flow_action.dart';
-import 'package:meta_gym_app/features/workbench/flow_workbench_page.dart';
-import 'package:meta_gym_app/features/workbench/flow_workbench_config.dart';
+import 'package:meta_gym_app/dev/workbench/flow_action.dart';
+import 'package:meta_gym_app/dev/workbench/flow_workbench_page.dart';
+import 'package:meta_gym_app/dev/workbench/flow_workbench_config.dart';
 
 abstract final class AppRoutes {
   static const loading = '/loading';
@@ -370,16 +370,18 @@ GoRouter createAppRouter({
                 : throw StateError('Thiếu trang Coach: ${destination.path}'),
           ),
         ),
-      GoRoute(
-        path: AppRoutes.memberWorkbench,
-        builder: (context, state) =>
-            const FlowWorkbenchPage(role: FlowRole.member),
-      ),
-      GoRoute(
-        path: AppRoutes.coachWorkbench,
-        builder: (context, state) =>
-            const FlowWorkbenchPage(role: FlowRole.coach),
-      ),
+      if (FlowWorkbenchConfig.enabled)
+        GoRoute(
+          path: AppRoutes.memberWorkbench,
+          builder: (context, state) =>
+              const FlowWorkbenchPage(role: FlowRole.member),
+        ),
+      if (FlowWorkbenchConfig.enabled)
+        GoRoute(
+          path: AppRoutes.coachWorkbench,
+          builder: (context, state) =>
+              const FlowWorkbenchPage(role: FlowRole.coach),
+        ),
       GoRoute(
         path: AppRoutes.adminHome,
         pageBuilder: (context, state) => _smoothAuthTransitionPage(

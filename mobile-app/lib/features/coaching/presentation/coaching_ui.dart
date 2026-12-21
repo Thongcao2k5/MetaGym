@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:intl/intl.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
@@ -756,30 +757,14 @@ class CoachingSecondaryButton extends StatelessWidget {
   }
 }
 
-void showCoachingSnackBar(BuildContext context, String message) {
-  final colors = MetaGymColors.of(context);
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontFamily: MetaGymTheme.fontFamily,
-            fontFamilyFallback: MetaGymTheme.fontFamilyFallback,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        backgroundColor: colors.overlayGlass,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
-          side: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
-        ),
-      ),
-    );
-}
+void showCoachingSnackBar(BuildContext context, String message) =>
+    MetaNotice.show(context, message, tone: NoticeTone.success);
+
+void showCoachingError(BuildContext context, String message) =>
+    MetaNotice.show(context, message, tone: NoticeTone.error);
+
+void showCoachingWarning(BuildContext context, String message) =>
+    MetaNotice.show(context, message, tone: NoticeTone.warning);
 
 class CoachingErrorBanner extends StatelessWidget {
   const CoachingErrorBanner({required this.message, super.key});

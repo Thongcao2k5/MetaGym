@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { reconcileMembershipLifecycles } from '../src/services/membership-lifecycle.js';
+import { reconcileMembershipLifecycles } from '../src/modules/memberships/membership-lifecycle.js';
 
 test('membership reconciliation coalesces concurrent calls and throttles repeats', async () => {
   let connections = 0;

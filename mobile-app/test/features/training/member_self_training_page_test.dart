@@ -219,12 +219,54 @@ void main() {
     await tester.tap(find.text('Lưu kế hoạch'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Nhập đầy đủ tên bài tập, số set (1–99) và số rep.'),
-      findsOneWidget,
-    );
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.text('Nhập số set (1–99).'), findsOneWidget);
+    expect(find.text('Nhập số rep.'), findsOneWidget);
     expect(api.saveCalls, 0);
   });
+
+  testWidgets(
+    'validates missing title, time, and exercises inline without SnackBar',
+    (tester) async {
+      SelfTrainingIconStore.clearMemoryCache();
+      tester.view.physicalSize = const Size(360, 792);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        SelfTrainingIconStore.clearMemoryCache();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final api = _FakeSelfTrainingApi();
+      await tester.pumpWidget(
+        MaterialApp(home: MemberSelfTrainingPage(api: api)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Lên lịch tập'));
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Lưu kế hoạch'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Lưu kế hoạch'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lưu kế hoạch'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.text('Nhập tên buổi tập.'), findsOneWidget);
+      expect(find.byKey(const Key('self-training-time-error')), findsOneWidget);
+      expect(
+        find.byKey(const Key('self-training-exercises-error')),
+        findsOneWidget,
+      );
+      expect(api.saveCalls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'allows scheduling multiple sessions on the same day via the bottom CTA',

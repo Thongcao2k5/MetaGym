@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:meta_gym_app/core/network/metagym_realtime.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/features/auth/domain/auth_models.dart';
@@ -66,8 +67,12 @@ class _IncomingCallListenerState extends State<IncomingCallListener> {
       } on ProviderNotFoundException {
         // Fallback when running without NotificationsController in isolated harnesses.
       }
-      ScaffoldMessenger.maybeOf(context)
-          ?.showSnackBar(const SnackBar(content: Text('Bạn có tin nhắn mới.')));
+      MetaNotice.show(
+        context,
+        'Bạn có tin nhắn mới.',
+        overlay: navigator.overlay,
+        dismissible: true,
+      );
     });
     _syncTimer();
   }

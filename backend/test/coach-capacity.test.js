@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { canFitCoachSessions, isCoachScheduleConfigured } from '../src/services/coach-capacity.js';
+import { canFitCoachSessions, isCoachScheduleConfigured } from '../src/modules/coaching/coach-capacity.js';
 
 const monday = '2026-11-16';
 const tuesday = '2026-11-17';

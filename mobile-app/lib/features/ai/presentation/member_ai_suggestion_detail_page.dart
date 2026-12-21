@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -9,23 +10,56 @@ import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 
 enum MemberAiSuggestionAction { requestEdit }
 
+class AiWorkoutSaveResult {
+  const AiWorkoutSaveResult({
+    required this.date,
+    this.alreadyExists = false,
+  });
+
+  final String date;
+  final bool alreadyExists;
+}
+
+class AiMealSaveResult {
+  const AiMealSaveResult({
+    required this.date,
+    this.alreadyExists = false,
+    this.mealCount = 0,
+  });
+
+  final String date;
+  final bool alreadyExists;
+  final int mealCount;
+}
+
 class MemberAiSuggestionDetailPage extends StatefulWidget {
   const MemberAiSuggestionDetailPage({
+    this.notice,
     this.workoutSuggestion,
     this.mealSuggestion,
     this.initialSavedWorkoutDate,
+    this.initialWorkoutSave,
     this.initialMealSaved = false,
+    this.initialMealSave,
     this.onSaveWorkout,
     this.onSaveMeal,
+    this.onViewWorkout,
+    this.onViewMeal,
     super.key,
   }) : assert(workoutSuggestion != null || mealSuggestion != null);
 
+  final NoticeAnchor? notice;
   final AiWorkoutSuggestion? workoutSuggestion;
   final AiMealSuggestion? mealSuggestion;
   final String? initialSavedWorkoutDate;
+  final AiWorkoutSaveResult? initialWorkoutSave;
   final bool initialMealSaved;
-  final Future<String?> Function(BuildContext context)? onSaveWorkout;
-  final Future<bool> Function(BuildContext context)? onSaveMeal;
+  final AiMealSaveResult? initialMealSave;
+  final Future<AiWorkoutSaveResult?> Function(BuildContext context)?
+  onSaveWorkout;
+  final Future<AiMealSaveResult?> Function(BuildContext context)? onSaveMeal;
+  final void Function(BuildContext context, String dateIso)? onViewWorkout;
+  final void Function(BuildContext context, String dateIso)? onViewMeal;
 
   @override
   State<MemberAiSuggestionDetailPage> createState() =>
@@ -34,13 +68,26 @@ class MemberAiSuggestionDetailPage extends StatefulWidget {
 
 class _MemberAiSuggestionDetailPageState
     extends State<MemberAiSuggestionDetailPage> {
-  late String? _savedWorkoutDate = widget.initialSavedWorkoutDate;
-  late bool _mealSaved = widget.initialMealSaved;
+  late AiWorkoutSaveResult? _workoutSave =
+      widget.initialWorkoutSave ??
+      (widget.initialSavedWorkoutDate != null
+          ? AiWorkoutSaveResult(date: widget.initialSavedWorkoutDate!)
+          : null);
+  late AiMealSaveResult? _mealSave =
+      widget.initialMealSave ??
+      (widget.initialMealSaved
+          ? AiMealSaveResult(
+              date: '',
+              mealCount: widget.mealSuggestion?.meals.length ?? 0,
+            )
+          : null);
   bool _saving = false;
 
   bool get _isWorkout => widget.workoutSuggestion != null;
+  String? get _savedWorkoutDate => _workoutSave?.date;
+  bool get _mealSaved => _mealSave != null;
 
-  bool get _isSaved => _isWorkout ? _savedWorkoutDate != null : _mealSaved;
+  bool get _isSaved => _isWorkout ? _workoutSave != null : _mealSave != null;
 
   String get _title => _isWorkout
       ? widget.workoutSuggestion!.title
@@ -58,14 +105,14 @@ class _MemberAiSuggestionDetailPageState
     setState(() => _saving = true);
     try {
       if (_isWorkout) {
-        final savedDate = await widget.onSaveWorkout?.call(context);
-        if (mounted && savedDate != null) {
-          setState(() => _savedWorkoutDate = savedDate);
+        final saved = await widget.onSaveWorkout?.call(context);
+        if (mounted && saved != null) {
+          setState(() => _workoutSave = saved);
         }
       } else {
-        final saved = await widget.onSaveMeal?.call(context) ?? false;
-        if (mounted && saved) {
-          setState(() => _mealSaved = true);
+        final saved = await widget.onSaveMeal?.call(context);
+        if (mounted && saved != null) {
+          setState(() => _mealSave = saved);
         }
       }
     } finally {
@@ -137,7 +184,7 @@ class _MemberAiSuggestionDetailPageState
             ),
           ],
         ),
-        bottomNavigationBar: _buildBottomDock(colors, gutter: gutter),
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [if (widget.notice != null) widget.notice!.slot(), _buildBottomDock(colors, gutter: gutter)]),
       ),
     );
   }
@@ -185,10 +232,27 @@ class _MemberAiSuggestionDetailPageState
         ? (isLight ? colors.primaryText : MetaGymTheme.primary)
         : colors.success;
     final pillLabel = _isWorkout
-        ? (_savedWorkoutDate != null
-              ? 'Đã lưu vào lịch'
+        ? (_workoutSave != null
+              ? (_workoutSave!.alreadyExists
+                    ? 'Đã có trong lịch'
+                    : 'Đã thêm vào lịch')
               : 'Đề xuất AI cá nhân')
-        : (_mealSaved ? 'Đã lưu hôm nay' : 'Đề xuất AI cá nhân');
+        : (_mealSave != null
+              ? (_mealSave!.alreadyExists
+                    ? 'Đã có trong nhật ký'
+                    : 'Đã lưu hôm nay')
+              : 'Đề xuất AI cá nhân');
+    final savedBannerText = _isWorkout
+        ? (_workoutSave == null
+              ? null
+              : _workoutSave!.alreadyExists
+              ? 'Buổi tập đã có trong lịch ngày ${_workoutSave!.date}. Không thêm bản trùng.'
+              : 'Đã thêm "$_title" vào lịch tập ngày ${_workoutSave!.date}.')
+        : (_mealSave == null
+              ? null
+              : _mealSave!.alreadyExists
+              ? 'Các bữa ăn từ thẻ này đã có trong nhật ký hôm nay. Không thêm bản trùng.'
+              : 'Đã lưu ${_mealSave!.mealCount} bữa ăn vào nhật ký dinh dưỡng hôm nay.');
     final totalSets = workout?.exercises.fold<int>(0, (s, e) => s + e.sets) ?? 0;
 
     return MetaGymHeroGlassCard(
@@ -237,6 +301,104 @@ class _MemberAiSuggestionDetailPageState
             ),
           ),
           const SizedBox(height: 12),
+          if (savedBannerText != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Container(
+                key: const Key('ai-suggestion-saved-banner'),
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.success.withValues(alpha: isLight ? 0.12 : 0.16),
+                  borderRadius: BorderRadius.circular(MetaGymTheme.radiusInput),
+                  border: Border.all(
+                    color: colors.success.withValues(alpha: 0.42),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                            color: colors.success,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            savedBannerText,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if ((_isWorkout && widget.onViewWorkout != null) ||
+                        (!_isWorkout &&
+                            widget.onViewMeal != null &&
+                            _mealSave!.date.isNotEmpty)) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        key: Key(
+                          _isWorkout
+                              ? 'ai-view-workout-schedule-btn'
+                              : 'ai-view-nutrition-btn',
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          foregroundColor: colors.success,
+                          side: BorderSide(
+                            color: colors.success.withValues(alpha: 0.55),
+                          ),
+                          backgroundColor: colors.metricPanelBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              MetaGymTheme.radiusInput,
+                            ),
+                          ),
+                        ),
+                        onPressed: () {
+                          if (_isWorkout) {
+                            widget.onViewWorkout?.call(
+                              context,
+                              _workoutSave!.date,
+                            );
+                          } else {
+                            widget.onViewMeal?.call(context, _mealSave!.date);
+                          }
+                        },
+                        icon: Icon(
+                          _isWorkout
+                              ? Icons.calendar_today_rounded
+                              : Icons.restaurant_menu_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          _isWorkout ? 'Xem lịch tập' : 'Xem dinh dưỡng',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (_isWorkout)
             Row(
               children: [

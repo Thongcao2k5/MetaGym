@@ -14,8 +14,14 @@ import 'package:meta_gym_app/features/membership/presentation/membership_page.da
 import 'package:provider/provider.dart';
 
 class _FakeMembershipService implements MembershipService {
+  _FakeMembershipService({this.emptyPlans = false});
+
+  final bool emptyPlans;
+
   @override
-  Future<List<MembershipPlan>> getPlans() async => const [
+  Future<List<MembershipPlan>> getPlans() async => emptyPlans
+      ? const []
+      : const [
     MembershipPlan(
       id: 'plan-1m',
       name: 'Gói 1 Tháng',
@@ -434,6 +440,116 @@ void main() {
           );
         }
       }
+    },
+  );
+
+  testWidgets(
+    '1.18 missing MembershipController shows selected badge and inline reason on voucher card without SnackBar',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 792);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final loyaltyCtrl = LoyaltyController(_FakeLoyaltyService());
+      await loyaltyCtrl.loadAll();
+      addTearDown(loyaltyCtrl.dispose);
+      final redeemResult = await loyaltyCtrl.redeem(
+        loyaltyCtrl.rewards.firstWhere((r) => !r.requiresStaffConfirm),
+      );
+      expect(redeemResult, isNotNull);
+      final voucher = redeemResult!.redemption;
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<LoyaltyController>.value(
+          value: loyaltyCtrl,
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const LoyaltyMyRewardsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(ValueKey<String>('loyalty-use-voucher-${voucher.id}')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(loyaltyCtrl.selectedCheckoutVoucher?.id, voucher.id);
+      expect(
+        find.byKey(ValueKey<String>('loyalty-voucher-selected-${voucher.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey<String>('loyalty-voucher-feedback-${voucher.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Đã ghi nhận chọn voucher cho lần thanh toán tới'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    '1.19 empty plans shows inline reason and retry guidance on voucher card without SnackBar',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 792);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final membershipCtrl = MembershipController(
+        _FakeMembershipService(emptyPlans: true),
+      );
+      final loyaltyCtrl = LoyaltyController(_FakeLoyaltyService());
+      await loyaltyCtrl.loadAll();
+      addTearDown(membershipCtrl.dispose);
+      addTearDown(loyaltyCtrl.dispose);
+      final redeemResult = await loyaltyCtrl.redeem(
+        loyaltyCtrl.rewards.firstWhere((r) => !r.requiresStaffConfirm),
+      );
+      expect(redeemResult, isNotNull);
+      final voucher = redeemResult!.redemption;
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<MembershipController>.value(
+              value: membershipCtrl,
+            ),
+            ChangeNotifierProvider<LoyaltyController>.value(
+              value: loyaltyCtrl,
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const LoyaltyMyRewardsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(ValueKey<String>('loyalty-use-voucher-${voucher.id}')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SnackBar), findsNothing);
+      expect(
+        find.byKey(ValueKey<String>('loyalty-voucher-selected-${voucher.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey<String>('loyalty-voucher-feedback-${voucher.id}')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Hiện chưa có gói tập khả dụng'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
@@ -45,8 +46,9 @@ class CoachAiPlanResultPage extends StatefulWidget {
 }
 
 class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
+  final _notice = NoticeAnchor();
   Map<String, dynamic>? _data;
-  bool _loading = true, _busy = false;
+  bool _loading = true, _busy = false, _justSavedDraft = false;
   String? _error;
   String? _publishIdempotencyKey;
   String? _publishKeyToken;
@@ -84,9 +86,13 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
     try {
       final data = await _api.get(widget.resultId);
       if (mounted) {
+        final nextStatus = (data['status'] as String? ?? 'OPEN').toUpperCase();
         setState(() {
           _data = data;
           _error = null;
+          if (nextStatus != 'OPEN' && nextStatus != 'DRAFT') {
+            _justSavedDraft = false;
+          }
         });
       }
     } on ApiException catch (e) {
@@ -153,6 +159,7 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
   }
 
   Future<void> _saveProposal() async {
+    _notice.clear();
     if (_busy || !_isProposal) return;
     final data = _data!;
     final replace = data['hasExistingDraft'] == true;
@@ -189,24 +196,18 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
         replaceExisting: replace,
       );
       if (!mounted) return;
-      setState(() => _data = saved);
+      setState(() {
+        _data = saved;
+        _justSavedDraft = true;
+      });
       _invalidateWeeklyCache();
       _notifyParentDraftState();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã lưu bản nháp. Học viên chưa nhận giáo án.'),
-        ),
-      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              e is ApiException
-                  ? e.message
-                  : 'Chưa lưu được bản nháp. Hãy thử lại.',
-            ),
-          ),
+        _notice.show(
+          e is ApiException
+              ? e.message
+              : 'Chưa lưu được bản nháp. Hãy thử lại.',
         );
       }
     } finally {
@@ -576,15 +577,20 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
         CoachingPillTone.neutral,
         Icons.auto_awesome,
       ),
+      'EDITING' => (
+        'Đã chỉnh • Chưa lưu',
+        CoachingPillTone.amber,
+        Icons.edit_outlined,
+      ),
       'SUPERSEDED' => (
         'Bản nháp cũ • Đã thay thế',
         CoachingPillTone.neutral,
         Icons.history_rounded,
       ),
       _ => (
-        'Chưa gửi • Chỉ Coach xem được',
+        'Đã lưu nháp · Chưa gửi học viên',
         CoachingPillTone.amber,
-        Icons.edit_outlined,
+        Icons.check_circle_outline_rounded,
       ),
     };
 
@@ -618,10 +624,16 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                   ),
                 ],
               ),
-              CoachingPill(
-                label: statusLabel,
-                tone: statusTone,
-                icon: statusIcon,
+              Semantics(
+                liveRegion: _justSavedDraft,
+                child: KeyedSubtree(
+                  key: const Key('coach-ai-draft-status-pill'),
+                  child: CoachingPill(
+                    label: statusLabel,
+                    tone: statusTone,
+                    icon: statusIcon,
+                  ),
+                ),
               ),
               if (weekStart.isNotEmpty)
                 CoachingPill(
@@ -731,15 +743,14 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
   }
 
   Future<void> _openSourceUrl(BuildContext context, Uri uri) async {
+    _notice.clear();
     try {
       if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
     } catch (_) {
       // Keep UI stable if launching external browser fails.
     }
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không mở được nguồn tham khảo.')),
-      );
+      _notice.show('Không mở được nguồn tham khảo.');
     }
   }
 
@@ -791,6 +802,7 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                 ),
                 child: AiFormattedContent(
                   text: cleanSummary,
+                  notice: _notice,
                   textColor: colors.textPrimary,
                   allowedSourceUrls: allowedUrls,
                 ),
@@ -988,6 +1000,17 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
       value: isLight ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: colors.canvas,
+        // Keep the background behind the actions, but reserve their height for inline feedback.
+        extendBody: true,
+        bottomNavigationBar: showBottomBar
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _notice.slot(),
+                  _buildBottomBar(colors, data, gutter: gutter),
+                ],
+              )
+            : null,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -1002,6 +1025,7 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                     training: training,
                     gutter: gutter,
                   ),
+                  if (!showBottomBar) _notice.slot(),
                   Expanded(
                     child: _loading && data == null
                         ? ListView(
@@ -1142,13 +1166,6 @@ class _CoachAiPlanResultPageState extends State<CoachAiPlanResultPage> {
                 ],
               ),
             ),
-            if (showBottomBar)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _buildBottomBar(colors, data, gutter: gutter),
-              ),
           ],
         ),
       ),

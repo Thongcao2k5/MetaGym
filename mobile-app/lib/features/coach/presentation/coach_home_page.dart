@@ -587,7 +587,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
     );
     final api = _tryReadProvider<ApiClient>(context);
     if (notificationsCtrl == null && (api == null || !_snapshot.hasLiveApi)) {
-      showCoachingSnackBar(
+      showCoachingWarning(
         context,
         'Thông báo Coach đồng bộ trực tiếp khi kết nối máy chủ.',
       );
@@ -682,7 +682,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
         _tryReadProvider<SessionController>(context)?.user?.id ?? '';
     final api = _tryReadProvider<ApiClient>(context);
     if (api == null || coachId.isEmpty) {
-      showCoachingSnackBar(context, 'Chưa có thông tin tài khoản Coach.');
+      showCoachingWarning(context, 'Chưa có thông tin tài khoản Coach.');
       return;
     }
     await Navigator.of(context).push<void>(
@@ -722,10 +722,10 @@ class _CoachHomePageState extends State<CoachHomePage> {
         }
       }
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(context, 'Không cập nhật được trạng thái ca dạy.');
+        showCoachingError(context, 'Không cập nhật được trạng thái ca dạy.');
       }
     } finally {
       if (mounted) setState(() => _isMutating = false);
@@ -772,9 +772,9 @@ class _CoachHomePageState extends State<CoachHomePage> {
         if (mounted) showCoachingSnackBar(context, 'Đã hủy buổi dạy.');
       }
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
-      if (mounted) showCoachingSnackBar(context, 'Không thể hủy buổi dạy.');
+      if (mounted) showCoachingError(context, 'Không thể hủy buổi dạy.');
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -782,7 +782,7 @@ class _CoachHomePageState extends State<CoachHomePage> {
 
   Future<void> _saveWeeklyWorkdays(Set<int> weekdays) async {
     if (weekdays.length < 6) {
-      showCoachingSnackBar(
+      showCoachingWarning(
         context,
         'Cần chọn tối thiểu 6 ngày làm việc mỗi tuần.',
       );
@@ -826,10 +826,10 @@ class _CoachHomePageState extends State<CoachHomePage> {
         }
       }
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(context, 'Không lưu được lịch làm việc.');
+        showCoachingError(context, 'Không lưu được lịch làm việc.');
       }
     } finally {
       if (mounted) setState(() => _isMutating = false);
@@ -967,10 +967,10 @@ class _CoachHomePageState extends State<CoachHomePage> {
       );
       if (mounted) await _loadCoachData();
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(
+        showCoachingError(
           context,
           'Không mở được cuộc trò chuyện với hội viên.',
         );

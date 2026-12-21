@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareMeal, vietnamDate } from '../src/routes/member-nutrition.routes.js';
+import { compareMeal, vietnamDate } from '../src/modules/nutrition/member-nutrition.routes.js';
 
 const plan = { items: [
   { day: 1, meal: 'BREAKFAST', foodId: 'rice', foodName: 'Rice', grams: 100 },

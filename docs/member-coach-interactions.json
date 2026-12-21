@@ -8020,7 +8020,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 121,
       "control": "TextButton",
       "category": "CTA / form / dialog",
@@ -8034,7 +8034,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 129,
       "control": "FilledButton",
       "category": "CTA / form / dialog",
@@ -8048,7 +8048,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 238,
       "control": "MetaGymCircleIconButton",
       "category": "AppBar / icon / back",
@@ -8062,7 +8062,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 403,
       "control": "CoachingSecondaryButton",
       "category": "CTA / form / dialog",
@@ -8079,7 +8079,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 411,
       "control": "CoachingPrimaryButton",
       "category": "CTA / form / dialog",
@@ -8096,7 +8096,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_editor_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_editor_page.dart",
       "line": 420,
       "control": "CoachingPrimaryButton",
       "category": "CTA / form / dialog",
@@ -8113,7 +8113,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 93,
       "control": "CoachingSecondaryButton",
       "category": "CTA / form / dialog",
@@ -8129,7 +8129,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 113,
       "control": "CoachingGraphiteCard",
       "category": "card / quick action",
@@ -8148,7 +8148,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 289,
       "control": "CoachingSecondaryButton",
       "category": "CTA / form / dialog",
@@ -8164,7 +8164,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 342,
       "control": "CoachingPrimaryButton",
       "category": "CTA / form / dialog",
@@ -8182,7 +8182,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 366,
       "control": "CoachingGraphiteCard",
       "category": "card / quick action",
@@ -8200,7 +8200,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 462,
       "control": "MetaGymCircleIconButton",
       "category": "AppBar / icon / back",
@@ -8214,7 +8214,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_nutrition_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_nutrition_page.dart",
       "line": 485,
       "control": "MetaGymCircleIconButton",
       "category": "AppBar / icon / back",
@@ -8586,7 +8586,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 94,
       "control": "CoachingSecondaryButton",
       "category": "CTA / form / dialog",
@@ -8602,7 +8602,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 114,
       "control": "CoachingGraphiteCard",
       "category": "card / quick action",
@@ -8620,7 +8620,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 317,
       "control": "CoachingSecondaryButton",
       "category": "CTA / form / dialog",
@@ -8636,7 +8636,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 371,
       "control": "CoachingPrimaryButton",
       "category": "CTA / form / dialog",
@@ -8654,7 +8654,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 394,
       "control": "_PlanSummaryCard",
       "category": "card / quick action",
@@ -8670,7 +8670,7 @@
       ]
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 427,
       "control": "CoachingGraphiteCard",
       "category": "card / quick action",
@@ -8685,7 +8685,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 558,
       "control": "MetaGymCircleIconButton",
       "category": "AppBar / icon / back",
@@ -8699,7 +8699,7 @@
       "pageClasses": []
     },
     {
-      "file": "mobile-app/lib/features/training/presentation/coach_training_page.dart",
+      "file": "mobile-app/test/support/legacy/coach_training_page.dart",
       "line": 581,
       "control": "MetaGymCircleIconButton",
       "category": "AppBar / icon / back",

@@ -1,6 +1,6 @@
 # Dữ liệu kiểm thử Coach
 
-Chạy từ `C:\MetaGym\backend`:
+Chạy trong thư mục `backend/` của checkout đang kiểm thử. Kiểm tra `DATABASE_URL` trỏ đến database thử cục bộ trước khi chạy.
 
 ```powershell
 npm run seed:coach:preview
@@ -8,7 +8,7 @@ npm run seed:coach
 npm run verify:coach-data
 ```
 
-Script chỉ chấp nhận PostgreSQL trên localhost. Preview chạy trong transaction rồi rollback; apply thêm dữ liệu vào database được cấu hình trong backend `.env`.
+Script chỉ chấp nhận PostgreSQL trên localhost. Preview chạy trong transaction rồi rollback; apply thêm dữ liệu vào database được chỉ định bởi `DATABASE_URL`.
 
 Coach chính là `coach@metagym.local`, giữ nguyên mật khẩu và hồ sơ. Tài khoản Coach mới `schedule@coachtest.metagym.local` có danh sách học viên/lịch trống để thử thiết lập ban đầu. Mật khẩu tài khoản mới, danh sách học viên và checklist được lưu riêng ngoài Git tại `%USERPROFILE%\Documents\MetaGym-Coach-Test\README.md` và `accounts.json`.
 

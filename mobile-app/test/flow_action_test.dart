@@ -1,8 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:meta_gym_app/features/workbench/flow_action.dart';
-import 'package:meta_gym_app/features/workbench/flow_catalog.dart';
+import 'package:meta_gym_app/dev/workbench/flow_action.dart';
+import 'package:meta_gym_app/dev/workbench/flow_catalog.dart';
 
 void main() {
   test('replaces path parameters and encodes supplied values', () {

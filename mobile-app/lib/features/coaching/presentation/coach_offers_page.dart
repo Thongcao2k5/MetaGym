@@ -341,7 +341,6 @@ class _CoachOffersPageState extends State<CoachOffersPage> {
   });
 
   Future<bool> _openHealthDeclaration({bool checkoutFlow = false}) async {
-    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => MemberHealthDeclarationPage(

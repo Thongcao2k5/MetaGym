@@ -57,7 +57,7 @@ Triển khai tại [`backend/src/modules/communication/ai-playbooks.js`](backend
 - **Quick Prompts 1 chạm:** 4 chip gợi ý cho Hội viên (`Bài tập hôm nay`, `Người mới tập sao?`, `Thực đơn mẫu`, `Tính Protein/ngày`) — chạm là gửi ngay.
 - **Optimistic UI:** Tin nhắn người dùng hiển thị tức thì khi bấm gửi, tự động cuộn mượt.
 - **Hiển thị Markdown (`_FormattedAiContent`):** Tự động render tiêu đề `###` thành chữ đậm cỡ lớn (ẩn dấu `###`) và dòng `> ` thành khối ghi chú có thanh viền cam bên trái (ẩn dấu `>`).
-- **Offline Demo Parity ([`local_demo_interceptor.dart`](mobile-app/lib/core/network/local_demo_interceptor.dart)):** Hỗ trợ đầy đủ Playbook mẫu, `workoutSuggestion` và `mealSuggestion` khi chạy Demo Offline.
+- **Offline Demo Parity ([`local_demo_interceptor.dart`](mobile-app/lib/dev/demo/local_demo_interceptor.dart)):** Hỗ trợ đầy đủ Playbook mẫu, `workoutSuggestion` và `mealSuggestion` khi chạy Demo Offline.
 
 ---
 
@@ -67,7 +67,7 @@ Triển khai tại [`backend/src/modules/communication/ai-playbooks.js`](backend
 |---|---|
 | **Database Migrations** | `database/migrations/0048_ai_workout_suggestions.up.sql`, `.down.sql`, `database/migrations/0049_ai_meal_suggestions.up.sql`, `.down.sql` |
 | **Backend AI** | `backend/src/config/providers.js`, `backend/src/modules/communication/ai-context.js`, `backend/src/modules/communication/ai-policy.js`, `backend/src/modules/communication/ai-playbooks.js`, `backend/src/modules/communication/ai-conversations.routes.js`, `backend/.env.example` |
-| **Flutter App** | `mobile-app/lib/features/ai/data/ai_service.dart`, `mobile-app/lib/features/ai/domain/ai_message.dart`, `mobile-app/lib/features/ai/presentation/ai_messages_page.dart`, `mobile-app/lib/core/network/local_demo_interceptor.dart` |
+| **Flutter App** | `mobile-app/lib/features/ai/data/ai_service.dart`, `mobile-app/lib/features/ai/domain/ai_message.dart`, `mobile-app/lib/features/ai/presentation/ai_messages_page.dart`, `mobile-app/lib/dev/demo/local_demo_interceptor.dart` |
 | **Kiểm thử** | `backend/test/providers.test.js`, `backend/test/gemini-provider.test.js`, `backend/test/ai-context.test.js`, `backend/test/ai-context.postgres.test.js`, `backend/test/ai-policy.test.js`, `backend/test/ai-playbooks.test.js`, `mobile-app/test/features/ai/ai_messages_api_test.dart` |
 | **Tài liệu** | `docs/deployment/ai-integration.md`, `docs/requirements/ai-assistant-rules.md`, `docs/requirements/api-contract.md`, `backend/docs/openapi.yaml`, `docs/deployment/free-cloud-deployment-plan.md` |
 

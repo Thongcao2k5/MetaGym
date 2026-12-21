@@ -372,11 +372,22 @@ test(
     assert.equal(satRowAfterImport.notes, 'Tự nhập');
 
     // --- D3 & D4 assertions: Two independent HTTP clients + open draft + direct current update + legacy NULL ---
-    const futureWeek = getAdjacentWeekStart(resolveCurrentWeekStart(), 2);
-    const futureOtherWeek = getAdjacentWeekStart(resolveCurrentWeekStart(), 3);
+    // /me/active uses the real VN week, independently of the AI clock in D1-D2.
+    const curWeekNow = resolveCurrentWeekStart();
+    const seededPlans = new Map([[week1, planW1], [week2, planW2]]);
+    const [futureWeek, futureOtherWeek] = [2, 3, 4, 5]
+      .map((offset) => getAdjacentWeekStart(curWeekNow, offset))
+      .filter((week) => !seededPlans.has(week));
 
     // Legacy week_start IS NULL vs current week precedence + fallback
-    const curWeekNow = resolveCurrentWeekStart();
+    const currentPlanId = seededPlans.get(curWeekNow) ?? randomUUID();
+    if (!seededPlans.has(curWeekNow)) {
+      await database.query(
+        `INSERT INTO training_plans (id, relationship_id, member_id, coach_id, title, week_start, start_date, end_date, version, status, published_at)
+         VALUES ($1, $2, $3, $4, 'Current VN week', $5::date, $5::date, $5::date + 6, 3, 'ACTIVE', now())`,
+        [currentPlanId, relARich, memberRich, coachA, curWeekNow],
+      );
+    }
     await database.query(
       `INSERT INTO training_plans (id, relationship_id, member_id, coach_id, title, week_start, start_date, end_date, version, status, published_at)
        VALUES ($1, $2, $3, $4, 'Giáo án Legacy NULL D4', NULL, NULL, NULL, 10, 'ACTIVE', now())`,
@@ -389,16 +400,16 @@ test(
     );
     const weekSpecificWins = await callApi(weeklyBase, `/training-plans/me/active`, memberRichToken);
     assert.equal(weekSpecificWins.status, 200);
-    assert.equal(weekSpecificWins.json.data.id, planW1, 'Week-mapped ACTIVE plan must win over legacy NULL row');
+    assert.equal(weekSpecificWins.json.data.id, currentPlanId, 'Week-mapped ACTIVE plan must win over legacy NULL row');
     const explicitEmptyWeek = await callApi(weeklyBase, `/training-plans/me/active?weekStart=${futureWeek}`, memberRichToken);
     assert.equal(explicitEmptyWeek.status, 200);
     assert.equal(explicitEmptyWeek.json.data, null, 'Explicit empty week must not leak legacy NULL plan');
     // Without current-week plan, default /me/active falls back cleanly to legacy NULL plan
-    await database.query(`UPDATE training_plans SET status = 'ARCHIVED', archived_at = now() WHERE id = $1`, [planW1]);
+    await database.query(`UPDATE training_plans SET status = 'ARCHIVED', archived_at = now() WHERE id = $1`, [currentPlanId]);
     const legacyFallbackTraining = await callApi(weeklyBase, `/training-plans/me/active`, memberRichToken);
     assert.equal(legacyFallbackTraining.status, 200);
     assert.equal(legacyFallbackTraining.json.data.id, legacyPlanId, 'Default /me/active falls back to legacy NULL plan when current week has none');
-    await database.query(`UPDATE training_plans SET status = 'ACTIVE', archived_at = NULL WHERE id = $1`, [planW1]);
+    await database.query(`UPDATE training_plans SET status = 'ACTIVE', archived_at = NULL WHERE id = $1`, [currentPlanId]);
 
     // Transferred / ENDED Coach B cannot read bundle (404), and PAUSED Coach B cannot mutate draft (403)
     assert.equal(

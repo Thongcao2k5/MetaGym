@@ -716,7 +716,7 @@ triển khai production vẫn là việc riêng; không đóng các mục đó b
 ### Kết quả agent E2E và hồi quy lỗi khóa tài khoản — 24/10/2026
 
 - Agent kiểm thử báo cáo T23-UI-1 đến T23-UI-4 đạt trên stack riêng `55434`/`3020`/`5175`/`8090`, với chuỗi Admin tạo Coach/gói → Member mua `MOCK_QR` → Coach duyệt/công bố giáo trình → hết hạn/đổi Coach. Báo cáo người dùng dán trong cuộc trò chuyện có UUID và kết quả API/DB; tên ảnh được liệt kê nhưng ảnh gốc của các lượt này chưa có trong repo.
-- T23-UI-5 ban đầu chỉ khóa Member bằng API vì nút Admin thiếu `reason`, nên không tính là UI pass tại thời điểm báo cáo. Đã sửa handler, thêm năm ca hồi quy (đỏ trước sửa, xanh sau sửa), và chạy lại nút **Khóa/Mở** trên Admin Web + PostgreSQL test thật; chi tiết và ảnh tại `tasks/evidence/t23-admin-lock.md`.
+- T23-UI-5 ban đầu chỉ khóa Member bằng API vì nút Admin thiếu `reason`, nên không tính là UI pass tại thời điểm báo cáo. Đã sửa handler, thêm năm ca hồi quy (đỏ trước sửa, xanh sau sửa), và chạy lại nút **Khóa/Mở** trên Admin Web + PostgreSQL test thật; chi tiết và ảnh tại `docs/testing/evidence/t23-admin-lock.md`.
 - Sau sửa: Admin test 5/5 và build đạt; backend 54/54 PostgreSQL (0 skip) cùng `npm run check` đạt; Flutter 138/138 và analyze sạch. Không dùng database demo. Các ô T23-C/D/E ở trên thể hiện kết quả sau lượt hồi quy này, không phải kết quả UI-5 ban đầu.
 
 

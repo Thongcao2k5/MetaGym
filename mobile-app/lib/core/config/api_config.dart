@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
+
 enum AppEnvironment { local, emulator, production }
 
 class ApiConfig {
@@ -6,8 +8,13 @@ class ApiConfig {
   final AppEnvironment environment;
   final Uri baseUrl;
 
+  static const buildEnvironment = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: kDebugMode ? (kIsWeb ? 'local' : 'emulator') : 'production',
+  );
+
   factory ApiConfig.fromEnvironment() {
-    const env = String.fromEnvironment('APP_ENV', defaultValue: 'production');
+    const env = buildEnvironment;
     const override = String.fromEnvironment('API_BASE_URL');
     return ApiConfig.fromValues(
       environment: env,

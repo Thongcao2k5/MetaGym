@@ -1,6 +1,7 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -40,6 +41,7 @@ class MembershipPage extends StatefulWidget {
 
 class _MembershipPageState extends State<MembershipPage> {
   int _metaPoints = 1240;
+  int _paymentReturnSeq = 0;
 
   LoyaltyController? _readLoyalty(BuildContext context) {
     try {
@@ -62,26 +64,73 @@ class _MembershipPageState extends State<MembershipPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      final controller = context.read<MembershipController>();
-      final loyalty = _readLoyalty(context);
       final paymentId = widget.paymentReturnId;
       final method = widget.paymentReturnMethod;
-      if (paymentId != null &&
-          method != null &&
-          await controller.resumeOnlinePayment(paymentId, method: method)) {
-        if (mounted) {
-          await loyalty?.refreshSummaryAndRewards();
-          if (mounted) await _openCheckout(const MembershipCheckoutPage());
-        }
+      if (paymentId != null && method != null) {
+        await _runPaymentReturn(paymentId, method, fallbackLoad: true);
         return;
       }
-      if (mounted) {
-        await Future.wait<void>([
-          controller.load(),
-          if (loyalty != null) loyalty.loadAll(),
-        ]);
-      }
+      final controller = context.read<MembershipController>();
+      final loyalty = _readLoyalty(context);
+      await Future.wait<void>([
+        controller.load(),
+        if (loyalty != null) loyalty.loadAll(),
+      ]);
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant MembershipPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final paymentId = widget.paymentReturnId;
+    final method = widget.paymentReturnMethod;
+    if (paymentId != null &&
+        method != null &&
+        (paymentId != oldWidget.paymentReturnId ||
+            method != oldWidget.paymentReturnMethod)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _runPaymentReturn(paymentId, method, fallbackLoad: true);
+        }
+      });
+    }
+  }
+
+  Future<void> _runPaymentReturn(
+    String paymentId,
+    String method, {
+    required bool fallbackLoad,
+  }) async {
+    final controller = context.read<MembershipController>();
+    final loyalty = _readLoyalty(context);
+    final seq = ++_paymentReturnSeq;
+    final resumed = await controller.resumeOnlinePayment(
+      paymentId,
+      method: method,
+    );
+    if (!mounted || seq != _paymentReturnSeq) return;
+    if (resumed) {
+      await loyalty?.refreshSummaryAndRewards();
+      if (mounted && seq == _paymentReturnSeq) {
+        await _openCheckout(const MembershipCheckoutPage());
+      }
+      return;
+    }
+    if (fallbackLoad && mounted && seq == _paymentReturnSeq) {
+      await Future.wait<void>([
+        controller.load(),
+        if (loyalty != null) loyalty.loadAll(),
+      ]);
+    }
+  }
+
+  Future<void> _retryPaymentReturn() async {
+    final controller = context.read<MembershipController>();
+    if (controller.isLoading || controller.isConfirming) return;
+    final paymentId = controller.failedPaymentReturnId;
+    final method = controller.failedPaymentReturnMethod;
+    if (paymentId == null || method == null) return;
+    await _runPaymentReturn(paymentId, method, fallbackLoad: false);
   }
 
   Future<void> _reviewPurchase(MembershipPlan plan) async {
@@ -153,25 +202,11 @@ class _MembershipPageState extends State<MembershipPage> {
     setState(() {
       _metaPoints = (_metaPoints - reward.costPoints).clamp(0, 999999);
     });
-    final palette = MetaGymTheme.paletteOf(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isLight
-              ? palette.surfaceSolid
-              : const Color(0xFF231C18),
-          content: Text(
-            'Đã đổi "${reward.title}" (-${reward.costPoints} điểm) · Mã: ${reward.voucherPrefix}26',
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      );
+    MetaNotice.show(
+      context,
+      'Đã đổi "${reward.title}" (-${reward.costPoints} điểm) · Mã: ${reward.voucherPrefix}26',
+      tone: NoticeTone.success,
+    );
   }
 
   MembershipPlan? _findMatchingPlan(
@@ -295,8 +330,21 @@ class _MembershipPageState extends State<MembershipPage> {
                             ]);
                           },
                           topBanners: [
-                            if (controller.errorMessage case final error?)
+                            if (controller.paymentReturnError
+                                case final returnError?)
                               MembershipErrorCard(
+                                key: const Key('payment-return-error-card'),
+                                message: returnError,
+                                onRetry:
+                                    (controller.isLoading ||
+                                        controller.isConfirming)
+                                    ? null
+                                    : _retryPaymentReturn,
+                              ),
+                            if (controller.errorMessage case final error?
+                                when error != controller.paymentReturnError)
+                              MembershipErrorCard(
+                                key: const Key('membership-load-error-card'),
                                 message: error,
                                 onRetry: controller.isLoading
                                     ? null
@@ -318,8 +366,21 @@ class _MembershipPageState extends State<MembershipPage> {
                             padding: const EdgeInsets.fromLTRB(16, 2, 16, 36),
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: [
-                              if (controller.errorMessage case final error?)
+                              if (controller.paymentReturnError
+                                  case final returnError?)
                                 MembershipErrorCard(
+                                  key: const Key('payment-return-error-card'),
+                                  message: returnError,
+                                  onRetry:
+                                      (controller.isLoading ||
+                                          controller.isConfirming)
+                                      ? null
+                                      : _retryPaymentReturn,
+                                ),
+                              if (controller.errorMessage case final error?
+                                  when error != controller.paymentReturnError)
+                                MembershipErrorCard(
+                                  key: const Key('membership-load-error-card'),
                                   message: error,
                                   onRetry: controller.isLoading
                                       ? null

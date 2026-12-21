@@ -5,7 +5,7 @@ import 'package:meta_gym_app/features/catalog/domain/catalog_models.dart';
 import 'package:meta_gym_app/features/coaching/domain/coach_member_models.dart';
 import 'package:meta_gym_app/features/training/data/coach_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
-import 'package:meta_gym_app/features/training/presentation/coach_training_page.dart';
+import '../../support/legacy/coach_training_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
 
 void main() {

@@ -63,14 +63,11 @@ Future<void> metaGymFirebaseMessagingBackgroundHandler(RemoteMessage message) as
 class FirebaseFcmPushService implements FcmPushService {
   FirebaseFcmPushService({
     @visibleForTesting this.bypassTestGuard = false,
-    @visibleForTesting Future<void> Function()? initializeFirebase,
-    @visibleForTesting Future<void> Function()? requestPermission,
-    @visibleForTesting Future<String?> Function()? getToken,
-    @visibleForTesting Stream<String>? onTokenRefreshStream,
-  }) : _initializeFirebase = initializeFirebase,
-       _requestPermission = requestPermission,
-       _getToken = getToken,
-       _onTokenRefreshStream = onTokenRefreshStream;
+    @visibleForTesting this._initializeFirebase,
+    @visibleForTesting this._requestPermission,
+    @visibleForTesting this._getToken,
+    @visibleForTesting this._onTokenRefreshStream,
+  });
 
   final bool bypassTestGuard;
   final Future<void> Function()? _initializeFirebase;

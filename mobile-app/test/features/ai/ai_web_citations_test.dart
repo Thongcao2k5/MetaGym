@@ -144,17 +144,32 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final scrollable = find.byType(Scrollable).first;
     final explainTile = find.text('Giải thích AI và nguồn tham khảo');
-    await tester.scrollUntilVisible(explainTile, 250);
+    await tester.scrollUntilVisible(explainTile, 250, scrollable: scrollable);
+    await tester.ensureVisible(explainTile);
+    await tester.pumpAndSettle();
+    if (explainTile.hitTestable().evaluate().isEmpty) {
+      await tester.drag(scrollable, const Offset(0, -180));
+      await tester.pumpAndSettle();
+    }
+    expect(explainTile.hitTestable(), findsOneWidget);
     await tester.tap(explainTile);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+    await tester.drag(scrollable, const Offset(0, -300));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('coach-plan-cited-sources')), findsOneWidget);
     expect(find.text('Nguồn web (tra cứu 2026-12-17):'), findsNothing);
     final sourceLink = find.text('1. Rest Interval Review — 2025-04-15');
+    await tester.ensureVisible(sourceLink);
+    await tester.pumpAndSettle();
+    if (sourceLink.hitTestable().evaluate().isEmpty) {
+      await tester.drag(scrollable, const Offset(0, -180));
+      await tester.pumpAndSettle();
+    }
     expect(sourceLink, findsOneWidget);
+    expect(sourceLink.hitTestable(), findsOneWidget);
     await tester.tap(sourceLink);
     await tester.pumpAndSettle();
     expect(opened, ['https://pubmed.ncbi.nlm.nih.gov/222/']);

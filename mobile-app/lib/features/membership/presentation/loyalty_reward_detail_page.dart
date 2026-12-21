@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:meta_gym_app/core/navigation/meta_gym_navigation.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
@@ -23,6 +24,7 @@ class LoyaltyRewardDetailPage extends StatefulWidget {
 }
 
 class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
+  final _notice = NoticeAnchor();
   String _iconForReward(LoyaltyReward reward) {
     if (reward.code.contains('pt')) return MetaGymIcons.coachPkg1on1;
     if (reward.code.contains('inbody')) return MetaGymIcons.workoutHistory;
@@ -40,13 +42,12 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
   }
 
   Future<void> _confirmRedeem(LoyaltyController controller) async {
+    _notice.clear();
     final result = await controller.redeem(widget.reward);
     if (!mounted) return;
     if (result == null) {
       final msg = controller.errorMessage ?? 'Không thể đổi ưu đãi lúc này.';
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(msg)));
+      _notice.show(msg);
       return;
     }
 
@@ -482,6 +483,7 @@ class _LoyaltyRewardDetailPageState extends State<LoyaltyRewardDetailPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      _notice.slot(),
                       if (!canRedeem)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),

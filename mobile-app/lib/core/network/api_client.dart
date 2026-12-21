@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:meta_gym_app/dev/workbench/flow_workbench_config.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_cache_interceptor.dart';
 import 'package:meta_gym_app/core/network/api_exception.dart';
-import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
+import 'package:meta_gym_app/dev/demo/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/network/offline_mutation_policy.dart';
 import 'package:meta_gym_app/core/storage/api_cache_store.dart';
 import 'package:meta_gym_app/core/storage/offline_mutation_queue.dart';
@@ -23,10 +24,10 @@ class ApiResult<T> {
 }
 
 class ApiClient {
-  static const bool localDemoFromEnvironment = bool.fromEnvironment(
-    'ENABLE_LOCAL_DEMO',
-    defaultValue: false,
-  );
+  static const bool devToolsEnabled = FlowWorkbenchConfig.enabled;
+  static const bool localDemoFromEnvironment =
+      devToolsEnabled &&
+      bool.fromEnvironment('ENABLE_LOCAL_DEMO', defaultValue: false);
 
   factory ApiClient({
     required ApiConfig config,
@@ -40,20 +41,21 @@ class ApiClient {
     bool Function()? isDeviceOffline,
     bool enableOfflineCache = true,
   }) {
+    final useDemo = devToolsEnabled && enableLocalDemoMode;
     final effectiveStore = _resolveCacheStore(
-      enableLocalDemoMode: enableLocalDemoMode,
+      enableLocalDemoMode: useDemo,
       enableOfflineCache: enableOfflineCache,
       override: cacheStore,
     );
     final effectiveQueue = _resolveMutationQueue(
-      enableLocalDemoMode: enableLocalDemoMode,
+      enableLocalDemoMode: useDemo,
       enableOfflineCache: enableOfflineCache,
       override: mutationQueue,
     );
     return ApiClient._(
       _createDio(
         config,
-        enableLocalDemoMode: enableLocalDemoMode,
+        enableLocalDemoMode: useDemo,
         cacheStore: effectiveStore,
         cacheStatus: cacheStatus,
         mutationQueue: effectiveQueue,
@@ -65,7 +67,7 @@ class ApiClient {
       effectiveStore,
       cacheStatus,
       effectiveQueue,
-      isLocalDemoMode: enableLocalDemoMode,
+      isLocalDemoMode: useDemo,
     );
   }
 
@@ -492,7 +494,7 @@ Dio _createDio(
       headers: {Headers.acceptHeader: Headers.jsonContentType},
     ),
   );
-  if (enableLocalDemoMode) {
+  if (ApiClient.devToolsEnabled && enableLocalDemoMode) {
     dio.interceptors.add(LocalDemoInterceptor());
   } else if (cacheStore != null) {
     dio.interceptors.add(

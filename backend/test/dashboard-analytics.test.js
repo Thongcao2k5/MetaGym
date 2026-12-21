@@ -3,7 +3,7 @@ import test from 'node:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 
-import { createDashboardRouter } from '../src/routes/dashboard.routes.js';
+import { createDashboardRouter } from '../src/modules/system/dashboard.routes.js';
 
 const adminId = '11111111-1111-4111-8111-111111111111';
 const secret = 'dashboard-analytics-test-secret-32c';

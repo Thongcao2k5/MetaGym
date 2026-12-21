@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -79,9 +81,17 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
   bool _isSaving = false;
   String? _nameError;
   String? _phoneError;
+  bool _emailCopied = false;
+  Timer? _copyResetTimer;
+  int _copySeq = 0;
+
+  bool get _avatarRemovedPending =>
+      widget.avatarBytes != null && _avatar == null;
+  bool get _avatarEditedPending => !identical(_avatar, widget.avatarBytes);
 
   @override
   void dispose() {
+    _copyResetTimer?.cancel();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
     _bioCtrl.dispose();
@@ -118,7 +128,6 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
         await _handleGalleryUpload();
       case ProfileAvatarAction.remove:
         setState(() => _avatar = null);
-        widget.onShowToast('Đã gỡ ảnh đại diện hiện tại');
     }
   }
 
@@ -206,10 +215,19 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
   Future<void> _copyEmail() async {
     final email = widget.email.trim();
     if (email.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: email));
-    if (mounted) {
-      widget.onShowToast('Đã sao chép email đăng nhập');
+    final seq = ++_copySeq;
+    _copyResetTimer?.cancel();
+    try {
+      await Clipboard.setData(ClipboardData(text: email));
+    } catch (_) {
+      return;
     }
+    if (!mounted || seq != _copySeq) return;
+    setState(() => _emailCopied = true);
+    _copyResetTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted || seq != _copySeq) return;
+      setState(() => _emailCopied = false);
+    });
   }
 
   Future<void> _handleSave() async {
@@ -428,6 +446,70 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                     ),
                   ],
                 ),
+                if (_avatarEditedPending) ...[
+                  const SizedBox(height: 10),
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      key: const Key('coach-account-avatar-unsaved-note'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.warning.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                        border: Border.all(
+                          color: colors.warning.withValues(alpha: 0.42),
+                        ),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: colors.warning,
+                          ),
+                          Text(
+                            _avatarRemovedPending
+                                ? 'Ảnh mặc định · Chưa lưu thay đổi'
+                                : 'Ảnh mới · Chưa lưu thay đổi',
+                            style: TextStyle(
+                              color: colors.warning,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          TextButton(
+                            key: const Key('coach-account-avatar-undo-btn'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              foregroundColor: colors.textPrimary,
+                            ),
+                            onPressed: () => setState(
+                              () => _avatar = widget.avatarBytes,
+                            ),
+                            child: const Text(
+                              'Hoàn tác',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -530,18 +612,56 @@ class _CoachAccountInfoPageState extends State<CoachAccountInfoPage> {
                         ),
                       ),
                       if (widget.email.trim().isNotEmpty)
-                        SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: IconButton(
+                        Semantics(
+                          liveRegion: _emailCopied,
+                          button: true,
+                          label: _emailCopied
+                              ? 'Đã chép email đăng nhập'
+                              : 'Sao chép email',
+                          child: InkWell(
                             key: const Key('coach-account-copy-email-btn'),
-                            tooltip: 'Sao chép email',
-                            onPressed: _copyEmail,
-                            icon: MetaGymSvgIcon(
-                              MetaGymIcons.commonCopy,
-                              size: 18,
-                              color: colors.textSecondary,
-                              fallbackIcon: Icons.copy_rounded,
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _copyEmail,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                child: _emailCopied
+                                    ? Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: colors.success,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            'Đã chép',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              color: colors.success,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : Center(
+                                        child: MetaGymSvgIcon(
+                                          MetaGymIcons.commonCopy,
+                                          size: 18,
+                                          color: colors.textSecondary,
+                                          fallbackIcon: Icons.copy_rounded,
+                                        ),
+                                      ),
+                              ),
                             ),
                           ),
                         ),

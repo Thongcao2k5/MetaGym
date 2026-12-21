@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meta_gym_app/core/config/api_config.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
-import 'package:meta_gym_app/features/ai/presentation/coach_ai_plan_draft_page.dart';
+import '../../support/legacy/coach_ai_plan_draft_page.dart';
 import 'package:meta_gym_app/features/training/domain/weekly_plan_models.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_form_page.dart';
 import 'package:meta_gym_app/features/training/presentation/coach_plan_detail_page.dart';

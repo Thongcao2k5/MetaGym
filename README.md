@@ -20,7 +20,7 @@ Repository: <https://github.com/Thongcao2k5/MetaGym>
 | [`admin-web/`](admin-web/README.md) | Vite (`^8.3.0`), Bootstrap 5 (`^5.3.8`), Chart.js (`^4.5.1`), QRCode | Trang quản trị **Admin** (quản lý người dùng, gói tập, thanh toán, thiết bị, bài tập, in mã QR check-in). |
 | [`landing-web/`](landing-web/) | Vite + HTML/CSS/JS | Trang giới thiệu thương hiệu, bảng giá và thông tin phòng tập **Meta Gym**. |
 | [`backend/`](backend/package.json) | Node.js (`>= 22`), Express 5, PostgreSQL (`pg`), Zod, JWT, Sharp, LiveKit SDK | REST API nghiệp vụ, xác thực/phân quyền RBAC, xử lý ảnh và kết nối dịch vụ ngoài. |
-| [`database/`](database/README.md) | PostgreSQL 17+ (`citext`, `btree_gist`) | Migrations (`0001`–`0033`), baseline/demo seeds và `schema_assertions.sql`. |
+| [`database/`](database/README.md) | PostgreSQL 17+ (`citext`, `btree_gist`) | Migrations (`0001`–`0059`), baseline/demo seeds và `schema_assertions.sql`. |
 | [`design-system/`](design-system/meta-gym/MASTER.md) & [`DESIGN.md`](DESIGN.md) | Futuristic Performance Glass | Hệ thống thiết kế, token màu/font (`Be Vietnam Pro`), preview studio, thư viện SVG & adapter cho Flutter/Bootstrap 5. |
 | [`docs/`](docs/README.md) | Markdown & SQL | Đặc tả yêu cầu, hợp đồng API, kiến trúc và kế hoạch triển khai Cloud Free. |
 
@@ -46,7 +46,7 @@ MetaGym/
 
 ### 1. Chuẩn bị Database (PostgreSQL)
 
-Tạo một database trống (hỗ trợ PostgreSQL 17+ với extension `citext` và `btree_gist`), sau đó chạy toàn bộ migration (`0001` → `0028`) theo hướng dẫn chi tiết tại [database/README.md](database/README.md):
+Tạo một database trống (hỗ trợ PostgreSQL 17+ với extension `citext` và `btree_gist`), sau đó chạy toàn bộ migration (`0001` → `0059`) theo hướng dẫn chi tiết tại [database/README.md](database/README.md):
 
 ```powershell
 $env:DATABASE_URL = 'postgresql://postgres:password@localhost:5432/meta_gym'
@@ -56,7 +56,7 @@ Get-ChildItem database/migrations/*.up.sql |
   ForEach-Object { psql $env:DATABASE_URL -v ON_ERROR_STOP=1 -f $_.FullName }
 ```
 
-Chạy baseline seed và (tùy chọn) demo seed cho môi trường `development`/`test` (tài khoản mẫu `admin@metagym.local`, `coach@metagym.local`, `member@metagym.local` xem trong [database/README.md](database/README.md#L92-L115)).
+Chạy baseline seed và (tùy chọn) demo seed cho môi trường `development`/`test` (tài khoản mẫu `admin@metagym.local`, `coach@metagym.local`, `member@metagym.local` xem trong [database/README.md](database/README.md#demo-seed-chỉ-developmenttest)).
 
 ### 2. Chạy Backend (`http://localhost:3000`)
 

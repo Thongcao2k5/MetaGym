@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 
 import 'package:flutter/services.dart';
 
@@ -123,9 +124,11 @@ class _AiMessagesViewState extends State<AiMessagesView> {
   List<AiMessage> _messages = const [];
   final _savedPlanTitles = <String, String>{};
   final _savedPlanStatuses = <String, String>{};
-  final Map<String, String> _savedWorkouts = <String, String>{};
+  final Map<String, AiWorkoutSaveResult> _savedWorkouts =
+      <String, AiWorkoutSaveResult>{};
   String? _savingWorkoutMessageId;
-  final Set<String> _savedMeals = <String>{};
+  final Map<String, AiMealSaveResult> _savedMeals =
+      <String, AiMealSaveResult>{};
   final Map<String, ({String date, int count})> _mealSaveProgress = {};
   String? _savingMealMessageId;
   bool _loading = true;
@@ -1187,23 +1190,66 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     _focusNode.requestFocus();
   }
 
+  void _openSavedWorkoutCalendar(
+    String dateIso, {
+    BuildContext? hostContext,
+  }) {
+    final apiClient = optionalProvider<ApiClient>(context);
+    if (apiClient == null) return;
+    final page = MetaGymPageRoute<void>(
+      builder: (_) => MemberSelfTrainingPage(
+        api: MemberSelfTrainingApi(apiClient),
+        initialDate: DateTime.parse(dateIso),
+      ),
+    );
+    if (hostContext != null && hostContext.mounted) {
+      Navigator.of(hostContext).pushReplacement(page);
+    } else {
+      MetaGymNavigation.pushOnce(context, page);
+    }
+  }
+
+  void _openSavedNutritionJournal(
+    String dateIso, {
+    BuildContext? hostContext,
+  }) {
+    final apiClient = optionalProvider<ApiClient>(context);
+    if (apiClient == null) return;
+    final page = MetaGymPageRoute<void>(
+      builder: (_) => NutritionTrackingPage(
+        api: NutritionTrackingApi(apiClient),
+        initialDate: DateTime.parse(dateIso),
+      ),
+    );
+    if (hostContext != null && hostContext.mounted) {
+      Navigator.of(hostContext).pushReplacement(page);
+    } else {
+      MetaGymNavigation.pushOnce(context, page);
+    }
+  }
+
   Future<void> _openWorkoutSuggestionDetail(
     AiMessage message,
     AiWorkoutSuggestion suggestion,
   ) async {
     _focusNode.unfocus();
+    final notice = NoticeAnchor();
     final action =
         await MetaGymNavigation.pushOnce<MemberAiSuggestionAction>(
           context,
           MetaGymPageRoute<MemberAiSuggestionAction>(
             builder: (_) => MemberAiSuggestionDetailPage(
+              notice: notice,
               workoutSuggestion: suggestion,
-              initialSavedWorkoutDate: _savedWorkouts[message.id],
+              initialWorkoutSave: _savedWorkouts[message.id],
               onSaveWorkout: (detailCtx) => _addWorkoutToSelfTraining(
                 message,
                 suggestion,
+                notice: notice,
                 hostContext: detailCtx,
               ),
+              onViewWorkout: (detailCtx, dateIso) =>
+                  _openSavedWorkoutCalendar(dateIso, hostContext: detailCtx),
             ),
           ),
         );
@@ -1218,18 +1264,23 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     AiMealSuggestion suggestion,
   ) async {
     _focusNode.unfocus();
+    final notice = NoticeAnchor();
     final action =
         await MetaGymNavigation.pushOnce<MemberAiSuggestionAction>(
           context,
           MetaGymPageRoute<MemberAiSuggestionAction>(
             builder: (_) => MemberAiSuggestionDetailPage(
+              notice: notice,
               mealSuggestion: suggestion,
-              initialMealSaved: _savedMeals.contains(message.id),
+              initialMealSave: _savedMeals[message.id],
               onSaveMeal: (detailCtx) => _addMealToNutrition(
                 message,
                 suggestion,
+                notice: notice,
                 hostContext: detailCtx,
               ),
+              onViewMeal: (detailCtx, dateIso) =>
+                  _openSavedNutritionJournal(dateIso, hostContext: detailCtx),
             ),
           ),
         );
@@ -1239,21 +1290,17 @@ class _AiMessagesViewState extends State<AiMessagesView> {
     }
   }
 
-  Future<String?> _addWorkoutToSelfTraining(
+  Future<AiWorkoutSaveResult?> _addWorkoutToSelfTraining(
     AiMessage message,
     AiWorkoutSuggestion suggestion, {
+    required NoticeAnchor notice,
     BuildContext? hostContext,
   }) async {
     if (_savingWorkoutMessageId != null) return null;
+    notice.clear();
     final apiClient = optionalProvider<ApiClient>(context);
     if (apiClient == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Không tìm thấy kết nối để lưu lịch tập.'),
-          ),
-        );
+      notice.show('Không tìm thấy kết nối để lưu lịch tập.');
       return null;
     }
 
@@ -1401,73 +1448,41 @@ class _AiMessagesViewState extends State<AiMessagesView> {
             .map((e) => e.toSelfTrainingExercise())
             .toList(),
       );
-      if (!mounted) return selectedDate;
+      final result = AiWorkoutSaveResult(
+        date: selectedDate,
+        alreadyExists: saved.alreadyExists,
+      );
+      if (!mounted) return result;
+      notice.clear();
       setState(() {
-        _savedWorkouts[message.id] = selectedDate;
+        _savedWorkouts[message.id] = result;
       });
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              saved.alreadyExists
-                  ? 'Buổi tập đã có trong lịch ngày $selectedDate. Không thêm bản trùng.'
-                  : 'Đã thêm "${suggestion.title}" vào lịch tập ngày $selectedDate.',
-            ),
-            action: SnackBarAction(
-              label: 'Xem lịch tập',
-              onPressed: () {
-                final page = MetaGymPageRoute<void>(
-                  builder: (_) => MemberSelfTrainingPage(
-                    api: MemberSelfTrainingApi(apiClient),
-                    initialDate: DateTime.parse(selectedDate),
-                  ),
-                );
-                if (hostContext != null && hostContext.mounted) {
-                  Navigator.of(hostContext).pushReplacement(page);
-                } else {
-                  MetaGymNavigation.pushOnce(context, page);
-                }
-              },
-            ),
-          ),
-        );
-      return selectedDate;
+      return result;
     } on ApiException catch (error) {
       if (!mounted) return null;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error.message)));
+      notice.show(error.message);
       return null;
     } catch (_) {
       if (!mounted) return null;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text('Không lưu được buổi tập lúc này.')),
-        );
+      notice.show('Không lưu được buổi tập lúc này.');
       return null;
     } finally {
       if (mounted) setState(() => _savingWorkoutMessageId = null);
     }
   }
 
-  Future<bool> _addMealToNutrition(
+  Future<AiMealSaveResult?> _addMealToNutrition(
     AiMessage message,
     AiMealSuggestion suggestion, {
+    required NoticeAnchor notice,
     BuildContext? hostContext,
   }) async {
-    if (_savingMealMessageId != null) return false;
+    if (_savingMealMessageId != null) return null;
+    notice.clear();
     final apiClient = optionalProvider<ApiClient>(context);
     if (apiClient == null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Không tìm thấy kết nối để lưu thực đơn dinh dưỡng.'),
-          ),
-        );
-      return false;
+      notice.show('Không tìm thấy kết nối để lưu thực đơn dinh dưỡng.');
+      return null;
     }
 
     setState(() => _savingMealMessageId = message.id);
@@ -1502,52 +1517,23 @@ class _AiMessagesViewState extends State<AiMessagesView> {
         savedCount++;
         _mealSaveProgress[message.id] = (date: datePrefix, count: savedCount);
       }
-      if (!mounted) return true;
-      setState(() => _savedMeals.add(message.id));
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              reusedCount == suggestion.meals.length
-                  ? 'Các bữa ăn từ thẻ này đã có trong nhật ký hôm nay. Không thêm bản trùng.'
-                  : 'Đã lưu ${suggestion.meals.length} bữa ăn vào nhật ký Dinh dưỡng hôm nay.',
-            ),
-            action: SnackBarAction(
-              label: 'Xem dinh dưỡng',
-              onPressed: () {
-                final page = MetaGymPageRoute<void>(
-                  builder: (_) => NutritionTrackingPage(
-                    api: trackingApi,
-                    initialDate: DateTime.parse(datePrefix),
-                  ),
-                );
-                if (hostContext != null && hostContext.mounted) {
-                  Navigator.of(hostContext).pushReplacement(page);
-                } else {
-                  MetaGymNavigation.pushOnce(context, page);
-                }
-              },
-            ),
-          ),
-        );
-      return true;
+      final result = AiMealSaveResult(
+        date: datePrefix,
+        alreadyExists: reusedCount == suggestion.meals.length,
+        mealCount: suggestion.meals.length,
+      );
+      if (!mounted) return result;
+      notice.clear();
+      setState(() => _savedMeals[message.id] = result);
+      return result;
     } on ApiException catch (error) {
-      if (!mounted) return false;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error.message)));
-      return false;
+      if (!mounted) return null;
+      notice.show(error.message);
+      return null;
     } catch (_) {
-      if (!mounted) return false;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Không lưu được thực đơn vào dinh dưỡng lúc này.'),
-          ),
-        );
-      return false;
+      if (!mounted) return null;
+      notice.show('Không lưu được thực đơn vào dinh dưỡng lúc này.');
+      return null;
     } finally {
       if (mounted) setState(() => _savingMealMessageId = null);
     }
@@ -2479,11 +2465,16 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                       suggestion: message.workoutSuggestion!,
                       colors: colors,
                       isLight: isLight,
-                      savedDate: _savedWorkouts[message.id],
+                      savedResult: _savedWorkouts[message.id],
                       onOpenDetail: () => _openWorkoutSuggestionDetail(
                         message,
                         message.workoutSuggestion!,
                       ),
+                      onViewCalendar: _savedWorkouts[message.id] == null
+                          ? null
+                          : () => _openSavedWorkoutCalendar(
+                              _savedWorkouts[message.id]!.date,
+                            ),
                     ),
                   ),
                 if (!isCoach &&
@@ -2496,11 +2487,16 @@ class _AiMessagesViewState extends State<AiMessagesView> {
                       suggestion: message.mealSuggestion!,
                       colors: colors,
                       isLight: isLight,
-                      isSaved: _savedMeals.contains(message.id),
+                      savedResult: _savedMeals[message.id],
                       onOpenDetail: () => _openMealSuggestionDetail(
                         message,
                         message.mealSuggestion!,
                       ),
+                      onViewNutrition: _savedMeals[message.id] == null
+                          ? null
+                          : () => _openSavedNutritionJournal(
+                              _savedMeals[message.id]!.date,
+                            ),
                     ),
                   ),
                 if (isCoach &&
@@ -3445,19 +3441,21 @@ class _WorkoutSuggestionCard extends StatelessWidget {
     required this.colors,
     required this.isLight,
     required this.onOpenDetail,
-    this.savedDate,
+    this.savedResult,
+    this.onViewCalendar,
     super.key,
   });
 
   final AiWorkoutSuggestion suggestion;
   final MetaGymColors colors;
   final bool isLight;
-  final String? savedDate;
+  final AiWorkoutSaveResult? savedResult;
   final VoidCallback onOpenDetail;
+  final VoidCallback? onViewCalendar;
 
   @override
   Widget build(BuildContext context) {
-    final isSaved = savedDate != null;
+    final isSaved = savedResult != null;
     final accent = isSaved
         ? colors.success
         : (isLight ? colors.primaryText : MetaGymTheme.primary);
@@ -3526,7 +3524,7 @@ class _WorkoutSuggestionCard extends StatelessWidget {
               const SizedBox(width: 8),
               CoachingPill(
                 label: isSaved
-                    ? 'Đã thêm'
+                    ? (savedResult!.alreadyExists ? 'Đã có' : 'Đã thêm')
                     : '${suggestion.exercises.length} bài',
                 tone: isSaved ? CoachingPillTone.green : CoachingPillTone.amber,
               ),
@@ -3548,34 +3546,90 @@ class _WorkoutSuggestionCard extends StatelessWidget {
           const SizedBox(height: 10),
           Divider(color: colors.border.withValues(alpha: 0.7), height: 1),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  isSaved
-                      ? 'Đã lưu vào lịch ($savedDate)'
-                      : 'Xem chi tiết & quyết định',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12,
+          if (isSaved) ...[
+            Text(
+              savedResult!.alreadyExists
+                  ? 'Đã có trong lịch (${savedResult!.date}) · Không thêm bản trùng'
+                  : 'Đã lưu vào lịch (${savedResult!.date})',
+              style: TextStyle(
+                color: colors.success,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (onViewCalendar != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('ai-card-view-workout-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      foregroundColor: colors.success,
+                      side: BorderSide(
+                        color: colors.success.withValues(alpha: 0.55),
+                      ),
+                      backgroundColor: colors.metricPanelBg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                      ),
+                    ),
+                    onPressed: onViewCalendar,
+                    icon: const Icon(Icons.calendar_today_rounded, size: 15),
+                    label: const Text(
+                      'Xem lịch tập',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Xem chi tiết',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Xem chi tiết & quyết định',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Xem chi tiết',
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(width: 8),
+                Text(
+                  'Xem chi tiết',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.chevron_right_rounded, size: 18, color: accent),
-            ],
-          ),
+                const SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 18, color: accent),
+              ],
+            ),
         ],
       ),
     );
@@ -3587,19 +3641,22 @@ class _MealSuggestionCard extends StatelessWidget {
     required this.suggestion,
     required this.colors,
     required this.isLight,
-    required this.isSaved,
     required this.onOpenDetail,
+    this.savedResult,
+    this.onViewNutrition,
     super.key,
   });
 
   final AiMealSuggestion suggestion;
   final MetaGymColors colors;
   final bool isLight;
-  final bool isSaved;
+  final AiMealSaveResult? savedResult;
   final VoidCallback onOpenDetail;
+  final VoidCallback? onViewNutrition;
 
   @override
   Widget build(BuildContext context) {
+    final isSaved = savedResult != null;
     final accent = colors.success;
     final summary = suggestion.meals
         .take(3)
@@ -3665,7 +3722,9 @@ class _MealSuggestionCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               CoachingPill(
-                label: isSaved ? 'Đã thêm' : '${suggestion.totalCalories} kcal',
+                label: isSaved
+                    ? (savedResult!.alreadyExists ? 'Đã có' : 'Đã thêm')
+                    : '${suggestion.totalCalories} kcal',
                 tone: CoachingPillTone.green,
               ),
             ],
@@ -3686,34 +3745,90 @@ class _MealSuggestionCard extends StatelessWidget {
           const SizedBox(height: 10),
           Divider(color: colors.border.withValues(alpha: 0.7), height: 1),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  isSaved
-                      ? 'Đã lưu vào nhật ký hôm nay'
-                      : 'Xem chi tiết & quyết định',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontSize: 12,
+          if (isSaved) ...[
+            Text(
+              savedResult!.alreadyExists
+                  ? 'Đã có trong nhật ký hôm nay · Không thêm bản trùng'
+                  : 'Đã lưu ${savedResult!.mealCount} bữa vào nhật ký hôm nay',
+              style: TextStyle(
+                color: colors.success,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            if (onViewNutrition != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('ai-card-view-nutrition-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      foregroundColor: colors.success,
+                      side: BorderSide(
+                        color: colors.success.withValues(alpha: 0.55),
+                      ),
+                      backgroundColor: colors.metricPanelBg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          MetaGymTheme.radiusInput,
+                        ),
+                      ),
+                    ),
+                    onPressed: onViewNutrition,
+                    icon: const Icon(Icons.restaurant_menu_rounded, size: 15),
+                    label: const Text(
+                      'Xem dinh dưỡng',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Xem chi tiết',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Xem chi tiết & quyết định',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Xem chi tiết',
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(width: 8),
+                Text(
+                  'Xem chi tiết',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.chevron_right_rounded, size: 18, color: accent),
-            ],
-          ),
+                const SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 18, color: accent),
+              ],
+            ),
         ],
       ),
     );

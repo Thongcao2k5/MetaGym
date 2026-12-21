@@ -1,10 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meta_gym_app/app/app_router.dart';
 import 'package:meta_gym_app/core/network/api_client.dart';
-import 'package:meta_gym_app/core/network/local_demo_interceptor.dart';
+import 'package:meta_gym_app/dev/demo/local_demo_interceptor.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
@@ -34,29 +35,7 @@ class _LoginPageState extends State<LoginPage> {
   bool _faceIdBusy = false;
 
   void _showFaceIdNotice(String message) {
-    final palette = MetaGymTheme.paletteOf(context);
-    final colors = MetaGymColors.of(context);
-    final isLight = MetaGymTheme.isLightPalette(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: isLight ? palette.surfaceSolid : colors.overlayGlass,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: colors.overlayGlassBorder),
-          ),
-          content: Text(
-            message,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ),
-      );
+    MetaNotice.show(context, message, tone: NoticeTone.warning);
   }
 
   Future<void> _loginWithFaceId() async {
@@ -168,8 +147,9 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final demoEnabled =
-        context.watch<ApiClient?>()?.isLocalDemoMode ??
-        ApiClient.localDemoFromEnvironment;
+        ApiClient.devToolsEnabled &&
+        (context.watch<ApiClient?>()?.isLocalDemoMode ??
+            ApiClient.localDemoFromEnvironment);
     final palette = MetaGymTheme.paletteOf(context);
     void clearErrorsOnEdit(String _) {
       if (auth.fieldErrors.isNotEmpty || auth.errorMessage != null) {

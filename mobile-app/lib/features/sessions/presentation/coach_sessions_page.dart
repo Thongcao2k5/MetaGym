@@ -829,10 +829,10 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
       await _load();
       await widget.onSessionsChanged?.call();
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(context, 'Không cập nhật được buổi tập.');
+        showCoachingError(context, 'Không cập nhật được buổi tập.');
       }
     } finally {
       if (mounted) setState(() => _mutating = false);

@@ -48,6 +48,9 @@ class MembershipController extends ChangeNotifier {
   bool isLoading = false;
   bool isConfirming = false;
   String? errorMessage;
+  String? paymentReturnError;
+  String? failedPaymentReturnId;
+  String? failedPaymentReturnMethod;
   int _purchaseSequence = 0;
   final Map<String, String> _purchaseKeys = {};
   Future<void>? _loadInFlight;
@@ -97,6 +100,7 @@ class MembershipController extends ChangeNotifier {
     checkoutPayment = null;
     purchaseResult = null;
     errorMessage = null;
+    _clearPaymentReturnError();
     isLoading = false;
     isConfirming = false;
     _loadInFlight = null;
@@ -111,6 +115,12 @@ class MembershipController extends ChangeNotifier {
     unawaited(_realtimeSub?.cancel());
     _session?.removeListener(_syncAccount);
     super.dispose();
+  }
+
+  void _clearPaymentReturnError() {
+    paymentReturnError = null;
+    failedPaymentReturnId = null;
+    failedPaymentReturnMethod = null;
   }
 
   /// Đồng bộ danh sách gói tập từ luồng khác (Splash/Trang chủ) mà không bật loading spinner.
@@ -241,6 +251,15 @@ class MembershipController extends ChangeNotifier {
       final recovered = result[3] as Payment?;
       pendingPayment =
           recovered ?? (checkoutService == null ? pendingPayment : null);
+      final failedId = failedPaymentReturnId;
+      if (failedId != null) {
+        final confirmedInBackend =
+            memberships.any((item) => item.sourcePaymentId == failedId) ||
+            history.any((item) => item.sourcePaymentId == failedId);
+        if (confirmedInBackend) {
+          _clearPaymentReturnError();
+        }
+      }
     } on ApiException catch (error) {
       if (generation == _generation) errorMessage = error.message;
     } finally {
@@ -372,10 +391,19 @@ class MembershipController extends ChangeNotifier {
 
   Future<bool> resumeOnlinePayment(String id, {required String method}) async {
     final service = _onlinePaymentService;
-    if (service == null) return false;
+    if (service == null) {
+      const msg = 'Dịch vụ xác minh thanh toán hiện chưa sẵn sàng.';
+      paymentReturnError = msg;
+      failedPaymentReturnId = id;
+      failedPaymentReturnMethod = method;
+      errorMessage = msg;
+      notifyListeners();
+      return false;
+    }
     return _updatePayment(
       (id) => service.reconcileOnlinePayment(id, method: method),
       paymentId: id,
+      returnMethod: method,
     );
   }
 
@@ -396,12 +424,16 @@ class MembershipController extends ChangeNotifier {
   Future<bool> _updatePayment(
     Future<Payment> Function(String) update, {
     String? paymentId,
+    String? returnMethod,
   }) async {
     final id = paymentId ?? pendingPayment?.id;
     if (id == null || isLoading || isConfirming) return false;
     final generation = _generation;
     isConfirming = true;
     errorMessage = null;
+    if (returnMethod != null) {
+      _clearPaymentReturnError();
+    }
     notifyListeners();
     try {
       final latest = await update(id);
@@ -425,7 +457,25 @@ class MembershipController extends ChangeNotifier {
       pendingPayment = latest.status == 'PENDING' ? latest : null;
       return true;
     } on ApiException catch (error) {
-      if (generation == _generation) errorMessage = error.message;
+      if (generation == _generation) {
+        errorMessage = error.message;
+        if (returnMethod != null) {
+          paymentReturnError = error.message;
+          failedPaymentReturnId = id;
+          failedPaymentReturnMethod = returnMethod;
+        }
+      }
+      return false;
+    } catch (_) {
+      if (returnMethod == null) rethrow;
+      if (generation == _generation) {
+        const fallback =
+            'Không thể xác minh trạng thái thanh toán lúc này. Vui lòng thử lại.';
+        errorMessage = fallback;
+        paymentReturnError = fallback;
+        failedPaymentReturnId = id;
+        failedPaymentReturnMethod = returnMethod;
+      }
       return false;
     } finally {
       if (generation == _generation) {

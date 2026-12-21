@@ -1236,10 +1236,10 @@ class _CoachBlockedSlotsPageState extends State<CoachBlockedSlotsPage> {
       showCoachingSnackBar(context, 'Đã mở lại khung giờ.');
       await _load();
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(context, 'Không mở lại được khung giờ.');
+        showCoachingError(context, 'Không mở lại được khung giờ.');
       }
     } finally {
       if (mounted) setState(() => _mutating = false);

@@ -11,7 +11,7 @@ import { createCoachPaymentHoldsRouter } from '../src/modules/coaching/coach-pay
 import { createPaymentsRouter, createVnpayCallbacksRouter } from '../src/modules/payments/payments.routes.js';
 import { executeSimulatedRefund } from '../src/modules/payments/simulated-refunds.js';
 import { createLoyaltyRouter } from '../src/routes/loyalty.routes.js';
-import { settleCoachHold } from '../src/services/coach-entitlements.js';
+import { settleCoachHold } from '../src/modules/coaching/coach-entitlements.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const secret = 'loyalty-voucher-coach-pricing-pg-secret-32chars';

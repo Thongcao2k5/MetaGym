@@ -136,7 +136,15 @@ void main() {
       expect(selfTrainingAdapter.lastBody?['title'], 'Full Body Nền Tảng');
       expect(selfTrainingAdapter.lastBody?['startTime'], '18:00');
       expect((selfTrainingAdapter.lastBody?['exercises'] as List).length, 2);
-      expect(find.textContaining('Đã thêm vào lịch'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byKey(const Key('ai-suggestion-saved-banner')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('ai-add-workout-to-training-btn')),
+          matching: find.textContaining('Đã thêm vào lịch'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:meta_gym_app/core/widgets/meta_notice.dart';
 import 'package:meta_gym_app/core/theme/meta_gym_icons.dart';
 import 'package:meta_gym_app/core/theme/app_theme.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_glass_surface.dart';
@@ -30,47 +31,11 @@ void showProfileToast(
   String message, {
   bool isError = false,
 }) {
-  final colors = MetaGymColors.of(context);
-  final isLightSurface = colors.overlayGlass.computeLuminance() > 0.5;
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: colors.overlayGlass,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: isError
-                ? colors.error.withValues(alpha: 0.55)
-                : colors.borderStrong,
-          ),
-        ),
-        content: Row(
-          children: [
-            MetaGymResolvedIcon(
-              isError
-                  ? Icons.error_outline_rounded
-                  : Icons.check_circle_rounded,
-              size: 18,
-              adaptForLightMode: isLightSurface,
-              fallbackColor: isError ? colors.error : colors.success,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  MetaNotice.show(
+    context,
+    message,
+    tone: isError ? NoticeTone.error : NoticeTone.success,
+  );
 }
 
 /// Khung trang con đồng bộ preview (`5.2`, `5.3`, `5.11`–`5.14`):
@@ -642,8 +607,12 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
       final isGranted =
           accessMode == PhotoAccessMode.full ||
           accessMode == PhotoAccessMode.selectedOnly;
+      final maxSheetHeight = math.max(
+        240.0,
+        MediaQuery.sizeOf(ctx).height - MediaQuery.paddingOf(ctx).vertical - 32,
+      );
       final sheet = ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 360),
+        constraints: BoxConstraints(maxWidth: 360, maxHeight: maxSheetHeight),
         child: Material(
           color: Colors.transparent,
           child: Container(
@@ -660,14 +629,19 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
                 ),
               ],
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
+            child: SingleChildScrollView(
+              key: const Key('profile-avatar-picker-scroll'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
                         'Cập nhật ảnh đại diện',
                         style: TextStyle(
                           color: colors.textPrimary,
@@ -675,116 +649,118 @@ Future<ProfileAvatarAction?> showProfileAvatarPickerSheet(
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (isGranted ? colors.success : colors.warning)
-                            .withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(
-                          MetaGymTheme.radiusFull,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isGranted ? colors.success : colors.warning)
+                              .withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(
+                            MetaGymTheme.radiusFull,
+                          ),
+                        ),
+                        child: Text(
+                          isGranted ? 'Đã cấp quyền ảnh' : 'Cần quyền ảnh',
+                          style: TextStyle(
+                            color: isGranted ? colors.success : colors.warning,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                      child: Text(
-                        isGranted ? 'Đã cấp quyền ảnh' : 'Cần quyền ảnh',
-                        style: TextStyle(
-                          color: isGranted ? colors.success : colors.warning,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Chọn nguồn tải ảnh mới cho hồ sơ của bạn',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                  const SizedBox(height: 14),
+                  _AvatarActionOption(
+                    svgAsset: MetaGymIcons.commonCamera,
+                    accentColor: MetaGymTheme.brandOrange,
+                    title: 'Chụp ảnh mới',
+                    subtitle: 'Mở camera trước hoặc sau',
+                    onTap: () =>
+                        Navigator.of(ctx).pop(ProfileAvatarAction.camera),
+                  ),
+                  const SizedBox(height: 8),
+                  _AvatarActionOption(
+                    svgAsset: MetaGymIcons.mediaGallery,
+                    accentColor: colors.info,
+                    title: 'Chọn từ thư viện ảnh',
+                    subtitle: 'Hỗ trợ JPG, PNG · Tối đa 5MB',
+                    onTap: () =>
+                        Navigator.of(ctx).pop(ProfileAvatarAction.gallery),
+                  ),
+                  if (hasCustomAvatar) ...[
+                    const SizedBox(height: 8),
+                    MetaGymTap(
+                      onTap: () =>
+                          Navigator.of(ctx).pop(ProfileAvatarAction.remove),
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.error.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: colors.error.withValues(alpha: 0.34),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          'Xóa ảnh đại diện hiện tại',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: colors.error,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Chọn nguồn tải ảnh mới cho hồ sơ của bạn',
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-                const SizedBox(height: 14),
-                _AvatarActionOption(
-                  svgAsset: MetaGymIcons.commonCamera,
-                  accentColor: MetaGymTheme.brandOrange,
-                  title: 'Chụp ảnh mới',
-                  subtitle: 'Mở camera trước hoặc sau',
-                  onTap: () =>
-                      Navigator.of(ctx).pop(ProfileAvatarAction.camera),
-                ),
-                const SizedBox(height: 8),
-                _AvatarActionOption(
-                  svgAsset: MetaGymIcons.mediaGallery,
-                  accentColor: colors.info,
-                  title: 'Chọn từ thư viện ảnh',
-                  subtitle: 'Hỗ trợ JPG, PNG · Tối đa 5MB',
-                  onTap: () =>
-                      Navigator.of(ctx).pop(ProfileAvatarAction.gallery),
-                ),
-                if (hasCustomAvatar) ...[
-                  const SizedBox(height: 8),
-                  MetaGymTap(
-                    onTap: () =>
-                        Navigator.of(ctx).pop(ProfileAvatarAction.remove),
-                    borderRadius: BorderRadius.circular(14),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.error.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: colors.error.withValues(alpha: 0.34),
+                  const SizedBox(height: 14),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        backgroundColor: MetaGymTheme.paletteOf(
+                          ctx,
+                        ).metricPanelBg,
+                        side: BorderSide(
+                          color: MetaGymTheme.paletteOf(ctx).metricPanelBorder,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        'Xóa ảnh đại diện hiện tại',
-                        style: TextStyle(
-                          color: colors.error,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text(
+                        'Hủy',
+                        style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 46,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      backgroundColor: MetaGymTheme.paletteOf(
-                        ctx,
-                      ).metricPanelBg,
-                      side: BorderSide(
-                        color: MetaGymTheme.paletteOf(ctx).metricPanelBorder,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text(
-                      'Hủy',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
       );
 
-      final child = Center(
-        child: Padding(padding: const EdgeInsets.all(20), child: sheet),
+      final child = SafeArea(
+        child: Center(
+          child: Padding(padding: const EdgeInsets.all(16), child: sheet),
+        ),
       );
       if (!MetaGymTheme.shouldEnableBlur(ctx, allowInLightMode: true)) {
         return child;

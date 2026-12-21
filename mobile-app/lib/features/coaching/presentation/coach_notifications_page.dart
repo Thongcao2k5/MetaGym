@@ -294,10 +294,10 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
       await api.patch('/coach-notifications/${item['id']}/read', {});
       if (mounted) await _load();
     } on ApiException catch (error) {
-      if (mounted) showCoachingSnackBar(context, error.message);
+      if (mounted) showCoachingError(context, error.message);
     } catch (_) {
       if (mounted) {
-        showCoachingSnackBar(context, 'Không cập nhật được trạng thái đã đọc.');
+        showCoachingError(context, 'Không cập nhật được trạng thái đã đọc.');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -308,9 +308,6 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     final ctrl = _controller;
     if (ctrl != null) {
       await ctrl.markAllRead();
-      if (mounted) {
-        showCoachingSnackBar(context, 'Đã đánh dấu tất cả thông báo đã đọc.');
-      }
       return;
     }
     final api = _api;
@@ -330,20 +327,17 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
       }
       if (mounted) {
         await _load();
-        if (mounted) {
-          showCoachingSnackBar(context, 'Đã đánh dấu tất cả thông báo đã đọc.');
-        }
       }
     } on ApiException catch (error) {
       if (mounted) {
         if (updatedAny) await _load();
-        if (mounted) showCoachingSnackBar(context, error.message);
+        if (mounted) showCoachingError(context, error.message);
       }
     } catch (_) {
       if (mounted) {
         if (updatedAny) await _load();
         if (mounted) {
-          showCoachingSnackBar(
+          showCoachingError(
             context,
             'Không cập nhật được trạng thái đã đọc.',
           );
