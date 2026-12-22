@@ -17,8 +17,7 @@ test('CSV treats formula-like member text as text and preserves real numeric tot
     assert.equal(exportToExcel({ columns: [{ label: 'Name', key: 'name' }], rows: values.map(name => ({ name })) }), true);
     const actual = await captured.text();
     for (const value of values.slice(0, 9)) {
-      const escaped = `'${value}`;
-      const csv = /[",\r\n]/.test(escaped) ? `"${escaped.replace(/"/g, '""')}"` : escaped;
+      const csv = `"\t${value.replace(/"/g, '""')}"`;
       assert.ok(actual.includes(csv), `Expected text escaping for ${JSON.stringify(value)}`);
     }
     assert.ok(actual.endsWith('normal\r\n"a,""b"\r\n-125\r\n0'));
