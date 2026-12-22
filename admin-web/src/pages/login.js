@@ -14,74 +14,49 @@ import { toast } from '../components/toast.js';
 import { renderToggle } from '../components/toggle.js';
 import { getTheme, toggleTheme } from '../services/theme.js';
 
-const REMEMBER_CREDS_KEY = 'meta-admin-remember-creds';
-const LEGACY_REMEMBER_EMAIL_KEY = 'meta-admin-remember-email';
+const REMEMBER_EMAIL_KEY = 'meta-admin-remember-email';
+const LEGACY_CREDS_KEY = 'meta-admin-remember-creds';
 
 function getStorage() {
   return typeof window !== 'undefined' ? window.localStorage : null;
 }
 
-function encodeCreds(data) {
-  const json = JSON.stringify(data);
-  if (typeof btoa === 'function' && typeof TextEncoder === 'function') {
-    const bytes = new TextEncoder().encode(json);
-    let bin = '';
-    bytes.forEach((b) => { bin += String.fromCharCode(b); });
-    return btoa(bin);
-  }
-  return json;
-}
-
-function decodeCreds(raw) {
-  if (!raw) return null;
+function clearLegacyCredentials() {
   try {
-    if (raw.startsWith('{')) return JSON.parse(raw);
-    if (typeof atob === 'function' && typeof TextDecoder === 'function') {
-      const bin = atob(raw);
-      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
-      return JSON.parse(new TextDecoder().decode(bytes));
-    }
+    getStorage()?.removeItem?.(LEGACY_CREDS_KEY);
   } catch {
-    // Ignore malformed saved credentials
+    // Storage can be disabled by browser policy.
   }
-  return null;
 }
 
-function readRememberedCreds() {
+// Also clear the old password record when the app loads with an active session.
+clearLegacyCredentials();
+
+function readRememberedEmail() {
+  clearLegacyCredentials();
+  try {
+    return getStorage()?.getItem?.(REMEMBER_EMAIL_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveRememberedEmail(email) {
+  clearLegacyCredentials();
   try {
     const storage = getStorage();
-    const raw = storage?.getItem?.(REMEMBER_CREDS_KEY);
-    const parsed = decodeCreds(raw);
-    if (parsed && typeof parsed.email === 'string') {
-      return { email: parsed.email, password: typeof parsed.password === 'string' ? parsed.password : '' };
-    }
-    const legacyEmail = storage?.getItem?.(LEGACY_REMEMBER_EMAIL_KEY) || '';
-    return legacyEmail ? { email: legacyEmail, password: '' } : { email: '', password: '' };
+    if (email) storage?.setItem?.(REMEMBER_EMAIL_KEY, email);
+    else storage?.removeItem?.(REMEMBER_EMAIL_KEY);
   } catch {
-    return { email: '', password: '' };
-  }
-}
-
-function saveRememberedCreds(email, password) {
-  try {
-    const storage = getStorage();
-    if (!storage) return;
-    storage.removeItem?.(LEGACY_REMEMBER_EMAIL_KEY);
-    if (email) {
-      storage.setItem?.(REMEMBER_CREDS_KEY, encodeCreds({ email, password: password || '' }));
-    } else {
-      storage.removeItem?.(REMEMBER_CREDS_KEY);
-    }
-  } catch {
-    // Ignore storage access errors
+    // Remembering email is optional when storage is unavailable.
   }
 }
 
 export function renderLoginPage({ root, params, onLoginSuccess }) {
   const expired = isSessionExpiredFlag() || params?.get('expired') === '1';
   const returnUrl = params?.get('returnUrl') || getReturnUrl();
-  const savedCreds = readRememberedCreds();
-  const hasSaved = Boolean(savedCreds.email);
+  const savedEmail = readRememberedEmail();
+  const hasSaved = Boolean(savedEmail);
   const currentTheme = getTheme();
   const nextThemeLabel = currentTheme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
 
@@ -115,13 +90,13 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
 
       <div class="field">
         <label class="field-label" for="login-email">Email quản trị</label>
-        <input id="login-email" class="form-control" name="email" type="email" autocomplete="username" placeholder="admin@metagym.vn" value="${esc(savedCreds.email)}" required />
+        <input id="login-email" class="form-control" name="email" type="email" autocomplete="username" placeholder="admin@metagym.vn" value="${esc(savedEmail)}" required />
       </div>
 
       <div class="field">
         <label class="field-label" for="login-password">Mật khẩu</label>
         <div class="password-field">
-          <input id="login-password" class="form-control" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" value="${esc(savedCreds.password)}" required />
+          <input id="login-password" class="form-control" name="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu quản trị" required />
           <button type="button" class="password-toggle" id="toggle-login-password" aria-label="Hiện mật khẩu" aria-pressed="false" title="Hiện mật khẩu">
             ${icon('eye', 18)}
           </button>
@@ -133,7 +108,7 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
         ${renderToggle({
           id: 'login-remember',
           checked: hasSaved,
-          label: 'Lưu email & mật khẩu trên trình duyệt này',
+          label: 'Nhớ email',
         })}
       </div>
 
@@ -176,8 +151,7 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
 
   if (rememberCheck && passwordInput) {
     rememberCheck.onchange = () => {
-      passwordInput.setAttribute?.('autocomplete', rememberCheck.checked ? 'current-password' : 'off');
-      if (!rememberCheck.checked) saveRememberedCreds('', '');
+      if (!rememberCheck.checked) saveRememberedEmail('');
     };
   }
 
@@ -211,9 +185,9 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
         return;
       }
       if (rememberCheck?.checked) {
-        saveRememberedCreds(email, password);
+        saveRememberedEmail(email);
       } else {
-        saveRememberedCreds('', '');
+        saveRememberedEmail('');
       }
       setToken(result.data.accessToken);
       setCurrentUser(user);
