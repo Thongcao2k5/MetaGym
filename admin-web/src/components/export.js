@@ -1,5 +1,10 @@
 function csvEscape(value) {
-  const str = String(value ?? '');
+  let str = String(value ?? '');
+  // Spreadsheet apps may evaluate untrusted text as a formula even in quoted CSV.
+  // Keep actual numeric values numeric, including legitimate negative amounts.
+  if (typeof value !== 'number' && (/^[\s\uFEFF]*[=+@\-＝＋＠－]/u.test(str) || /^[\t\r\n]/.test(str))) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
