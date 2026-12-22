@@ -71,13 +71,13 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
   }) : '';
 
   root.innerHTML = `<main class="login-screen" id="main-content">
-    <form class="login-card" id="login" novalidate>
+    <form class="login-card" id="login" aria-describedby="login-identity" novalidate>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
         <div style="display:flex;align-items:center;gap:12px">
           <span class="brand-mark">MG</span>
           <div>
             <h1 style="margin:0;font-size:22px;font-weight:800;color:var(--meta-text-strong)">Meta Gym Admin</h1>
-            <p style="margin:2px 0 0;font-size:13px;color:var(--meta-text-secondary)">Cổng quản trị vận hành phòng gym</p>
+            <p style="margin:2px 0 0;font-size:13px;color:var(--meta-text-secondary)">Hệ thống quản trị phòng gym Meta Gym</p>
           </div>
         </div>
         <button type="button" class="btn btn-ghost btn-icon" id="login-theme-toggle" aria-label="${nextThemeLabel}" title="${nextThemeLabel}">
@@ -85,12 +85,14 @@ export function renderLoginPage({ root, params, onLoginSuccess }) {
         </button>
       </div>
 
+      <p class="field-hint mb-0" id="login-identity">Dành cho quản trị viên sử dụng tài khoản do phòng gym cấp. Meta Gym không liên kết với Meta Platforms hoặc Facebook. Không nhập mật khẩu Facebook tại đây.</p>
+
       ${expiredBanner}
       <div id="login-error" aria-live="assertive"></div>
 
       <div class="field">
         <label class="field-label" for="login-email">Email quản trị</label>
-        <input id="login-email" class="form-control" name="email" type="email" autocomplete="username" placeholder="admin@metagym.vn" value="${esc(savedEmail)}" required />
+        <input id="login-email" class="form-control" name="email" type="email" autocomplete="username" placeholder="Email được phòng gym cấp" value="${esc(savedEmail)}" required />
       </div>
 
       <div class="field">
