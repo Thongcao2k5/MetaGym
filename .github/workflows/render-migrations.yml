@@ -8,7 +8,7 @@ on:
       - 'backend/**'
       - '.github/workflows/render-migrations.yml'
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - 'database/**'
       - 'backend/**'
@@ -67,7 +67,7 @@ jobs:
   deploy:
     name: Request Render deploy
     needs: check
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
