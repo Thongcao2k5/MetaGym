@@ -456,6 +456,8 @@ async function fetchDashboardSnapshot(database, from, to) {
     relationshipsResult,
     incidentsResult,
     disputedTerminationsResult,
+    sessionIncidentStatsResult,
+    overdueUnconfirmedBookingsResult,
     gymPaymentsResult,
     voidReversalsResult,
     coachPaymentsResult,
@@ -502,6 +504,19 @@ async function fetchDashboardSnapshot(database, from, to) {
        FROM coach_termination_requests
        WHERE status = 'DISPUTED'`,
     ),
+    database.query(
+      `SELECT
+         count(*) FILTER (WHERE incident_status IN ('SUBMITTED', 'AWAITING_EXPLANATION', 'ADMIN_REVIEW'))::int AS pending_count,
+         count(*) FILTER (WHERE incident_status = 'ADMIN_REVIEW' AND admin_sla_deadline_at IS NOT NULL AND admin_sla_deadline_at < statement_timestamp())::int AS overdue_sla_count,
+         count(*) FILTER (WHERE conduct_monitoring_flag = true OR self_refund_monitoring_flag = true OR reconciliation_flag = true)::int AS monitoring_count
+       FROM session_incidents`,
+    ).catch(() => ({ rows: [{ pending_count: 0, overdue_sla_count: 0, monitoring_count: 0 }] })),
+    database.query(
+      `SELECT count(*)::int AS count
+       FROM coach_bookings
+       WHERE status = 'BOOKED'
+         AND (review_escalated_at IS NOT NULL OR statement_timestamp() >= ends_at + interval '24 hours')`,
+    ).catch(() => ({ rows: [{ count: 0 }] })),
     database.query(
       `SELECT (confirmed_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::text AS day,
               coalesce(sum(amount), 0)::text AS amount,
@@ -668,6 +683,12 @@ async function fetchDashboardSnapshot(database, from, to) {
       coachLockedWaitingCount: incidentCounts.WAIT ?? 0,
       coachLockedRefundRequestedCount: incidentCounts.REFUND ?? 0,
       disputedTerminationCount: disputedTerminationsResult.rows[0].count,
+    },
+    sessionIncidents: {
+      pendingCount: Number(sessionIncidentStatsResult.rows[0]?.pending_count ?? 0),
+      overdueSlaCount: Number(sessionIncidentStatsResult.rows[0]?.overdue_sla_count ?? 0),
+      monitoringCount: Number(sessionIncidentStatsResult.rows[0]?.monitoring_count ?? 0),
+      overdueUnconfirmedBookingsCount: Number(overdueUnconfirmedBookingsResult.rows[0]?.count ?? 0),
     },
     revenue,
     revenueChart: {

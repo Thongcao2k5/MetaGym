@@ -262,13 +262,14 @@ test('T14 Simulated Refund modal shows ACTIVE + QUEUED breakdown, requires reaso
   assert.equal(refundPosts[0].body.reason, 'Member chọn nhận hoàn tiền mô phỏng D3');
   assert.ok(refundPosts[0].idempotencyKey, 'Simulated refund must send Idempotency-Key');
 
-  // Verify meta-tabs are removed and refunds link is in sidebar, then render refunds view directly
+  // Verify meta-tabs are removed, refunds link is hidden from sidebar, in-page tab works, and parent Sự cố Coach stays active
   assert.equal(env.root.querySelector('.meta-tabs'), null, 'Must not render .meta-tabs');
-  assert.ok(env.root.querySelector('a.meta-nav-item[href="#/admin/incidents?tab=refunds"]'), 'Sidebar must include refunds link');
+  assert.equal(env.root.querySelector('a.meta-nav-item[href="#/admin/incidents?tab=refunds"]'), null, 'Refunds link must be hidden from sidebar');
+  assert.ok(env.root.querySelector('[data-inc-tab="refunds"]'), 'In-page Hoàn tiền Coach tab must be present inside Sự cố Coach');
   await renderIncidentsPage({ root: env.root, params: new URLSearchParams({ tab: 'refunds' }), shell: makeShell(env) });
 
-  const refundsNav = env.root.querySelector('a.meta-nav-item[href="#/admin/incidents?tab=refunds"]');
-  assert.equal(refundsNav.classList.contains('active'), true, 'Refunds sidebar item must be active');
+  const parentIncidentsNav = env.root.querySelector('a.meta-nav-item[href="#/admin/incidents"]');
+  assert.equal(parentIncidentsNav.classList.contains('active'), true, 'Parent Sự cố Coach sidebar item must stay active on refunds tab');
 
   const pageHtml = env.root.innerHTML;
   assert.equal(pageHtml.includes('Tổng tiền hoàn mô phỏng'), true);

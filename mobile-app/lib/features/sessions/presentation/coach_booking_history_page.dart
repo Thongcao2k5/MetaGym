@@ -15,7 +15,9 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
+import 'package:meta_gym_app/features/sessions/data/session_incident_models.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_card.dart';
+import 'package:meta_gym_app/features/sessions/presentation/coach_booking_detail_page.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
 import 'package:meta_gym_app/core/widgets/meta_gym_svg_icon.dart';
 import 'package:provider/provider.dart';
@@ -50,6 +52,7 @@ class _CoachHistoryEntry {
     required this.status,
     this.reason,
     this.chargedAt,
+    this.incidentStatus = IncidentStatus.none,
   });
 
   final String id;
@@ -62,6 +65,7 @@ class _CoachHistoryEntry {
   final String status;
   final String? reason;
   final Object? chargedAt;
+  final IncidentStatus incidentStatus;
 
   bool get isCompleted => status == 'COMPLETED';
   bool get isAbsent => status == 'NO_SHOW' || status == 'MEMBER_ABSENT';
@@ -338,6 +342,15 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
           status: status,
           reason: (raw['reason'] as String?)?.trim(),
           chargedAt: raw['chargedAt'],
+          incidentStatus: IncidentStatus.fromApi(
+            (raw['incidentStatus'] ??
+                    raw['incident_status'] ??
+                    (raw['incident'] is Map
+                        ? (raw['incident'] as Map)['incidentStatus'] ??
+                              (raw['incident'] as Map)['status']
+                        : null))
+                ?.toString(),
+          ),
         ),
       );
     }
@@ -840,6 +853,7 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
                 : CoachingPillTone.neutral,
           );
 
+    final canOpenDetail = item.id.isNotEmpty;
     final membersService = _membersService;
     final canOpenMember = item.memberId.isNotEmpty && membersService != null;
 
@@ -847,7 +861,16 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
       solid: widget.useSolidGlassFallback,
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      onTap: canOpenMember
+      onTap: canOpenDetail
+          ? () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => CoachBookingDetailPage(
+                  bookingId: item.id,
+                  isCoach: true,
+                ),
+              ),
+            )
+          : canOpenMember
           ? () => Navigator.of(context).push<void>(
               MaterialPageRoute(
                 builder: (_) => CoachMemberDetailPage(
@@ -878,6 +901,14 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
               Flexible(flex: 0, child: pill),
             ],
           ),
+          if (item.incidentStatus != IncidentStatus.none) ...[
+            const SizedBox(height: 6),
+            CoachingPill(
+              label: item.incidentStatus.label,
+              tone: item.incidentStatus.tone,
+              icon: Icons.flag_outlined,
+            ),
+          ],
           const SizedBox(height: 5),
           Text(
             '${item.dateClockSummary} · ${item.focusTitle}',
@@ -1087,6 +1118,12 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
                                 booking['startsAt'] as String,
                               );
                               final coachName = booking['coachName'] as String?;
+                              final bookingId = booking['id']?.toString() ?? '';
+                              final incStatus = IncidentStatus.fromApi(
+                                (booking['incidentStatus'] ??
+                                        booking['incident_status'])
+                                    ?.toString(),
+                              );
                               return CoachMemberBookingCard(
                                 booking: booking,
                                 isUpcoming: false,
@@ -1098,6 +1135,23 @@ class _CoachBookingHistoryPageState extends State<CoachBookingHistoryPage> {
                                         ? coachName.trim()
                                         : 'Huấn luyện viên'),
                                 matchedDay: matchedDay,
+                                incidentStatusLabel:
+                                    incStatus == IncidentStatus.none
+                                    ? null
+                                    : incStatus.label,
+                                incidentStatusTone: incStatus.tone,
+                                onOpenDetail: bookingId.isNotEmpty
+                                    ? () => Navigator.of(context).push<void>(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              CoachBookingDetailPage(
+                                                bookingId: bookingId,
+                                                isCoach: false,
+                                                matchedDay: matchedDay,
+                                              ),
+                                        ),
+                                      )
+                                    : null,
                                 onOpenCurriculum:
                                     matchedDay != null &&
                                         widget.onOpenPlanDay != null

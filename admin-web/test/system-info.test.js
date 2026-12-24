@@ -75,7 +75,7 @@ function mockSystemData() {
   };
 }
 
-test('System Info module renders 6 tabs, saves Privacy Policy & Terms, edits Home Icons & Payment Methods, and manages Equipment Guides', async () => {
+test('System Info module hides 2 duplicate equipment tabs from tab bar while keeping old ?tab= URLs working', async () => {
   const sysData = mockSystemData();
   const equipmentRows = [
     {
@@ -134,7 +134,10 @@ test('System Info module renders 6 tabs, saves Privacy Policy & Terms, edits Hom
 
   await renderSystemInfoPage({ root: env.root, params: new URLSearchParams(), shell: makeShell(env.root) });
   assert.ok(env.root.querySelector('a.meta-nav-item[href="#/admin/system-info"].active'));
-  assert.equal(env.root.querySelectorAll('[data-sys-tab]').length, 6);
+  const visibleTabIds = Array.from(env.root.querySelectorAll('[data-sys-tab]')).map((el) => el.getAttribute('data-sys-tab'));
+  assert.deepEqual(visibleTabIds, ['privacy', 'terms', 'home-icons', 'payments']);
+  assert.equal(env.root.querySelector('[data-sys-tab="equipment"]'), null);
+  assert.equal(env.root.querySelector('[data-sys-tab="equipment-guides"]'), null);
 
   env.root.querySelector('[name="version"]').value = '2.1';
   env.root.querySelector('#sysinfo-legal-form').dispatchEvent({ type: 'submit' });
@@ -161,7 +164,11 @@ test('System Info module renders 6 tabs, saves Privacy Policy & Terms, edits Hom
   await flush();
   assert.equal(calls.find((c) => c.path.endsWith('/home-icons')).body.items[0].label, 'Lịch tập hàng tuần');
 
-  // 4. Equipment Guides tab
+  // 4. Hidden Equipment & Equipment Guides tabs remain functional via direct ?tab= URLs
+  await renderSystemInfoPage({ root: env.root, params: new URLSearchParams({ tab: 'equipment' }), shell: makeShell(env.root) });
+  assert.equal(env.root.innerHTML.includes('Máy chạy bộ Technogym Run'), true);
+  assert.equal(env.root.querySelectorAll('[data-sys-tab]').length, 4);
+
   await renderSystemInfoPage({ root: env.root, params: new URLSearchParams({ tab: 'equipment-guides' }), shell: makeShell(env.root) });
   assert.equal(env.root.innerHTML.includes('Kẹp khóa an toàn'), true);
   env.root.querySelector('.sys-guide-edit').click();

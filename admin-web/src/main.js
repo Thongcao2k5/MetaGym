@@ -31,6 +31,7 @@ import { renderPlansPage } from './pages/plans.js';
 import { renderCoachPackagesPage } from './pages/coach-packages.js';
 import { renderPaymentsPage } from './pages/payments.js';
 import { renderIncidentsPage } from './pages/incidents.js';
+import { renderSessionIncidentsPage } from './pages/session-incidents.js';
 import { renderRelationshipsPage } from './pages/relationships.js';
 import { renderTerminationsPage } from './pages/terminations.js';
 import { renderNutritionFoodsPage } from './pages/nutrition-foods.js';
@@ -155,6 +156,7 @@ export function createApp({
       const pages = {
         dashboard: () => renderDashboardPage(ctx),
         'coach-incidents': () => renderIncidentsPage(ctx),
+        'session-incidents': () => renderSessionIncidentsPage(ctx),
         'simulated-refunds': () => renderIncidentsPage({ ...ctx, params: withTab(ctx.params, 'refunds') }),
         members: () => renderAccountsPage({ ...ctx, role: 'MEMBER' }),
         coaches: () => renderAccountsPage({ ...ctx, role: 'COACH' }),

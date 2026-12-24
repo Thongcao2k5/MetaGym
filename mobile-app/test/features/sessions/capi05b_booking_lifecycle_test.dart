@@ -45,13 +45,12 @@ void main() {
       expect(find.text('Tạo buổi tập'), findsNothing);
       expect(find.textContaining('Đổi lịch'), findsNothing);
 
-      // Primary V2 card action: COMPLETE -> PATCH /coach-bookings/v2-1
+      // Primary V2 card action: COMPLETE -> POST /coach-bookings/v2-1/confirm-complete
       await tester.tap(find.byKey(const Key('session-action-complete')).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Xác nhận'));
+      await tester.tap(find.text('Xác nhận (−1 lượt)'));
       await tester.pumpAndSettle();
-      expect(adapter.patchCalls.last['path'], '/coach-bookings/v2-1');
-      expect(adapter.patchCalls.last['body']['action'], 'COMPLETE');
+      expect(adapter.confirmCalls.last, '/coach-bookings/v2-1/confirm-complete');
 
       // Second V2 card (now first featured): CANCEL -> requires reason -> PATCH /coach-bookings/v2-2
       await tester.tap(find.byKey(const Key('session-action-cancel')).first);
@@ -69,15 +68,9 @@ void main() {
       expect(adapter.patchCalls.last['body']['action'], 'CANCEL');
       expect(adapter.patchCalls.last['body']['reason'], 'Bận đột xuất');
 
-      // Remaining active card is V1 legacy session -> NO_SHOW routes ONLY to legacy service, NEVER /coach-bookings
-      final v2PatchCountBeforeV1 = adapter.patchCalls.length;
-      await tester.tap(find.byKey(const Key('session-action-absent')).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Xác nhận'));
-      await tester.pumpAndSettle();
-      expect(adapter.patchCalls.length, v2PatchCountBeforeV1);
-      expect(v1Sessions.updatedId, 'v1-legacy-1');
-      expect(v1Sessions.updatedBody?['status'], 'MEMBER_ABSENT');
+      // Remaining active card replaces unilateral HV vắng shortcut with Báo sự cố
+      expect(find.byKey(const Key('session-action-report-incident')), findsOneWidget);
+      expect(find.byKey(const Key('session-action-absent')), findsNothing);
     },
   );
 
@@ -258,6 +251,7 @@ class _Capi05bMockAdapter implements HttpClientAdapter {
   bool failBookingsGet = false;
   late List<Map<String, Object?>> bookings;
   final List<Map<String, dynamic>> patchCalls = [];
+  final List<String> confirmCalls = [];
 
   ResponseBody _ok(Object? data) => ResponseBody.fromString(
     jsonEncode({'data': data}),
@@ -282,6 +276,17 @@ class _Capi05bMockAdapter implements HttpClientAdapter {
         );
       }
       return _ok(bookings);
+    }
+    if (options.path.endsWith('/confirm-complete') &&
+        options.method == 'POST') {
+      confirmCalls.add(options.path);
+      final parts = options.path.split('/');
+      final id = parts.length >= 3 ? parts[parts.length - 2] : '';
+      bookings = [
+        for (final row in bookings)
+          if (row['id'] == id) {...row, 'status': 'COMPLETED'} else row,
+      ];
+      return _ok({'id': id, 'status': 'COMPLETED', 'creditStatus': 'CHARGED'});
     }
     if (options.path.startsWith('/coach-bookings/') && options.method == 'PATCH') {
       final body = Map<String, dynamic>.from(options.data as Map);

@@ -17,8 +17,12 @@ import 'package:meta_gym_app/features/coaching/presentation/coach_member_detail_
 import 'package:meta_gym_app/features/coaching/presentation/coach_notifications_page.dart';
 import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/sessions/data/coach_sessions_service.dart';
+import 'package:meta_gym_app/features/sessions/data/session_incident_models.dart';
 import 'package:meta_gym_app/features/sessions/domain/training_session.dart';
+import 'package:meta_gym_app/features/sessions/presentation/coach_booking_detail_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
+import 'package:meta_gym_app/features/sessions/presentation/session_incident_report_page.dart';
+import 'package:meta_gym_app/features/sessions/presentation/widgets/incident_micro_strip.dart';
 import 'package:provider/provider.dart';
 
 enum _CoachSessionStatusTab { today, upcoming, done, cancelled }
@@ -61,6 +65,9 @@ class _UnifiedCoachSession {
     this.cancellationReason,
     this.chargedAt,
     this.legacySession,
+    this.incidentStatus = IncidentStatus.none,
+    this.isOverdue24h = false,
+    this.lockedByIncident = false,
   });
 
   final String id;
@@ -77,8 +84,14 @@ class _UnifiedCoachSession {
   final String? cancellationReason;
   final Object? chargedAt;
   final TrainingSession? legacySession;
+  final IncidentStatus incidentStatus;
+  final bool isOverdue24h;
+  final bool lockedByIncident;
 
-  bool get isActive => status == 'BOOKED' || status == 'SCHEDULED';
+  bool get isActive =>
+      status == 'BOOKED' ||
+      status == 'SCHEDULED' ||
+      status == 'AWAITING_CONFIRMATION';
   bool get isCompleted => status == 'COMPLETED';
   bool get isAbsent => status == 'NO_SHOW' || status == 'MEMBER_ABSENT';
   bool get isCancelled => status == 'CANCELLED' || isAbsent;
@@ -481,6 +494,32 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
           ? (raw['focusTitle'] as String).trim()
           : 'Buổi tập 1:1 (90 phút)';
 
+      final rawIncidentStatus =
+          (raw['incidentStatus'] ??
+                  raw['incident_status'] ??
+                  (raw['incident'] is Map
+                      ? (raw['incident'] as Map)['incidentStatus'] ??
+                            (raw['incident'] as Map)['status']
+                      : null))
+              ?.toString();
+      final incStatus = IncidentStatus.fromApi(rawIncidentStatus);
+      final rawStatus = (raw['status'] as String? ?? 'BOOKED').toUpperCase();
+      final parsedEndUtc = parsedEnd ?? start.add(const Duration(minutes: 90));
+      final nowUtc = _nowUtc();
+      final isOverdue24h =
+          raw['reviewEscalatedAt'] != null ||
+          raw['isOverdue24h'] == true ||
+          raw['overdue24h'] == true ||
+          ((rawStatus == 'BOOKED' || rawStatus == 'AWAITING_CONFIRMATION') &&
+              nowUtc.isAfter(parsedEndUtc.toUtc().add(const Duration(hours: 24))));
+      final hasEnded = !nowUtc.isBefore(parsedEndUtc.toUtc());
+      final effectiveStatus =
+          rawStatus == 'BOOKED' && hasEnded ? 'AWAITING_CONFIRMATION' : rawStatus;
+      final lockedByIncident =
+          raw['lockedByIncident'] == true ||
+          raw['blockedByDispute'] == true ||
+          incStatus.isOpen;
+
       items.add(
         _UnifiedCoachSession(
           id: raw['id'] as String? ?? startsRaw,
@@ -488,13 +527,16 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
           memberName: resolvedName,
           title: focus,
           startsAt: start,
-          endsAt: start.add(const Duration(minutes: 90)),
+          endsAt: parsedEndUtc,
           gymStart: gymStart,
           gymEnd: gymEnd,
-          status: (raw['status'] as String? ?? 'BOOKED').toUpperCase(),
+          status: effectiveStatus,
           isV2Booking: true,
           cancellationReason: (raw['reason'] as String?)?.trim(),
           chargedAt: raw['chargedAt'],
+          incidentStatus: incStatus,
+          isOverdue24h: isOverdue24h,
+          lockedByIncident: lockedByIncident,
         ),
       );
     }
@@ -700,7 +742,6 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
     String actionOrStatus,
   ) async {
     if (_mutating) return;
-    final colors = MetaGymColors.of(context);
     final isCancel =
         actionOrStatus == 'CANCELLED' || actionOrStatus == 'CANCEL';
 
@@ -717,58 +758,10 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
       );
       if (reason == null || !mounted) return;
     } else {
-      final isComplete =
-          actionOrStatus == 'COMPLETED' || actionOrStatus == 'COMPLETE';
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: colors.overlayGlass,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(MetaGymTheme.radiusGlassDock),
-            side: BorderSide(color: colors.liquidGlassBorder, width: 1.1),
-          ),
-          title: Text(
-            'Đổi trạng thái ca dạy',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w700,
-              fontSize: 18,
-            ),
-          ),
-          content: Text(
-            isComplete
-                ? 'Đánh dấu hoàn thành ca dạy này?'
-                : 'Đánh dấu hội viên vắng mặt ở ca dạy này?',
-            style: TextStyle(
-              color: colors.textWarmMuted,
-              fontSize: 14,
-              height: 1.45,
-            ),
-          ),
-          actions: [
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(64, 48),
-                foregroundColor: colors.textWarmMuted,
-              ),
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Đóng'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: MetaGymTheme.brandOrange,
-                foregroundColor: MetaGymTheme.onPrimary,
-                minimumSize: const Size(96, 48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Xác nhận'),
-            ),
-          ],
-        ),
+      final confirmed = await showCoachConfirmCompleteDialog(
+        context,
+        title: item.title,
+        dateTimeLabel: item.dateAndRange,
       );
       if (confirmed != true || !mounted) return;
     }
@@ -810,10 +803,18 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
     setState(() => _mutating = true);
     try {
       if (item.isV2Booking && _apiClient != null) {
-        await CoachV2Api(_apiClient!).patch('/coach-bookings/${item.id}', {
-          'action': v2Action,
-          'reason': ?reason,
-        });
+        if (v2Action == 'COMPLETE') {
+          await CoachV2Api(_apiClient!).post(
+            '/coach-bookings/${Uri.encodeComponent(item.id)}/confirm-complete',
+            body: const <String, dynamic>{},
+            key: 'confirm-${item.id}-${DateTime.now().millisecondsSinceEpoch}',
+          );
+        } else {
+          await CoachV2Api(_apiClient!).patch('/coach-bookings/${item.id}', {
+            'action': v2Action,
+            'reason': ?reason,
+          });
+        }
       } else if (_service != null) {
         final legacyStatus = switch (actionOrStatus) {
           'COMPLETED' || 'COMPLETE' => 'COMPLETED',
@@ -839,7 +840,41 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
     }
   }
 
+  void _openReportIncident(_UnifiedCoachSession item, {bool preselectNoShow = false}) {
+    Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SessionIncidentReportPage(
+          bookingId: item.id,
+          sessionTitle: item.title,
+          memberName: item.memberName,
+          coachName: 'Coach',
+          startsAt: item.startsAt.toIso8601String(),
+          endsAt: item.endsAt.toIso8601String(),
+          isCoach: true,
+          initialIssueCodes: preselectNoShow ? const ['NO_SHOW'] : const [],
+        ),
+      ),
+    ).then((changed) {
+      if (changed == true && mounted) _load();
+    });
+  }
+
   Future<void> _openDetailSheet(_UnifiedCoachSession item) async {
+    if (item.isV2Booking && !widget.previewMode) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => CoachBookingDetailPage(
+            bookingId: item.id,
+            isCoach: true,
+            onChanged: () {
+              if (mounted) _load();
+            },
+          ),
+        ),
+      );
+      if (mounted) await _load();
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -849,7 +884,7 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
         canEditLegacy: !item.isV2Booking && item.isActive && _service != null,
         canOpenMember: item.memberId.isNotEmpty && _membersService != null,
         onCancel: () => _changeStatus(item, 'CANCELLED'),
-        onAbsent: () => _changeStatus(item, 'NO_SHOW'),
+        onAbsent: () => _openReportIncident(item, preselectNoShow: true),
         onComplete: () => _changeStatus(item, 'COMPLETED'),
         onOpenMember: () => _openMemberDetail(item),
         onEditLegacy: item.legacySession != null
@@ -1397,12 +1432,12 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
 
     final statusPill = item.isCompleted
         ? const CoachingPill(
-            label: 'Đã hoàn thành',
+            label: 'Hoàn thành',
             tone: CoachingPillTone.green,
           )
         : item.isAbsent
         ? const CoachingPill(
-            label: 'Hội viên vắng',
+            label: 'Đã hủy · HV vắng',
             tone: CoachingPillTone.amber,
           )
         : item.isCancelled
@@ -1412,13 +1447,18 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
                 ? CoachingPillTone.amber
                 : CoachingPillTone.neutral,
           )
-        : isOverduePending
+        : item.isOverdue24h
         ? const CoachingPill(
-            label: 'Chờ điểm danh',
+            label: 'Chờ Admin kiểm tra',
+            tone: CoachingPillTone.amber,
+          )
+        : isOverduePending || item.status == 'AWAITING_CONFIRMATION'
+        ? const CoachingPill(
+            label: 'Chờ xác nhận kết quả',
             tone: CoachingPillTone.amber,
           )
         : const CoachingPill(
-            label: 'Đã lên lịch',
+            label: 'Đã đặt',
             tone: CoachingPillTone.green,
           );
 
@@ -1443,6 +1483,28 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
               statusPill,
             ],
           ),
+          if (item.incidentStatus != IncidentStatus.none ||
+              item.lockedByIncident) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (item.incidentStatus != IncidentStatus.none)
+                  CoachingPill(
+                    label: item.incidentStatus.label,
+                    tone: item.incidentStatus.tone,
+                    icon: Icons.flag_outlined,
+                  ),
+                if (item.lockedByIncident)
+                  const CoachingPill(
+                    label: 'Tạm khóa xác nhận',
+                    tone: CoachingPillTone.amber,
+                    icon: Icons.lock_outline_rounded,
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 9),
           Row(
             children: [
@@ -1541,14 +1603,14 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: _CardActionButton(
-                    key: const Key('session-action-absent'),
-                    label: 'HV vắng',
+                    key: const Key('session-action-report-incident'),
+                    label: 'Báo sự cố',
                     foreground: colors.warning,
                     borderColor: colors.warning.withValues(alpha: 0.48),
                     backgroundColor: colors.metricPanelBg,
                     onPressed: _mutating
                         ? null
-                        : () => _changeStatus(item, 'NO_SHOW'),
+                        : () => _openReportIncident(item, preselectNoShow: true),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1560,7 +1622,8 @@ class _CoachSessionsPageState extends State<CoachSessionsPage> {
                     borderColor: MetaGymTheme.brandOrange,
                     backgroundColor: MetaGymTheme.brandOrange,
                     bold: true,
-                    onPressed: _mutating
+                    onPressed:
+                        _mutating || item.isOverdue24h || item.lockedByIncident
                         ? null
                         : () => _changeStatus(item, 'COMPLETED'),
                   ),
@@ -1941,15 +2004,17 @@ class _SessionDetailSheet extends StatelessWidget {
                       ),
                       CoachingPill(
                         label: item.isCompleted
-                            ? 'Đã hoàn thành'
+                            ? 'Hoàn thành'
                             : item.isAbsent
-                            ? 'Hội viên vắng'
+                            ? 'Đã hủy · HV vắng'
                             : item.isCancelled
                             ? 'Đã hủy'
-                            : '${item.status} · Đã lên lịch',
-                        tone: item.isActive || item.isCompleted
+                            : item.isOverdue24h
+                            ? 'Chờ Admin kiểm tra'
+                            : 'Chờ xác nhận kết quả',
+                        tone: item.isCompleted
                             ? CoachingPillTone.green
-                            : item.isAbsent
+                            : item.isActive || item.isAbsent
                             ? CoachingPillTone.amber
                             : CoachingPillTone.neutral,
                       ),
@@ -1986,7 +2051,7 @@ class _SessionDetailSheet extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _CardActionButton(
-                      label: 'HV vắng',
+                      label: 'Báo sự cố',
                       foreground: colors.warning,
                       borderColor: colors.warning.withValues(alpha: 0.48),
                       backgroundColor: colors.metricPanelBg,

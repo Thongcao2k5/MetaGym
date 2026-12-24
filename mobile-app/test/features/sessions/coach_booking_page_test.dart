@@ -201,9 +201,9 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.ensureVisible(find.text('Ngực & Vai'));
+      await tester.ensureVisible(find.text('Giáo án · 2 bài tập'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ngực & Vai'));
+      await tester.tap(find.text('Giáo án · 2 bài tập'));
       await tester.pumpAndSettle();
       expect(find.byType(MemberDayPlanPage), findsOneWidget);
       expect(find.text('Bench Press'), findsOneWidget);

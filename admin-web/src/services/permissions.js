@@ -46,12 +46,26 @@ export function getUserPositionLabel(user = getCurrentUser()) {
   return POSITION_LABELS[code] || 'Quản trị viên';
 }
 
+export const STRICT_ADMIN_PERMISSIONS = new Set([
+  'session-incidents:read',
+  'session-incidents:manage',
+  'coach-bookings:review',
+]);
+
+export function isStrictAdmin(user = getCurrentUser()) {
+  return Boolean(user && user.role === 'ADMIN');
+}
+
 /**
  * Checks whether the current backoffice user has a given operational permission.
  * Preserves full access for mock/unscoped ADMIN sessions and filters STAFF sessions cleanly.
+ * Permissions in STRICT_ADMIN_PERMISSIONS strictly require role === 'ADMIN' (§10.6).
  */
 export function hasPermission(permission, user = getCurrentUser()) {
   if (!permission) return true;
+  if (STRICT_ADMIN_PERMISSIONS.has(permission)) {
+    return isStrictAdmin(user);
+  }
   if (!user || !user.role) return true;
   if (user.role === 'ADMIN' && !Array.isArray(user.permissions)) return true;
   if (Array.isArray(user.permissions)) {

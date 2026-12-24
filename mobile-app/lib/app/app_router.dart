@@ -34,8 +34,10 @@ import 'package:meta_gym_app/features/ai/presentation/ai_conversations_page.dart
 import 'package:meta_gym_app/features/profile/presentation/forgot_password_page.dart';
 import 'package:meta_gym_app/features/profile/presentation/profile_page.dart';
 import 'package:meta_gym_app/features/public/presentation/app_loading_page.dart';
+import 'package:meta_gym_app/features/sessions/presentation/coach_booking_detail_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_sessions_page.dart';
+import 'package:meta_gym_app/features/sessions/presentation/session_incident_detail_page.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_progress_page.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_journal_page.dart';
 import 'package:meta_gym_app/features/progress/presentation/member_measurement_page.dart';
@@ -130,11 +132,15 @@ GoRouter createAppRouter({
               (memberDestinations.any(
                     (item) => item.path == state.matchedLocation,
                   ) ||
-                  memberLoyaltyRoutes.contains(state.matchedLocation))) ||
+                  memberLoyaltyRoutes.contains(state.matchedLocation) ||
+                  state.matchedLocation == '/member/features/sessions/detail' ||
+                  state.matchedLocation.startsWith('/member/features/incidents/'))) ||
           (home == AppRoutes.coachHome &&
-              coachDestinations.any(
-                (item) => item.path == state.matchedLocation,
-              )) ||
+              (coachDestinations.any(
+                    (item) => item.path == state.matchedLocation,
+                  ) ||
+                  state.matchedLocation == '/coach/features/sessions/detail' ||
+                  state.matchedLocation.startsWith('/coach/features/incidents/'))) ||
           (FlowWorkbenchConfig.enabled &&
               home == AppRoutes.memberHome &&
               state.matchedLocation == AppRoutes.memberWorkbench) ||
@@ -309,6 +315,50 @@ GoRouter createAppRouter({
                 : throw StateError('Thiếu trang Member: ${destination.path}'),
           ),
         ),
+      GoRoute(
+        path: '/member/features/sessions/detail',
+        pageBuilder: (context, state) => _featureTransitionPage(
+          key: state.pageKey,
+          context: context,
+          child: CoachBookingDetailPage(
+            bookingId: state.uri.queryParameters['bookingId'] ?? '',
+            isCoach: false,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/member/features/incidents/:incidentId',
+        pageBuilder: (context, state) => _featureTransitionPage(
+          key: state.pageKey,
+          context: context,
+          child: SessionIncidentDetailPage(
+            incidentId: state.pathParameters['incidentId'] ?? '',
+            isCoach: false,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/coach/features/sessions/detail',
+        pageBuilder: (context, state) => _featureTransitionPage(
+          key: state.pageKey,
+          context: context,
+          child: CoachBookingDetailPage(
+            bookingId: state.uri.queryParameters['bookingId'] ?? '',
+            isCoach: true,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/coach/features/incidents/:incidentId',
+        pageBuilder: (context, state) => _featureTransitionPage(
+          key: state.pageKey,
+          context: context,
+          child: SessionIncidentDetailPage(
+            incidentId: state.pathParameters['incidentId'] ?? '',
+            isCoach: true,
+          ),
+        ),
+      ),
       GoRoute(
         path: AppRoutes.loyaltyRewards,
         pageBuilder: (context, state) => _featureTransitionPage(

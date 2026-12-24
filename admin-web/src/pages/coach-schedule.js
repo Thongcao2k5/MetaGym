@@ -1,10 +1,22 @@
-import { api, buildQuery, resolveApiAssetUrl } from '../services/api.js';
-import { esc, formatDateVN, initials } from '../components/format.js';
+import { api, buildQuery, getCurrentUser, resolveApiAssetUrl } from '../services/api.js';
+import { isStrictAdmin } from '../services/permissions.js';
+import {
+  createAdminSessionIncident,
+  creditBadgeClass,
+  creditStatusLabel,
+  incidentBadgeClass,
+  incidentStatusLabel,
+  listCoachBookingsReviewQueue,
+} from '../services/session-incidents.js';
+import { esc, formatDateVN, initials, VN_TIMEZONE } from '../components/format.js';
 import { icon } from '../components/icons.js';
 import { openDrawer } from '../components/drawer.js';
-import { renderEmptyState, renderErrorState } from '../components/states.js';
+import { openConfirmModal } from '../components/modal.js';
+import { bindPagination, renderPagination } from '../components/pagination.js';
+import { renderEmptyState, renderErrorState, renderTableSkeleton } from '../components/states.js';
+import { toast } from '../components/toast.js';
 import { renderToggle } from '../components/toggle.js';
-import { updateQuery } from '../state/router.js';
+import { navigate, updateQuery } from '../state/router.js';
 
 const WEEKDAY_NAMES = Object.freeze({
   1: 'Thứ 2',
@@ -394,7 +406,354 @@ function bindScheduleControls({ root, view, today, date, month, coachId, navigat
   if (availToggle) availToggle.onchange = (e) => { navigateParams({ onlyAvailable: e.target.checked ? '1' : '' }); };
 }
 
+function renderScheduleSubnav({ activeTab, reviewCount = null }) {
+  return `<div class="si-schedule-subnav" role="tablist" aria-label="Chế độ quản lý lịch trực Coach">
+    <button type="button" class="si-subnav-btn${activeTab !== 'review' ? ' active' : ''}" data-cs-tab="schedule" role="tab" aria-selected="${activeTab !== 'review'}">
+      ${icon('calendar', 15)} Lịch trực ca
+    </button>
+    <button type="button" class="si-subnav-btn${activeTab === 'review' ? ' active' : ''}" data-cs-tab="review" role="tab" aria-selected="${activeTab === 'review'}">
+      ${icon('clock', 15)} Buổi tập cần kiểm tra
+      ${reviewCount !== null && reviewCount > 0 ? `<span class="nav-count warn tabular">${reviewCount}</span>` : ''}
+    </button>
+  </div>`;
+}
+
+function bindScheduleSubnav(root, switchTab) {
+  root.querySelectorAll('[data-cs-tab]').forEach((btn) => {
+    btn.onclick = () => switchTab(btn.dataset.csTab);
+  });
+}
+
+function formatTimeVN(isoVal) {
+  if (!isoVal) return '';
+  const date = new Date(isoVal);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: VN_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date);
+}
+
+function formatOverdueRow(row = {}) {
+  const startsAt = row.startsAt || row.starts_at || null;
+  const endsAt = row.endsAt || row.ends_at || null;
+  const memberName = row.memberName || row.member_name || row.member?.fullName || 'Hội viên';
+  const coachName = row.coachName || row.coach_name || row.coach?.fullName || 'Coach';
+  const title = row.planName || row.planTitle || row.sessionTitle || row.title || 'Buổi tập PT (90 phút)';
+  const creditStatus = row.creditStatus || row.credit_status || 'UNCHARGED';
+  const overdueHours = Number(
+    row.overdueHours
+    ?? row.overdue_hours
+    ?? (endsAt ? Math.max(24, Math.floor((Date.now() - Date.parse(endsAt)) / 3600000)) : 24),
+  );
+  const datePart = startsAt ? formatDateVN(startsAt) : '—';
+  const startTime = formatTimeVN(startsAt);
+  const endTime = formatTimeVN(endsAt);
+  const timeRange = startTime && endTime ? `${startTime} – ${endTime}` : (startTime || '');
+  return {
+    id: row.id || row.bookingId || row.booking_id,
+    startsAt,
+    endsAt,
+    dateText: datePart,
+    timeRange,
+    title,
+    memberName,
+    memberEmail: row.memberEmail || row.member?.email || '',
+    coachName,
+    coachEmail: row.coachEmail || row.coach?.email || '',
+    creditStatus,
+    overdueHours,
+    incidentId: row.incidentId || row.incident_id || null,
+    incidentStatus: row.incidentStatus || row.incident_status || null,
+    caseCode: row.incidentCaseCode || row.caseCode || row.case_code || '',
+  };
+}
+
+function openReviewPartiesDrawer(item, onOpenCase) {
+  openDrawer({
+    title: 'Chi tiết hai bên buổi quá hạn',
+    subtitle: `${item.dateText}${item.timeRange ? ` · ${item.timeRange}` : ''} · Quá ${item.overdueHours} giờ`,
+    bodyHtml: `<div class="stack-16">
+      <div class="si-micro-strip is-warn">
+        ${icon('alert', 15)}
+        <span>Hệ thống không tự tính hoàn thành hoặc tự trừ lượt khi quá hạn.</span>
+      </div>
+      <div class="impact-box">
+        <div class="impact-row"><span class="impact-key">Hội viên</span><span class="impact-val">${esc(item.memberName)}${item.memberEmail ? ` · ${esc(item.memberEmail)}` : ''}</span></div>
+        <div class="impact-row"><span class="impact-key">Coach</span><span class="impact-val">${esc(item.coachName)}${item.coachEmail ? ` · ${esc(item.coachEmail)}` : ''}</span></div>
+        <div class="impact-row"><span class="impact-key">Buổi tập</span><span class="impact-val">${esc(item.title)}</span></div>
+        <div class="impact-row"><span class="impact-key">Trạng thái</span><span class="impact-val"><span class="meta-badge meta-badge-warning"><span class="badge-dot"></span>Chờ Admin kiểm tra</span></span></div>
+        <div class="impact-row"><span class="impact-key">Lượt</span><span class="impact-val"><span class="meta-badge ${creditBadgeClass(item.creditStatus)}"><span class="badge-dot"></span>${esc(creditStatusLabel(item.creditStatus))}</span></span></div>
+      </div>
+      <div class="si-micro-strip is-info">
+        ${icon('shield', 15)}
+        <span>Riêng tư: Không hiển thị nhật ký tập luyện, số đo hay ảnh cá nhân của Hội viên.</span>
+      </div>
+    </div>`,
+    footerHtml: `<button type="button" class="btn btn-ghost" data-close-drawer>Đóng</button>
+      ${item.incidentId
+        ? `<a class="btn btn-primary" href="#/admin/session-incidents?id=${encodeURIComponent(item.incidentId)}">Mở hồ sơ ${esc(item.caseCode || 'phản ánh')}</a>`
+        : `<button type="button" class="btn btn-primary" id="cs-drawer-open-case">${icon('flag', 15)} Mở hồ sơ yêu cầu giải trình</button>`}`,
+    onMount(drawer) {
+      const btn = drawer?.panel?.querySelector('#cs-drawer-open-case');
+      if (btn && onOpenCase) {
+        btn.onclick = () => {
+          drawer.close();
+          onOpenCase(item);
+        };
+      }
+    },
+  });
+}
+
+function openCreateCaseFromOverdueModal(item, onCreated) {
+  openConfirmModal({
+    title: 'Mở hồ sơ yêu cầu giải trình',
+    subtitle: `${item.dateText}${item.timeRange ? ` · ${item.timeRange}` : ''} · ${item.memberName} ↔ Coach ${item.coachName}`,
+    bannerHtml: `<div class="si-micro-strip is-info">
+      ${icon('info', 15)}
+      <span>Hai bên sẽ nhận thông báo giải trình (hạn 24 giờ). Lượt vẫn được giữ chờ xử lý.</span>
+    </div>`,
+    impactHtml: `<div class="impact-box tabular">
+      <div class="impact-row"><span class="impact-key">Buổi tập</span><span class="impact-val">Chờ Admin kiểm tra (${item.overdueHours}g quá hạn)</span></div>
+      <div class="impact-row"><span class="impact-key">Lượt hiện tại</span><span class="impact-val">${esc(creditStatusLabel(item.creditStatus))} → <strong>Giữ chờ xử lý</strong></span></div>
+    </div>`,
+    requireReason: true,
+    reasonLabel: 'Lý do vận hành mở hồ sơ (bắt buộc)',
+    reasonPlaceholder: 'VD: Buổi tập quá hạn >24 giờ chưa có xác nhận từ Coach, cần hai bên xác minh thực tế...',
+    reasonMaxLength: 1000,
+    confirmLabel: 'Tạo hồ sơ & Chuyển xử lý',
+    confirmVariant: 'primary',
+    confirmIcon: 'flag',
+    onConfirm: (() => {
+      let inFlight = false;
+      return async ({ reason }) => {
+        if (inFlight) return false;
+        inFlight = true;
+        try {
+          const res = await createAdminSessionIncident({
+            bookingId: item.id,
+            primaryIssueType: 'OVERDUE_REVIEW',
+            sessionOutcome: 'UNKNOWN',
+            reason,
+            requestExplanationFrom: 'BOTH',
+          });
+          const created = res?.data || res || {};
+          const newId = created.id || created.incidentId || '';
+          toast('Đã mở hồ sơ yêu cầu giải trình từ buổi quá hạn.', 'success');
+          if (typeof onCreated === 'function') onCreated(newId);
+        } catch (err) {
+          inFlight = false;
+          throw err;
+        }
+      };
+    })(),
+  });
+}
+
+async function renderReviewQueueTab({ root, params, shell, switchTab }) {
+  if (!isStrictAdmin(getCurrentUser())) {
+    shell({
+      section: 'coach-schedule',
+      title: 'Buổi tập cần kiểm tra',
+      subtitle: 'Giới hạn quyền truy cập Quản trị viên.',
+      contentHtml: renderErrorState({
+        title: 'Không có quyền truy cập (403)',
+        message: 'Tab Buổi tập cần kiểm tra chỉ dành cho tài khoản Quản trị viên.',
+      }),
+    });
+    return;
+  }
+
+  const page = Math.max(1, Number(params?.get('page')) || 1);
+  const pageSize = Math.max(1, Number(params?.get('pageSize')) || 20);
+  const search = params?.get('search') || '';
+
+  shell({
+    section: 'coach-schedule',
+    contentHtml: `<div class="stack-16">
+      ${renderScheduleSubnav({ activeTab: 'review' })}
+      <div class="si-micro-strip is-warn">
+        ${icon('alert', 16)}
+        <span>Hệ thống không tự tính hoàn thành hoặc tự trừ lượt khi quá hạn.</span>
+      </div>
+      <div id="cs-review-slot">${renderTableSkeleton({ rows: 5, columns: 6 })}</div>
+    </div>`,
+  });
+  bindScheduleSubnav(root, switchTab);
+
+  try {
+    const res = await listCoachBookingsReviewQueue({ page, pageSize, search });
+    const rows = Array.isArray(res?.data) ? res.data.map(formatOverdueRow) : [];
+    const pagination = res?.pagination || {
+      page,
+      pageSize,
+      totalItems: rows.length,
+      totalPages: 1,
+    };
+
+    const bodyHtml = rows.length === 0
+      ? renderEmptyState({
+        iconName: 'check',
+        title: 'Không có buổi tập quá hạn >24 giờ chưa xác nhận',
+        description: 'Tất cả buổi tập gần đây đã được xác nhận hoặc đã có hồ sơ phản ánh xử lý.',
+      })
+      : `<div class="table-card">
+        <div class="table-wrap">
+          <table class="meta-data-table si-table" aria-label="Danh sách buổi tập quá hạn hơn 24 giờ chưa xác nhận">
+            <thead>
+              <tr>
+                <th>Buổi tập</th>
+                <th>Hội viên</th>
+                <th>Coach</th>
+                <th>Quá hạn</th>
+                <th>Trạng thái</th>
+                <th class="text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((item) => `<tr>
+                <td data-label="Buổi tập" class="col-primary si-nowrap">
+                  <strong class="tabular">${esc(item.dateText)}${item.timeRange ? ` · ${esc(item.timeRange)}` : ''}</strong><br>
+                  <span class="si-sub">${esc(item.title)}</span>
+                </td>
+                <td data-label="Hội viên">
+                  <div class="si-person-cell">
+                    <span class="si-avatar si-avatar-member" style="width:30px;height:30px" aria-hidden="true">${esc(initials(item.memberName))}</span>
+                    <strong>${esc(item.memberName)}</strong>
+                  </div>
+                </td>
+                <td data-label="Coach">
+                  <div class="si-person-cell">
+                    <span class="si-avatar si-avatar-coach" style="width:30px;height:30px" aria-hidden="true">${esc(initials(item.coachName))}</span>
+                    <span>Coach ${esc(item.coachName)}</span>
+                  </div>
+                </td>
+                <td data-label="Quá hạn" class="si-nowrap">
+                  <span class="meta-badge meta-badge-danger si-pill tabular"><span class="badge-dot"></span>Quá ${item.overdueHours} giờ</span>
+                </td>
+                <td data-label="Trạng thái" class="si-nowrap">
+                  ${item.incidentStatus
+                    ? `<span class="meta-badge ${incidentBadgeClass(item.incidentStatus)} si-pill"><span class="badge-dot"></span>${esc(incidentStatusLabel(item.incidentStatus))}</span>`
+                    : '<span class="meta-badge meta-badge-warning si-pill"><span class="badge-dot"></span>Chờ Admin kiểm tra</span>'}
+                </td>
+                <td data-label="Thao tác" class="col-last text-right si-nowrap">
+                  <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+                    <button type="button" class="btn btn-graphite btn-sm" data-review-inspect="${esc(item.id)}">Xem hai bên</button>
+                    ${item.incidentId
+                      ? `<a class="btn btn-graphite btn-sm" href="#/admin/session-incidents?id=${encodeURIComponent(item.incidentId)}">Mở hồ sơ ${esc(item.caseCode || 'PA')}</a>`
+                      : `<button type="button" class="btn btn-primary btn-sm" data-review-open-case="${esc(item.id)}">Mở hồ sơ yêu cầu giải trình</button>`}
+                  </div>
+                </td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ${renderPagination({
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+          totalItems: pagination.totalItems,
+          totalPages: pagination.totalPages,
+          prefix: 'cs-rev-pg',
+        })}
+      </div>`;
+
+    shell({
+      section: 'coach-schedule',
+      contentHtml: `<div class="stack-16">
+        ${renderScheduleSubnav({ activeTab: 'review', reviewCount: pagination.totalItems })}
+        <div class="si-micro-strip is-warn">
+          ${icon('alert', 16)}
+          <span>Hệ thống không tự tính hoàn thành hoặc tự trừ lượt khi quá hạn.</span>
+        </div>
+        <div id="cs-review-slot">${bodyHtml}</div>
+      </div>`,
+    });
+    bindScheduleSubnav(root, switchTab);
+
+    const rowMap = new Map(rows.map((r) => [String(r.id), r]));
+    const triggerCreate = (item) => openCreateCaseFromOverdueModal(item, (newId) => {
+      if (newId) {
+        navigate('session-incidents', { id: newId });
+      } else {
+        renderReviewQueueTab({ root, params, shell, switchTab });
+      }
+    });
+
+    root.querySelectorAll('[data-review-inspect]').forEach((btn) => {
+      btn.onclick = () => {
+        const item = rowMap.get(String(btn.dataset.reviewInspect));
+        if (item) openReviewPartiesDrawer(item, triggerCreate);
+      };
+    });
+
+    root.querySelectorAll('[data-review-open-case]').forEach((btn) => {
+      btn.onclick = () => {
+        const item = rowMap.get(String(btn.dataset.reviewOpenCase));
+        if (item) triggerCreate(item);
+      };
+    });
+
+    const targetBookingId = params?.get('bookingId');
+    if (targetBookingId && rowMap.has(String(targetBookingId))) {
+      openReviewPartiesDrawer(rowMap.get(String(targetBookingId)), triggerCreate);
+    }
+
+    bindPagination(root, {
+      page: pagination.page,
+      totalPages: pagination.totalPages,
+      prefix: 'cs-rev-pg',
+      onChange: (nextPage) => {
+        const nextParams = new URLSearchParams(params);
+        nextParams.set('page', String(nextPage));
+        updateQuery({ tab: 'review', page: String(nextPage) }, { replace: false });
+        renderReviewQueueTab({ root, params: nextParams, shell, switchTab });
+      },
+      onPageSizeChange: (nextSize) => {
+        const nextParams = new URLSearchParams(params);
+        nextParams.set('page', '1');
+        nextParams.set('pageSize', String(nextSize));
+        updateQuery({ tab: 'review', page: null, pageSize: String(nextSize) }, { replace: false });
+        renderReviewQueueTab({ root, params: nextParams, shell, switchTab });
+      },
+    });
+  } catch (err) {
+    const slot = root.querySelector('#cs-review-slot');
+    const errHtml = renderErrorState({
+      title: 'Không tải được danh sách buổi quá hạn 24 giờ',
+      message: err?.message || 'Lỗi máy chủ.',
+    });
+    if (slot) slot.innerHTML = errHtml;
+    const retry = root.querySelector('#retry-load-btn');
+    if (retry) retry.onclick = () => renderReviewQueueTab({ root, params, shell, switchTab });
+  }
+}
+
 export async function renderCoachSchedulePage({ root, params, shell }) {
+  const canReview = isStrictAdmin(getCurrentUser());
+  const activeTab = params?.get('tab') === 'review' ? 'review' : 'schedule';
+
+  const switchTab = (nextTab) => {
+    const nextParams = new URLSearchParams(params);
+    if (nextTab === 'review') {
+      nextParams.set('tab', 'review');
+      updateQuery({ tab: 'review', view: null, date: null, month: null }, { replace: false });
+      renderReviewQueueTab({ root, params: nextParams, shell, switchTab });
+    } else {
+      nextParams.delete('tab');
+      nextParams.delete('page');
+      nextParams.delete('pageSize');
+      updateQuery({ tab: null, page: null, pageSize: null }, { replace: false });
+      renderCoachSchedulePage({ root, params: nextParams, shell });
+    }
+  };
+
+  if (activeTab === 'review') {
+    return renderReviewQueueTab({ root, params, shell, switchTab });
+  }
+
   const view = ['day', 'week', 'month'].includes(params?.get('view')) ? params.get('view') : 'week';
   const today = todayVnIso();
   const date = params?.get('date') || today;
@@ -442,6 +801,7 @@ export async function renderCoachSchedulePage({ root, params, shell }) {
     shell({
       section: 'coach-schedule',
       contentHtml: `<div class="stack-20">
+        ${canReview ? renderScheduleSubnav({ activeTab: 'schedule' }) : ''}
         <div id="cs-kpi-slot">${renderKpiCards({}, true)}</div>
         <div id="cs-controls-slot">${renderControlsCard({
           view,
@@ -456,6 +816,7 @@ export async function renderCoachSchedulePage({ root, params, shell }) {
         </section>
       </div>`,
     });
+    if (canReview) bindScheduleSubnav(root, switchTab);
     bindScheduleControls({ root, view, today, date, month, coachId, navigateParams });
   }
 
@@ -739,6 +1100,7 @@ export async function renderCoachSchedulePage({ root, params, shell }) {
       shell({
         section: 'coach-schedule',
         contentHtml: `<div class="stack-20">
+          ${canReview ? renderScheduleSubnav({ activeTab: 'schedule' }) : ''}
           <div id="cs-kpi-slot">${kpiHtml}</div>
           <div id="cs-controls-slot">${controlsHtml}</div>
           <section class="meta-card stack-12 cs-canvas-card" id="cs-view-body">
@@ -746,6 +1108,7 @@ export async function renderCoachSchedulePage({ root, params, shell }) {
           </section>
         </div>`,
       });
+      if (canReview) bindScheduleSubnav(root, switchTab);
     }
 
     // Bind Controls

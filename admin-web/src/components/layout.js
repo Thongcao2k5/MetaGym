@@ -12,7 +12,8 @@ export const NAV_GROUPS = [
       { id: 'dashboard', href: '#/admin/dashboard', label: 'Tổng quan', icon: 'dashboard', permission: 'dashboard:read', desc: 'KPI doanh thu, hội viên, cảnh báo vận hành và so sánh kỳ.' },
       { id: 'coach-incidents', href: '#/admin/incidents', label: 'Sự cố Coach', icon: 'alert', badgeKey: 'incidents', permission: 'incidents:read', desc: 'Xử lý ca đóng băng COACH_LOCKED, chuyển Coach hoặc hoàn tiền.' },
       { id: 'terminations', href: '#/admin/relationships?tab=terminations', label: 'Tranh chấp 72h', icon: 'shield', badgeKey: 'disputes', permission: 'disputes:read', desc: 'Phân xử yêu cầu kết thúc sớm quá hạn 72 giờ (D5).' },
-      { id: 'simulated-refunds', href: '#/admin/incidents?tab=refunds', label: 'Hoàn tiền Coach', icon: 'refund', permission: 'refunds:read', desc: 'Tra cứu và đối soát bút toán hoàn tiền mô phỏng gói Coach (D3).' },
+      { id: 'session-incidents', href: '#/admin/session-incidents', label: 'Phản ánh buổi tập', icon: 'flag', badgeKey: 'sessionIncidents', permission: 'session-incidents:manage', desc: 'Xử lý phản ánh buổi tập PT, theo dõi SLA 48 giờ và điều chỉnh lượt tập.' },
+      { id: 'simulated-refunds', href: '#/admin/incidents?tab=refunds', label: 'Hoàn tiền Coach', icon: 'refund', permission: 'refunds:read', hiddenInSidebar: true, desc: 'Tra cứu và đối soát bút toán hoàn tiền mô phỏng gói Coach (D3).' },
     ],
   },
   {
@@ -30,7 +31,7 @@ export const NAV_GROUPS = [
       { id: 'coaches', href: '#/admin/coaches', label: 'Huấn luyện viên', icon: 'award', permission: 'coaches:read', desc: 'Quản lý hồ sơ Coach, ảnh WebP, trần cứng 8 suất và khóa D1.' },
       { id: 'coach-schedule', href: '#/admin/coach-schedule', label: 'Lịch trực Coach', icon: 'calendar', permission: 'coaches:read', desc: 'Xem tổng hợp số Coach trong ca, đang rảnh hoặc bận theo Ngày/Tuần/Tháng.' },
       { id: 'relationships', href: '#/admin/relationships', label: 'Hội viên – Coach', icon: 'link', permission: 'relationships:read', desc: 'Theo dõi quan hệ Hội viên–Coach ACTIVE/PAUSED/ENDED và điều chuyển.' },
-      { id: 'coach-transfers', href: '#/admin/relationships?tab=transfers', label: 'Chuyển Coach', icon: 'swap', permission: 'transfers:read', desc: 'Truy vết lịch sử chuyển đổi Coach và ngày cộng bù đóng băng.' },
+      { id: 'coach-transfers', href: '#/admin/relationships?tab=transfers', label: 'Chuyển Coach', icon: 'swap', permission: 'transfers:read', hiddenInSidebar: true, desc: 'Truy vết lịch sử chuyển đổi Coach và ngày cộng bù đóng băng.' },
       { id: 'coach-entitlements', href: '#/admin/coach-packages?tab=entitlements', label: 'Hội viên gói Coach', icon: 'clock', permission: 'coach-packages:read', desc: 'Khách hàng đang sử dụng gói Coach ACTIVE, QUEUED và đóng băng.' },
     ],
   },
@@ -55,9 +56,9 @@ export const NAV_GROUPS = [
     label: 'Kho Media',
     items: [
       { id: 'media-library', href: '#/admin/media-library', label: 'Thư viện ảnh', icon: 'image', permission: 'media:read', desc: 'Đồng bộ kho lưu trữ Supabase, tải lên và cắt ảnh theo thư mục.' },
-      { id: 'media-sharing', href: '#/admin/media-sharing', label: 'Chia sẻ & Khóa API', icon: 'share', permission: 'media:manage', desc: 'Tạo liên kết chia sẻ ảnh bảo mật và cấp khóa API tích hợp.' },
-      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Thống kê lưu trữ', icon: 'hardDrive', permission: 'media:manage', desc: 'Theo dõi băng thông, dung lượng lưu trữ và dọn tệp dư thừa.' },
-      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Media', icon: 'settings', permission: 'system:manage', desc: 'Thiết lập tối ưu ảnh WebP, giới hạn tải lên và giới hạn tần suất.' },
+      { id: 'media-sharing', href: '#/admin/media-sharing', label: 'Chia sẻ & Khóa API', icon: 'share', permission: 'media:manage', hiddenInSidebar: true, desc: 'Tạo liên kết chia sẻ ảnh bảo mật và cấp khóa API tích hợp.' },
+      { id: 'media-analytics', href: '#/admin/media-analytics', label: 'Thống kê lưu trữ', icon: 'hardDrive', permission: 'media:manage', hiddenInSidebar: true, desc: 'Theo dõi băng thông, dung lượng lưu trữ và dọn tệp dư thừa.' },
+      { id: 'media-settings', href: '#/admin/media-settings', label: 'Cấu hình Media', icon: 'settings', permission: 'system:manage', hiddenInSidebar: true, desc: 'Thiết lập tối ưu ảnh WebP, giới hạn tải lên và giới hạn tần suất.' },
     ],
   },
   {
@@ -66,7 +67,7 @@ export const NAV_GROUPS = [
       { id: 'gym', href: '#/admin/gym', label: 'Thông tin phòng gym', icon: 'building', permission: 'gym:read', desc: 'Cập nhật hồ sơ phòng tập, ảnh bìa công khai, mô tả và nội quy.' },
       { id: 'system-info', href: '#/admin/system-info', label: 'Thông tin chung', icon: 'info', permission: 'system:read', desc: 'Chính sách bảo mật, điều khoản, biểu tượng, thanh toán và thiết bị.' },
       { id: 'audit-logs', href: '#/admin/audit-logs', label: 'Nhật ký hệ thống', icon: 'audit', permission: 'audit:read', desc: 'Truy vết thao tác quản trị, tự động lọc dữ liệu riêng tư.' },
-      { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', desc: 'Tra cứu bảng màu, nút bấm, thẻ và thư viện giao diện.' },
+      { id: 'design-system', href: '#/admin/design', label: 'Giao diện mẫu', icon: 'layers', permission: 'system:manage', hiddenInSidebar: true, desc: 'Tra cứu bảng màu, nút bấm, thẻ và thư viện giao diện.' },
     ],
   },
 ];
@@ -79,6 +80,10 @@ export const PAGE_META = {
   'coach-incidents': {
     title: 'Sự cố khóa Coach',
     subtitle: 'Theo dõi hội viên bị đóng băng gói Coach: chờ mở khóa (D1), chuyển Coach (D2) hoặc hoàn tiền mô phỏng (D3).',
+  },
+  'session-incidents': {
+    title: 'Phản ánh buổi tập',
+    subtitle: 'Mỗi buổi tập chỉ có một hồ sơ chung. Cảnh báo quá hạn 48 giờ chỉ đánh dấu, không tự đóng hồ sơ.',
   },
   'simulated-refunds': {
     title: 'Lịch sử hoàn tiền mô phỏng',
@@ -252,7 +257,11 @@ function openCommandGridModal({ visibleGroups, activeKey, badges = {}, positionL
           ${group.items.map((item) => {
             const isCurrent = item.id === activeKey;
             const badgeVal = item.badgeKey ? Number(badges[item.badgeKey] || 0) : 0;
-            const badgeCls = item.badgeKey === 'disputes' ? 'danger' : 'warn';
+            const badgeCls = item.badgeKey === 'disputes'
+              ? 'danger'
+              : item.badgeKey === 'sessionIncidents'
+                ? 'coral'
+                : 'warn';
             return `<a class="cmd-grid-card ${isCurrent ? 'is-current' : ''}" href="${item.href}">
               <div class="cmd-grid-card-top">
                 <span class="cmd-grid-icon">${icon(item.icon, 20)}</span>
@@ -314,14 +323,19 @@ export function renderShell({
   badges = {},
   onSignOut,
 }) {
-  const activeKey = section === 'accounts' ? 'coaches' : section;
+  const ACTIVE_KEY_ALIASES = {
+    accounts: 'coaches',
+    'simulated-refunds': 'coach-incidents',
+    'coach-transfers': 'relationships',
+  };
+  const activeKey = ACTIVE_KEY_ALIASES[section] || section;
   const meta = PAGE_META[section] || { title: section, subtitle: '' };
   const resolvedTitle = title || meta.title;
   const resolvedSub = subtitle !== undefined ? subtitle : meta.subtitle;
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => hasPermission(item.permission, user)),
+    items: group.items.filter((item) => !item.hiddenInSidebar && hasPermission(item.permission, user)),
   })).filter((group) => group.items.length > 0);
 
   const navHtml = visibleGroups.map((group) => {
@@ -334,7 +348,11 @@ export function renderShell({
         ${group.items.map((item) => {
           const isCurrent = item.id === activeKey;
           const badgeVal = item.badgeKey ? Number(badges[item.badgeKey] || 0) : 0;
-          const badgeCls = item.badgeKey === 'disputes' ? 'danger' : 'warn';
+          const badgeCls = item.badgeKey === 'disputes'
+            ? 'danger'
+            : item.badgeKey === 'sessionIncidents'
+              ? 'coral'
+              : 'warn';
           return `<a class="meta-nav-item ${isCurrent ? 'active' : ''}" href="${item.href}" title="${esc(item.label)}" ${isCurrent ? 'aria-current="page"' : ''}>
             <span class="nav-item-icon">${icon(item.icon, 17)}</span>
             <span class="nav-item-label">${esc(item.label)}</span>

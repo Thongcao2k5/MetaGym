@@ -1,4 +1,5 @@
-import { api, buildQuery } from '../services/api.js';
+import { api, buildQuery, getCurrentUser } from '../services/api.js';
+import { isStrictAdmin } from '../services/permissions.js';
 import {
   daysAgoVN,
   esc,
@@ -390,8 +391,14 @@ function renderExpiringAndQueuePanel({
   expiringMemberships,
   coachLockedWaiting,
   disputedCount,
+  showSessionIncidents = false,
+  sessionIncPending = 0,
+  sessionIncOverdueSla = 0,
+  sessionIncMonitoring = 0,
+  overdueUnconfirmedCount = 0,
 }) {
-  const queueHtml = (coachLockedWaiting > 0 || disputedCount > 0) ? `<div class="dash-queue-alerts">
+  const hasSessionAlerts = showSessionIncidents && (sessionIncOverdueSla > 0 || sessionIncMonitoring > 0 || overdueUnconfirmedCount > 0 || sessionIncPending > 0);
+  const queueHtml = (coachLockedWaiting > 0 || disputedCount > 0 || hasSessionAlerts) ? `<div class="dash-queue-alerts">
     ${coachLockedWaiting > 0 ? `<a class="dash-queue-alert is-warn" href="#/admin/incidents">
       <span>${icon('alert', 16)} <strong>${coachLockedWaiting} hội viên</strong> đang chờ xử lý Coach bị khóa</span>
       <span class="kpi-link-hint">Xử lý →</span>
@@ -399,6 +406,14 @@ function renderExpiringAndQueuePanel({
     ${disputedCount > 0 ? `<a class="dash-queue-alert is-danger" href="#/admin/relationships?tab=terminations&status=DISPUTED">
       <span>${icon('shield', 16)} <strong>${disputedCount} yêu cầu</strong> tranh chấp kết thúc sớm</span>
       <span class="kpi-link-hint">Phân xử →</span>
+    </a>` : ''}
+    ${showSessionIncidents && sessionIncPending > 0 ? `<a class="dash-queue-alert ${sessionIncOverdueSla > 0 ? 'is-danger' : 'is-warn'}" href="#/admin/session-incidents${sessionIncOverdueSla > 0 ? '?slaOverdue=true' : ''}">
+      <span>${icon('flag', 16)} <strong>${sessionIncPending} phản ánh buổi tập</strong> cần xử lý${sessionIncOverdueSla > 0 ? ` (${sessionIncOverdueSla} quá hạn 48g)` : ''}${sessionIncMonitoring > 0 ? ` · ${sessionIncMonitoring} giám sát` : ''}</span>
+      <span class="kpi-link-hint">Xử lý →</span>
+    </a>` : ''}
+    ${showSessionIncidents && overdueUnconfirmedCount > 0 ? `<a class="dash-queue-alert is-warn" href="#/admin/coach-schedule?tab=review">
+      <span>${icon('clock', 16)} <strong>${overdueUnconfirmedCount} buổi tập</strong> quá hạn &gt;24g chưa xác nhận</span>
+      <span class="kpi-link-hint">Kiểm tra →</span>
     </a>` : ''}
   </div>` : '';
 
@@ -525,6 +540,12 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
 
     const coachLockedWaiting = Number(data?.actionQueue?.coachLockedWaitingCount ?? data?.pausedCoachRelationships?.coachLocked ?? 0);
     const disputedCount = Number(data?.actionQueue?.disputedTerminationCount ?? data?.pendingTerminationRequests ?? 0);
+    const siCounters = data?.sessionIncidents || data?.actionQueue?.sessionIncidents || {};
+    const sessionIncPending = Number(siCounters.pendingCount ?? 0);
+    const sessionIncOverdueSla = Number(siCounters.overdueSlaCount ?? 0);
+    const sessionIncMonitoring = Number(siCounters.monitoringCount ?? 0);
+    const overdueUnconfirmedCount = Number(siCounters.overdueUnconfirmedBookingsCount ?? 0);
+    const showSessionIncidents = isStrictAdmin(getCurrentUser());
 
     // Support both T3 V2 revenue envelope and baseline revenue.amount safely
     const rev = data?.revenue || {};
@@ -664,6 +685,27 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
         </a>`).join('')}
       </div>
 
+      ${showSessionIncidents ? `<div class="si-dash-queue-row" aria-label="Hàng đợi phản ánh buổi tập">
+        <a class="kpi-card ${sessionIncOverdueSla > 0 ? 'is-danger' : 'is-coral'}" href="#/admin/session-incidents">
+          <span class="kpi-watermark" aria-hidden="true">${icon('flag', 88)}</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Phản ánh buổi tập cần xử lý</span>
+            <span class="kpi-icon">${icon('flag', 17)}</span>
+          </div>
+          <div class="kpi-val tabular">${sessionIncPending}</div>
+          <div class="kpi-meta"><span>${sessionIncOverdueSla} quá hạn 48 giờ · ${sessionIncMonitoring} cảnh báo giám sát (tách riêng Sự cố Coach)</span><span class="kpi-link-hint">Mở danh sách →</span></div>
+        </a>
+        <a class="kpi-card is-warning" href="#/admin/coach-schedule?tab=review">
+          <span class="kpi-watermark" aria-hidden="true">${icon('clock', 88)}</span>
+          <div class="kpi-top">
+            <span class="kpi-label">Buổi tập quá hạn &gt;24h chưa xác nhận</span>
+            <span class="kpi-icon">${icon('clock', 17)}</span>
+          </div>
+          <div class="kpi-val tabular">${overdueUnconfirmedCount}</div>
+          <div class="kpi-meta"><span>Không tự tính hoàn thành · Không tự trừ lượt</span><span class="kpi-link-hint">Kiểm tra →</span></div>
+        </a>
+      </div>` : ''}
+
       <div class="dash-grid-t2">
         <section class="meta-card dash-panel" aria-label="Biểu đồ doanh thu">
           <div class="card-header-row">
@@ -763,7 +805,16 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
             </div>
             <a class="dash-card-link" href="#/admin/plans?tab=entitlements&amp;expiringDays=7">Gia hạn →</a>
           </div>
-          ${renderExpiringAndQueuePanel({ expiringMemberships, coachLockedWaiting, disputedCount })}
+          ${renderExpiringAndQueuePanel({
+            expiringMemberships,
+            coachLockedWaiting,
+            disputedCount,
+            showSessionIncidents,
+            sessionIncPending,
+            sessionIncOverdueSla,
+            sessionIncMonitoring,
+            overdueUnconfirmedCount,
+          })}
         </section>
       </div>
     </div>`;
@@ -771,7 +822,11 @@ export async function renderDashboardPage({ root, params, shell, ChartCtor }) {
     shell({
       section: 'dashboard',
       contentHtml,
-      badges: { incidents: coachLockedWaiting, disputes: disputedCount },
+      badges: {
+        incidents: coachLockedWaiting,
+        disputes: disputedCount,
+        ...(showSessionIncidents ? { sessionIncidents: sessionIncPending } : {}),
+      },
     });
 
     const navigateDashboard = (nextQuery) => {

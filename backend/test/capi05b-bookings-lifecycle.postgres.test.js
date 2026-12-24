@@ -63,6 +63,7 @@ test(
     t.after(async () => {
       await new Promise((resolve) => server.close(resolve));
       await database.query(`DELETE FROM coach_notifications WHERE user_id = ANY($1::uuid[])`, [[coachAId, coachBId, memberId]]).catch(() => {});
+      await database.query(`DELETE FROM session_incidents WHERE member_id = $1`, [memberId]).catch(() => {});
       await database.query(`DELETE FROM training_sessions WHERE relationship_id = $1`, [relId]).catch(() => {});
       await database.query(`DELETE FROM coach_bookings WHERE coach_id = ANY($1::uuid[])`, [[coachAId, coachBId]]).catch(() => {});
       await database.query(`DELETE FROM coach_entitlements WHERE id = ANY($1::uuid[])`, [[entActiveId, entQueuedId]]).catch(() => {});
@@ -125,10 +126,20 @@ test(
     const futureCancelId = randomUUID();
     const pastExhaustId = randomUUID();
     const nowMs = Date.now();
+    // Place pastCompleteId inside [ends_at, ends_at+24h) on yesterday ICT,
+    // pastExhaustId inside [ends_at, ends_at+24h) on today ICT (or yesterday when < 01:40 ICT),
+    // and pastNoShowId inside the 48h incident report window.
+    const vnParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date(nowMs));
+    const today00Ms = Date.parse(`${vnParts}T00:00:00+07:00`);
+    const exhaustStartMs = nowMs - 100 * 60 * 1000;
+    const completeStartMs = today00Ms - 90 * 60 * 1000; // day -1 22:30 -> ends 00:00 today (always < 24h!)
+    const noShowStartMs = today00Ms - 24 * 3600 * 1000 - 90 * 60 * 1000; // day -2 22:30 -> ends day -1 00:00 (always 24h..48h!)
     const bookingRows = [
-      [pastCompleteId, new Date(nowMs - 4 * 24 * 3600 * 1000 - 3600 * 1000)],
-      [pastNoShowId, new Date(nowMs - 3 * 24 * 3600 * 1000 - 3600 * 1000)],
-      [pastExhaustId, new Date(nowMs - 2 * 24 * 3600 * 1000 - 3600 * 1000)],
+      [pastCompleteId, new Date(completeStartMs)],
+      [pastNoShowId, new Date(noShowStartMs)],
+      [pastExhaustId, new Date(exhaustStartMs)],
       [futureCancelId, new Date(nowMs + 3 * 24 * 3600 * 1000)],
     ];
     for (const [bId, startDt] of bookingRows) {
@@ -149,7 +160,7 @@ test(
     const coachBTryComplete = await callApi(baseUrl, `/coach-bookings/${pastCompleteId}`, coachBToken, 'PATCH', {
       action: 'COMPLETE',
     });
-    assert.equal(coachBTryComplete.status, 404);
+    assert.equal(coachBTryComplete.status, 403);
 
     const coachTryReschedule = await callApi(baseUrl, `/coach-bookings/${futureCancelId}`, coachAToken, 'PATCH', {
       action: 'RESCHEDULE',
@@ -161,12 +172,13 @@ test(
       action: 'COMPLETE',
     });
     assert.equal(earlyComplete.status, 409);
-    assert.equal(earlyComplete.json?.error?.code, 'BOOKING_TIME');
+    assert.equal(earlyComplete.json?.error?.code, 'BOOKING_NOT_ENDED');
 
     const earlyNoShow = await callApi(baseUrl, `/coach-bookings/${futureCancelId}`, coachAToken, 'PATCH', {
       action: 'NO_SHOW',
     });
     assert.equal(earlyNoShow.status, 409);
+    assert.equal(earlyNoShow.json?.error?.code, 'USE_SESSION_INCIDENT_FLOW');
 
     const cancelNoReason = await callApi(baseUrl, `/coach-bookings/${futureCancelId}`, coachAToken, 'PATCH', {
       action: 'CANCEL',
@@ -217,16 +229,31 @@ test(
     assert.equal(completedDb[0].status, 'COMPLETED');
     assert.ok(completedDb[0].charged_at);
 
-    // 4. NO_SHOW after end time decrements remaining_sessions (2 -> 1) and sets charged_at
-    const noShowOk = await callApi(baseUrl, `/coach-bookings/${pastNoShowId}`, coachAToken, 'PATCH', {
+    // 4. Unilateral Coach NO_SHOW is blocked (409 USE_SESSION_INCIDENT_FLOW);
+    //    NO_SHOW charges credit (2 -> 1) via the 2-party session incident flow (A4 + A5).
+    const unilateralNoShow = await callApi(baseUrl, `/coach-bookings/${pastNoShowId}`, coachAToken, 'PATCH', {
       action: 'NO_SHOW',
     });
-    assert.equal(noShowOk.status, 200);
+    assert.equal(unilateralNoShow.status, 409);
+    assert.equal(unilateralNoShow.json?.error?.code, 'USE_SESSION_INCIDENT_FLOW');
+
+    const noShowIncident = await callApi(baseUrl, `/coach-bookings/${pastNoShowId}/incident`, coachAToken, 'POST', {
+      primaryIssueType: 'NO_SHOW',
+      sessionOutcome: 'NOT_HAPPENED',
+      description: 'Hội viên không có mặt sau 15 phút chờ.',
+    });
+    assert.equal(noShowIncident.status, 201);
+    const noShowAgree = await callApi(baseUrl, `/session-incidents/${noShowIncident.json.data.id}/explanations`, memberToken, 'POST', {
+      content: 'Tôi xác nhận vắng mặt và đồng ý trừ 1 lượt.',
+      confirmMemberNoShowAgree: true,
+    });
+    assert.equal(noShowAgree.status, 200);
     const { rows: noShowDb } = await database.query(
-      `SELECT status, charged_at FROM coach_bookings WHERE id = $1`,
+      `SELECT status, charged_at, cancel_reason_code FROM coach_bookings WHERE id = $1`,
       [pastNoShowId],
     );
     assert.equal(noShowDb[0].status, 'CANCELLED');
+    assert.equal(noShowDb[0].cancel_reason_code, 'MEMBER_NO_SHOW');
     assert.ok(noShowDb[0].charged_at);
 
     // 5. Exhaustion 1 -> 0 ends ACTIVE entitlement and activates QUEUED entitlement
