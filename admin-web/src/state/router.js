@@ -28,6 +28,9 @@ const SECTION_ALIASES = {
   articles: 'news',
   'news-articles': 'news',
   tintuc: 'news',
+  'session-incident': 'session-incidents',
+  'phan-anh': 'session-incidents',
+  'phan-anh-buoi-tap': 'session-incidents',
 };
 
 export function normalizeSection(rawSection) {
@@ -39,10 +42,15 @@ export function normalizeSection(rawSection) {
 export function parseHash(hash = globalThis.location?.hash || '') {
   const cleaned = String(hash || '').replace(/^#/, '');
   const [rawPath, rawQuery = ''] = cleaned.split('?');
-  const pathPart = rawPath.replace(/^\/?admin\/?/, '').split('/')[0] || 'dashboard';
+  const segments = rawPath.replace(/^\/?admin\/?/, '').split('/').filter(Boolean);
+  const pathPart = segments[0] || 'dashboard';
+  const subId = segments[1] ? decodeURIComponent(segments[1]) : null;
   const section = normalizeSection(pathPart);
   const params = new URLSearchParams(rawQuery);
-  return { section, rawSection: pathPart, params, raw: hash || '#/admin/dashboard' };
+  if (subId && !params.has('id')) {
+    params.set('id', subId);
+  }
+  return { section, rawSection: pathPart, subId, params, raw: hash || '#/admin/dashboard' };
 }
 
 export function buildHash(section, params = {}) {

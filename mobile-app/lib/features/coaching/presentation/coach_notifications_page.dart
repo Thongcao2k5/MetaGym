@@ -352,7 +352,23 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     if (isCoach) {
       return switch (kind) {
         'BOOKED' => 'Lịch tập 1:1 mới được đặt',
-        'COMPLETED' => 'Đã hoàn thành buổi dạy',
+        'COMPLETED' || 'SESSION_COMPLETED' => 'Đã hoàn thành buổi dạy',
+        'SESSION_CONFIRM_REMINDER_30M' ||
+        'SESSION_REMINDER_30M' => 'Nhắc xác nhận buổi tập (30 phút)',
+        'SESSION_CONFIRM_REMINDER_12H' ||
+        'SESSION_REMINDER_12H' => 'Nhắc xác nhận buổi tập (12 giờ)',
+        'SESSION_OVERDUE_ADMIN_REVIEW' ||
+        'BOOKING_OVERDUE_REVIEW' => 'Buổi dạy quá hạn — Chờ Admin kiểm tra',
+        'INCIDENT_CREATED' ||
+        'INCIDENT_EXPLANATION_REQUIRED' => 'Có phản ánh mới cần giải trình',
+        'INCIDENT_EXPLANATION_SUBMITTED' => 'Hội viên đã gửi giải trình',
+        'INCIDENT_PROPOSAL_RECEIVED' => 'Nhận đề xuất thỏa thuận mới',
+        'INCIDENT_PROPOSAL_RESPONDED' => 'Hội viên đã phản hồi đề xuất',
+        'INCIDENT_MAKEUP_CONFIRMED' => 'Đã xác nhận bù buổi xong',
+        'INCIDENT_ESCALATED' => 'Hồ sơ chuyển Admin xem xét',
+        'INCIDENT_RESOLVED' => 'Hồ sơ phản ánh đã có kết luận',
+        'INCIDENT_REOPENED' => 'Hồ sơ phản ánh đã được mở lại',
+        'INCIDENT_RECONSIDERATION_REQUESTED' => 'Có yêu cầu xem xét lại hồ sơ',
         'CANCELLED' => 'Buổi dạy đã bị hủy hoặc đổi giờ',
         'NO_SHOW' => 'Ghi nhận học viên vắng mặt',
         'RESCHEDULED' => 'Khung giờ buổi dạy đã thay đổi',
@@ -388,7 +404,20 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     }
     return switch (kind) {
       'BOOKED' => 'Có lịch tập mới với Coach',
-      'COMPLETED' => 'Coach đã xác nhận buổi tập',
+      'COMPLETED' ||
+      'SESSION_COMPLETED' => 'Buổi tập đã được xác nhận hoàn thành',
+      'SESSION_OVERDUE_ADMIN_REVIEW' ||
+      'BOOKING_OVERDUE_REVIEW' => 'Buổi tập đang chờ Admin kiểm tra',
+      'INCIDENT_CREATED' ||
+      'INCIDENT_EXPLANATION_REQUIRED' => 'Coach đã gửi phản ánh buổi tập',
+      'INCIDENT_EXPLANATION_SUBMITTED' => 'Coach đã gửi giải trình phản ánh',
+      'INCIDENT_PROPOSAL_RECEIVED' => 'Có đề xuất thỏa thuận mới từ Coach',
+      'INCIDENT_PROPOSAL_RESPONDED' => 'Đã cập nhật phản hồi thỏa thuận',
+      'INCIDENT_MAKEUP_CONFIRMED' => 'Đã xác nhận bù thời gian xong',
+      'INCIDENT_ESCALATED' => 'Hồ sơ phản ánh đã chuyển Admin',
+      'INCIDENT_RESOLVED' => 'Hồ sơ phản ánh đã có kết luận',
+      'INCIDENT_REOPENED' => 'Hồ sơ phản ánh đã được mở lại',
+      'INCIDENT_RECONSIDERATION_REQUESTED' => 'Đã tiếp nhận yêu cầu xem xét lại',
       'CANCELLED' => 'Lịch tập đã hủy hoặc thay đổi',
       'NO_SHOW' => 'Buổi tập ghi nhận vắng mặt',
       'RESCHEDULED' => 'Lịch tập đã được dời giờ',
@@ -568,7 +597,10 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
         normalized == 'COMPLETED' ||
         normalized == 'CANCELLED' ||
         normalized == 'NO_SHOW' ||
-        normalized == 'RESCHEDULED') {
+        normalized == 'RESCHEDULED' ||
+        normalized.startsWith('SESSION_') ||
+        normalized.startsWith('INCIDENT_') ||
+        normalized.startsWith('BOOKING_')) {
       return '/coach/features/sessions';
     }
     if (normalized == 'TRAINING_PLAN_UPDATED' ||
@@ -609,6 +641,9 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
     }
     return switch (kind) {
       'COMPLETED' ||
+      'SESSION_COMPLETED' ||
+      'INCIDENT_MAKEUP_CONFIRMED' ||
+      'INCIDENT_RESOLVED' ||
       'OUTCOME_APPROVED' ||
       'PACKAGE_ACTIVE' ||
       'NUTRITION_UPDATED' ||
@@ -618,12 +653,22 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
       'SIMULATED_REFUND_COMPLETED' => colors.success,
       'CANCELLED' ||
       'NO_SHOW' ||
+      'SESSION_OVERDUE_ADMIN_REVIEW' ||
+      'BOOKING_OVERDUE_REVIEW' ||
       'OUTCOME_DECLINED' ||
       'MEMBER_LOCKED' ||
       'TERMINATION_REQUESTED' => colors.error,
       'PACKAGE_LAST_SESSION' ||
       'PACKAGE_EXPIRING' ||
       'COACH_LOCKED' ||
+      'INCIDENT_CREATED' ||
+      'INCIDENT_EXPLANATION_REQUIRED' ||
+      'INCIDENT_ESCALATED' ||
+      'INCIDENT_REOPENED' ||
+      'SESSION_CONFIRM_REMINDER_30M' ||
+      'SESSION_REMINDER_30M' ||
+      'SESSION_CONFIRM_REMINDER_12H' ||
+      'SESSION_REMINDER_12H' ||
       'TERMINATION_DISPUTED' => colors.warning,
       _ => colors.primary,
     };
@@ -640,7 +685,10 @@ class _CoachNotificationsPageState extends State<CoachNotificationsPage> {
             kind == 'COMPLETED' ||
             kind == 'CANCELLED' ||
             kind == 'NO_SHOW' ||
-            kind == 'RESCHEDULED',
+            kind == 'RESCHEDULED' ||
+            kind.startsWith('SESSION_') ||
+            kind.startsWith('INCIDENT_') ||
+            kind.startsWith('BOOKING_'),
       _NotificationFilter.package =>
         kind.startsWith('PACKAGE_') ||
             kind.startsWith('COACH_') ||

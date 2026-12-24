@@ -359,15 +359,28 @@ test('Dashboard supports 7/30/60/90 quick ranges and period comparison with card
   assert.equal(env.root.querySelectorAll('.kpi-trend').length, 0);
 });
 
-test('Sidebar renders dedicated links for all promoted sections and marks the active item with aria-current="page"', () => {
+test('Sidebar renders dedicated links for visible promoted sections, hides exact 6 items, preserves required items, and highlights parents', () => {
   const promoted = [
-    ['simulated-refunds', '#/admin/incidents?tab=refunds'],
     ['terminations', '#/admin/relationships?tab=terminations'],
-    ['coach-transfers', '#/admin/relationships?tab=transfers'],
     ['face-checkin', '#/admin/face-checkin'],
     ['members', '#/admin/members'],
     ['coach-entitlements', '#/admin/coach-packages?tab=entitlements'],
     ['exercises', '#/admin/equipment?tab=exercises'],
+  ];
+  const mustRemainVisible = [
+    '#/admin/media-library',
+    '#/admin/audit-logs',
+    '#/admin/relationships?tab=terminations',
+    '#/admin/session-incidents',
+    '#/admin/equipment',
+  ];
+  const hiddenHrefs = [
+    '#/admin/incidents?tab=refunds',
+    '#/admin/relationships?tab=transfers',
+    '#/admin/media-sharing',
+    '#/admin/media-analytics',
+    '#/admin/media-settings',
+    '#/admin/design',
   ];
 
   for (const [section, expectedHref] of promoted) {
@@ -375,16 +388,41 @@ test('Sidebar renders dedicated links for all promoted sections and marks the ac
     renderShell({
       root: env.root,
       section,
-      user: { fullName: 'Meta Admin', email: 'admin@metagym.vn' },
+      user: { role: 'ADMIN', fullName: 'Meta Admin', email: 'admin@metagym.vn' },
       contentHtml: '<p>ok</p>',
     });
     for (const [, href] of promoted) {
       assert.ok(env.root.querySelector(`a.meta-nav-item[href="${href}"]`), `Sidebar must include ${href}`);
     }
+    for (const keepHref of mustRemainVisible) {
+      assert.ok(env.root.querySelector(`a.meta-nav-item[href="${keepHref}"]`), `Sidebar must keep ${keepHref}`);
+    }
+    for (const hiddenHref of hiddenHrefs) {
+      assert.equal(env.root.querySelector(`a.meta-nav-item[href="${hiddenHref}"]`), null, `Sidebar must hide ${hiddenHref}`);
+    }
     const activeLink = env.root.querySelector(`a.meta-nav-item[href="${expectedHref}"]`);
     assert.equal(activeLink.classList.contains('active'), true, `${section} link must have .active`);
     assert.equal(activeLink.getAttribute('aria-current'), 'page', `${section} link must have aria-current="page"`);
   }
+
+  // Parent active-nav highlight when visiting hidden child tabs
+  const refundEnv = createDomEnvironment({ hash: '#/admin/incidents?tab=refunds', token: 'tok' });
+  renderShell({
+    root: refundEnv.root,
+    section: 'simulated-refunds',
+    user: { fullName: 'Meta Admin', email: 'admin@metagym.vn' },
+    contentHtml: '<p>ok</p>',
+  });
+  assert.equal(refundEnv.root.querySelector('a.meta-nav-item[href="#/admin/incidents"]').classList.contains('active'), true);
+
+  const transferEnv = createDomEnvironment({ hash: '#/admin/relationships?tab=transfers', token: 'tok' });
+  renderShell({
+    root: transferEnv.root,
+    section: 'coach-transfers',
+    user: { fullName: 'Meta Admin', email: 'admin@metagym.vn' },
+    contentHtml: '<p>ok</p>',
+  });
+  assert.equal(transferEnv.root.querySelector('a.meta-nav-item[href="#/admin/relationships"]').classList.contains('active'), true);
 });
 
 test('Header Command Grid button opens full admin functions grid modal with instant search', () => {

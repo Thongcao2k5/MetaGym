@@ -4,6 +4,7 @@ import {
   processPendingNotificationRetries,
 } from './notification-dispatcher.js';
 import { reconcileMembershipLifecycles } from '../modules/memberships/membership-lifecycle.js';
+import { runSessionIncidentMaintenanceTick } from '../modules/coaching/session-incidents.service.js';
 
 function parseDaysList(raw, fallback) {
   const source = typeof raw === 'string' && raw.trim().length > 0 ? raw : fallback;
@@ -66,6 +67,7 @@ export async function runNotificationSchedulerTick({
   database,
   realtime = null,
   fcm = null,
+  imageStorage = null,
   now = new Date(),
   config = parseSchedulerConfig(),
 } = {}) {
@@ -93,6 +95,7 @@ export async function runNotificationSchedulerTick({
     dailyNutritionSent: 0,
     missedCallsSent: 0,
     retriesProcessed: 0,
+    sessionIncidents: null,
   };
 
   try {
@@ -316,7 +319,17 @@ export async function runNotificationSchedulerTick({
       if (sent) stats.missedCallsSent += 1;
     }
 
-    // 6. Retry pending failed transient FCM deliveries
+    // 6. Session confirmation reminders (+30m/+12h), +24h review escalation,
+    //    24h explanation expiry -> ADMIN_REVIEW, orphan evidence cleanup & 180d purge
+    stats.sessionIncidents = await runSessionIncidentMaintenanceTick({
+      database,
+      realtime,
+      fcm,
+      imageStorage,
+      now,
+    }).catch(() => null);
+
+    // 7. Retry pending failed transient FCM deliveries
     const retryResult = await processPendingNotificationRetries({ database, fcm });
     stats.retriesProcessed = retryResult.processed;
 
@@ -338,6 +351,7 @@ export function startNotificationScheduler({
   database,
   realtime = null,
   fcm = null,
+  imageStorage = null,
   env = process.env,
 } = {}) {
   const config = parseSchedulerConfig(env);
@@ -351,7 +365,7 @@ export function startNotificationScheduler({
     if (stopped || running) return;
     running = true;
     try {
-      await runNotificationSchedulerTick({ database, realtime, fcm, config });
+      await runNotificationSchedulerTick({ database, realtime, fcm, imageStorage, config });
     } catch (err) {
       console.warn(`Notification scheduler tick error: ${err?.message ?? err}`);
     } finally {

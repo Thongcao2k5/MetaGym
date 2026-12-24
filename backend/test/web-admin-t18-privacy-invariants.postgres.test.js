@@ -1473,18 +1473,25 @@ test('T18 Group 6: D6 payment immutability, payment_adjustments uniqueness, D3 s
   });
 
 // ============================================================================
-// GROUP 7: Database Schema (89 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
+// GROUP 7: Database Schema (95 Tables), 0033 Indexes & REVOKE ALL Privilege Guard
 // ============================================================================
-test('T18 Group 7: DB schema integrity (89 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
+test('T18 Group 7: DB schema integrity (95 public tables, 0033 indexes, hard cap 8, REVOKE ALL privilege guard)',
   { skip: !databaseUrl }, async () => {
     const database = new pg.Pool({ connectionString: databaseUrl });
 
     try {
-      // 7A. Existing 86 tables through 0049 plus AI results (0055), weekly drafts (0056) and publish receipts (0059).
+      // 7A. Existing 89 tables through 0059 plus 6 session incident tables (0060).
       const { rows: [{ table_count: tableCount }] } = await database.query(
         `SELECT count(*)::int AS table_count FROM pg_tables WHERE schemaname = 'public'`,
       );
-      assert.equal(tableCount, 89, `Expected 89 public tables, found ${tableCount}`);
+      assert.equal(tableCount, 95, `Expected 95 public tables, found ${tableCount}`);
+      const { rows: sessionIncidentTables } = await database.query(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'session_incident%' ORDER BY tablename",
+      );
+      assert.deepEqual(sessionIncidentTables.map((row) => row.tablename), [
+        'session_incident_audit_logs', 'session_incident_entries', 'session_incident_evidence',
+        'session_incident_proposals', 'session_incident_resolutions', 'session_incidents',
+      ]);
       const { rows: faceTables } = await database.query(
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'face_id_%' ORDER BY tablename",
       );

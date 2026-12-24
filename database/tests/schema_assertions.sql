@@ -9,8 +9,8 @@ BEGIN
     FROM pg_tables
    WHERE schemaname = 'public';
 
-  IF table_count <> 89 THEN
-    RAISE EXCEPTION 'Expected 89 public tables, found %', table_count;
+  IF table_count <> 95 THEN
+    RAISE EXCEPTION 'Expected 95 public tables, found %', table_count;
   END IF;
 END
 $$;
@@ -47,7 +47,10 @@ DECLARE
     'loyalty_accounts', 'loyalty_rewards',
     'loyalty_redemptions', 'loyalty_point_transactions',
     'face_id_profiles', 'face_id_devices',
-    'face_id_challenges', 'face_id_rate_limits'
+    'face_id_challenges', 'face_id_rate_limits',
+    'session_incidents', 'session_incident_entries',
+    'session_incident_proposals', 'session_incident_evidence',
+    'session_incident_resolutions', 'session_incident_audit_logs'
   ];
   missing_tables text[];
 BEGIN
@@ -85,7 +88,9 @@ DECLARE
     'ck_payments_zalopay_confirmation', 'ck_payments_vietqr_confirmation',
     'uq_simulated_refund_idempotency',
     'ck_simulated_refund_formula', 'uq_payment_adjustment_idempotency',
-    'uq_users_account_number'
+    'uq_users_account_number',
+    'fk_session_incidents_current_resolution',
+    'coach_bookings_cancel_reason_code_check'
   ];
   missing_constraints text[];
 BEGIN
@@ -306,6 +311,37 @@ BEGIN
       RAISE EXCEPTION 'Unexpected client access or RLS configuration for %', target;
     END IF;
   END LOOP;
+END $$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'coach_bookings' AND column_name = 'review_escalated_at'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'coach_bookings' AND column_name = 'reminder_30m_sent_at'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'coach_bookings' AND column_name = 'reminder_12h_sent_at'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'coach_bookings' AND column_name = 'cancel_reason_code'
+  ) THEN
+    RAISE EXCEPTION 'Missing 0060 additive columns on coach_bookings';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ix_coach_bookings_review_queue'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ix_session_incidents_status_created'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ix_session_incidents_evidence_purge'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'ix_session_incident_resolutions_incident'
+  ) THEN
+    RAISE EXCEPTION 'Missing 0060 session incident indexes';
+  END IF;
 END $$;
 
 SELECT 'schema assertions passed' AS result;

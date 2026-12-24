@@ -15,7 +15,9 @@ import 'package:meta_gym_app/features/coaching/presentation/coaching_ui.dart';
 import 'package:meta_gym_app/features/coaching/presentation/member_coaching_page.dart';
 import 'package:meta_gym_app/features/notifications/presentation/notifications_controller.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_card.dart';
+import 'package:meta_gym_app/features/sessions/presentation/coach_booking_detail_page.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_booking_history_page.dart';
+import 'package:meta_gym_app/features/sessions/data/session_incident_models.dart';
 import 'package:meta_gym_app/features/sessions/presentation/coach_schedule_picker_page.dart';
 import 'package:meta_gym_app/features/training/data/member_training_service.dart';
 import 'package:meta_gym_app/features/training/domain/training_models.dart';
@@ -1937,6 +1939,22 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
     );
   }
 
+  void _openBookingDetail(CoachRecord booking, {TrainingDay? matchedDay}) {
+    final bookingId = booking['id']?.toString() ?? '';
+    if (bookingId.isEmpty) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => CoachBookingDetailPage(
+          bookingId: bookingId,
+          isCoach: false,
+          matchedDay: matchedDay,
+          planTitle: _activePlan?.title,
+          onChanged: () => _run(_reload),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMemberBookingCard(CoachRecord booking, {required DateTime now}) {
     final startsAtStr = booking['startsAt'] as String;
     final matchedDay = _matchedPlanDay(startsAtStr);
@@ -1953,6 +1971,23 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
         pack != null &&
         pack['status'] == 'ACTIVE' &&
         pack['relationshipStatus'] == 'ACTIVE';
+    final rawIncidentStatus =
+        (booking['incidentStatus'] ??
+                booking['incident_status'] ??
+                (booking['incident'] is Map
+                    ? (booking['incident'] as Map)['incidentStatus'] ??
+                          (booking['incident'] as Map)['status']
+                    : null))
+            ?.toString();
+    final incidentStatus = IncidentStatus.fromApi(rawIncidentStatus);
+    final isOverdue24h =
+        booking['reviewEscalatedAt'] != null ||
+        booking['isOverdue24h'] == true ||
+        booking['overdue24h'] == true;
+    final lockedByIncident =
+        booking['lockedByIncident'] == true ||
+        booking['blockedByDispute'] == true ||
+        incidentStatus.isOpen;
 
     return CoachMemberBookingCard(
       booking: booking,
@@ -1962,6 +1997,13 @@ class _CoachBookingPageState extends State<CoachBookingPage> {
       matchedDay: matchedDay,
       canReschedule: canReschedule,
       busy: _busy,
+      incidentStatusLabel: incidentStatus == IncidentStatus.none
+          ? null
+          : incidentStatus.label,
+      incidentStatusTone: incidentStatus.tone,
+      isOverdue24h: isOverdue24h,
+      lockedByIncident: lockedByIncident,
+      onOpenDetail: () => _openBookingDetail(booking, matchedDay: matchedDay),
       onOpenCurriculum: matchedDay != null
           ? () => _openPlanDay(matchedDay)
           : null,

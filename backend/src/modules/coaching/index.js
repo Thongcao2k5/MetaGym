@@ -9,3 +9,5 @@ export * from './coach-outcomes.routes.js';
 export * from './coach-capacity.js';
 export * from './coach-entitlements.js';
 export * from './coach-transfer.js';
+export * from './session-incidents.service.js';
+export * from './session-incidents.routes.js';

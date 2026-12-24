@@ -421,9 +421,21 @@ export async function renderRelationshipsPage({ root, params, shell }) {
   };
 
   // Keep .filter-bar mounted during loading (guidelines §2)
+  const subnavHtml = `<div class="media-subnav" role="tablist" aria-label="Phân mục quan hệ Hội viên – Coach">
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'list'}" data-rel-tab="list">
+      ${icon('link', 15)} <span>Hội viên – Coach</span>
+    </button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'terminations'}" data-rel-tab="terminations">
+      ${icon('shield', 15)} <span>Tranh chấp 72h</span>
+    </button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'transfers'}" data-rel-tab="transfers">
+      ${icon('swap', 15)} <span>Chuyển Coach</span>
+    </button>
+  </div>`;
+
   shell({
     section,
-    contentHtml: `<div class="stack-20">${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
+    contentHtml: `<div class="stack-20">${subnavHtml}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {
@@ -565,6 +577,7 @@ export async function renderRelationshipsPage({ root, params, shell }) {
         });
 
       const contentHtml = `<div class="stack-20">
+        ${subnavHtml}
         ${buildFilterHtml(rows.length > 0)}
         ${renderDataTable({
           columns,
@@ -691,6 +704,7 @@ export async function renderRelationshipsPage({ root, params, shell }) {
         });
 
       const contentHtml = `<div class="stack-20">
+        ${subnavHtml}
         ${buildFilterHtml(rows.length > 0)}
         ${renderDataTable({
           columns,
@@ -846,6 +860,7 @@ export async function renderRelationshipsPage({ root, params, shell }) {
       });
 
     const contentHtml = `<div class="stack-20">
+      ${subnavHtml}
       ${buildFilterHtml(rows.length > 0)}
       ${renderDataTable({
         columns,
@@ -925,6 +940,12 @@ export async function renderRelationshipsPage({ root, params, shell }) {
 }
 
 function wireRelCommonHandlers({ root, tab, rows, pagination, prefix, reloadWith, onOpenFilterModal, onExport }) {
+  root.querySelectorAll('[data-rel-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetTab = btn.getAttribute('data-rel-tab');
+      if (targetTab && targetTab !== tab) reloadWith({ tab: targetTab });
+    };
+  });
   const debouncedSearch = debounce(() => reloadWith({ page: 1 }), 280);
   const searchInput = root.querySelector('#rel-search');
   if (searchInput) searchInput.oninput = () => debouncedSearch();

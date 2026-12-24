@@ -47,8 +47,13 @@ class CoachMemberBookingCard extends StatelessWidget {
     this.canReschedule = false,
     this.busy = false,
     this.onOpenCurriculum,
+    this.onOpenDetail,
     this.onCancel,
     this.onReschedule,
+    this.incidentStatusLabel,
+    this.incidentStatusTone = CoachingPillTone.amber,
+    this.isOverdue24h = false,
+    this.lockedByIncident = false,
     super.key,
   });
 
@@ -60,8 +65,13 @@ class CoachMemberBookingCard extends StatelessWidget {
   final bool canReschedule;
   final bool busy;
   final VoidCallback? onOpenCurriculum;
+  final VoidCallback? onOpenDetail;
   final VoidCallback? onCancel;
   final VoidCallback? onReschedule;
+  final String? incidentStatusLabel;
+  final CoachingPillTone incidentStatusTone;
+  final bool isOverdue24h;
+  final bool lockedByIncident;
 
   bool get _isToday {
     if (!isUpcoming) return false;
@@ -73,14 +83,47 @@ class CoachMemberBookingCard extends StatelessWidget {
   }
 
   Widget _buildStatusChip(String status, Object? chargedAt) {
+    final endsAtStr = booking['endsAt'] as String?;
+    final startsAtStr = booking['startsAt'] as String?;
+    final startParsed = startsAtStr != null ? DateTime.tryParse(startsAtStr) : null;
+    final endParsed = endsAtStr != null
+        ? DateTime.tryParse(endsAtStr)
+        : startParsed?.add(const Duration(minutes: 90));
+    final ended = endParsed != null && !now.toUtc().isBefore(endParsed.toUtc());
+    final overdueByTime =
+        endParsed != null &&
+        now.toUtc().isAfter(endParsed.toUtc().add(const Duration(hours: 24)));
+
+    if ((isOverdue24h || (status == 'BOOKED' && overdueByTime)) &&
+        status != 'COMPLETED' &&
+        status != 'CANCELLED') {
+      return const CoachingPill(
+        label: 'Chờ Admin kiểm tra',
+        tone: CoachingPillTone.amber,
+      );
+    }
+    if (status == 'BOOKED' && ended) {
+      return const CoachingPill(
+        label: 'Chờ xác nhận kết quả',
+        tone: CoachingPillTone.amber,
+      );
+    }
     return switch (status) {
       'BOOKED' => const CoachingPill(
         label: 'Đã đặt',
         tone: CoachingPillTone.coral,
       ),
+      'AWAITING_CONFIRMATION' => const CoachingPill(
+        label: 'Chờ xác nhận kết quả',
+        tone: CoachingPillTone.amber,
+      ),
       'COMPLETED' => const CoachingPill(
-        label: 'Đã hoàn thành',
+        label: 'Hoàn thành',
         tone: CoachingPillTone.green,
+      ),
+      'NO_SHOW' || 'MEMBER_ABSENT' => const CoachingPill(
+        label: 'Đã hủy · HV vắng',
+        tone: CoachingPillTone.amber,
       ),
       'CANCELLED' when chargedAt != null => const CoachingPill(
         label: 'Đã hủy · Đã trừ lượt',
@@ -184,36 +227,39 @@ class CoachMemberBookingCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.metricPanelBg,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: palette.metricPanelBorder),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          MetaGymSvgIcon(MetaGymIcons.actionCurriculum, size: 13, fallbackIcon: Icons.menu_book_rounded),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'Giáo án · ${matchedDay!.exercises.length} bài tập',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                    GestureDetector(
+                      onTap: onOpenCurriculum,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.metricPanelBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: palette.metricPanelBorder),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MetaGymSvgIcon(MetaGymIcons.actionCurriculum, size: 13, fallbackIcon: Icons.menu_book_rounded),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Giáo án · ${matchedDay!.exercises.length} bài tập',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 14, fallbackIcon: Icons.chevron_right_rounded),
-                        ],
+                            const SizedBox(width: 4),
+                            MetaGymSvgIcon(MetaGymIcons.commonChevronRight, size: 14, fallbackIcon: Icons.chevron_right_rounded),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -457,14 +503,38 @@ class CoachMemberBookingCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (onOpenCurriculum != null)
+                  if (onOpenDetail != null || onOpenCurriculum != null)
                     MetaGymTap(
-                      onTap: onOpenCurriculum,
+                      onTap: onOpenDetail ?? onOpenCurriculum,
                       borderRadius: BorderRadius.circular(12),
                       child: mainRow,
                     )
                   else
                     mainRow,
+                  if (incidentStatusLabel != null &&
+                      incidentStatusLabel!.isNotEmpty ||
+                      lockedByIncident) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (incidentStatusLabel != null &&
+                            incidentStatusLabel!.isNotEmpty)
+                          CoachingPill(
+                            label: incidentStatusLabel!,
+                            tone: incidentStatusTone,
+                            icon: Icons.flag_outlined,
+                          ),
+                        if (lockedByIncident)
+                          const CoachingPill(
+                            label: 'Tạm khóa xác nhận',
+                            tone: CoachingPillTone.amber,
+                            icon: Icons.lock_outline_rounded,
+                          ),
+                      ],
+                    ),
+                  ],
                   if (reason != null && reason.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(

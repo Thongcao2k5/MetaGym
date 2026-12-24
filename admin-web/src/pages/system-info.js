@@ -22,8 +22,8 @@ const SYSTEM_TABS = [
   { id: 'terms', label: 'Điều khoản sử dụng', iconName: 'audit' },
   { id: 'home-icons', label: 'Bộ icon màn hình chính', iconName: 'grid' },
   { id: 'payments', label: 'Thông tin thanh toán', iconName: 'card' },
-  { id: 'equipment', label: 'Danh mục thiết bị', iconName: 'dumbbell' },
-  { id: 'equipment-guides', label: 'Hướng dẫn sử dụng thiết bị', iconName: 'sliders' },
+  { id: 'equipment', label: 'Danh mục thiết bị', iconName: 'dumbbell', hidden: true },
+  { id: 'equipment-guides', label: 'Hướng dẫn sử dụng thiết bị', iconName: 'sliders', hidden: true },
 ];
 
 const VALID_TAB_IDS = new Set(SYSTEM_TABS.map((t) => t.id));
@@ -1187,8 +1187,9 @@ export async function renderSystemInfoPage({ root, params, shell }) {
     ? `<button type="button" class="btn btn-primary" id="sysinfo-topbar-add">${icon('plus', 16)} ${esc(topbarBtnLabel)}</button>`
     : '';
 
+  const visibleTabs = SYSTEM_TABS.filter((t) => !t.hidden);
   const tabsHtml = `<div class="media-subnav" role="tablist" aria-label="Quản lý thông tin hệ thống">
-    ${SYSTEM_TABS.map((t) => `
+    ${visibleTabs.map((t) => `
       <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === t.id}" data-sys-tab="${esc(t.id)}">
         ${icon(t.iconName, 15)} <span>${esc(t.label)}</span>
       </button>

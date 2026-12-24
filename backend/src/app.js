@@ -21,6 +21,7 @@ import {
   createCoachBookingsRouter,
   createCoachIncidentsRouter,
   createCoachOutcomesRouter,
+  createSessionIncidentsRouter,
 } from './modules/coaching/index.js';
 import { createMembershipPlansRouter, createGymVisitsRouter } from './modules/memberships/index.js';
 import {
@@ -224,6 +225,7 @@ export function createApp({
   app.use('/api/v1', createCoachPackagesRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachScheduleRouter({ database, jwtSecret }));
   app.use('/api/v1', createCoachPaymentHoldsRouter({ database, jwtSecret, realtime, fcm }));
+  app.use('/api/v1', createSessionIncidentsRouter({ database, jwtSecret, realtime, fcm, imageStorage }));
   app.use('/api/v1', createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }));
   app.use('/api/v1', createCatalogRouter({ database, jwtSecret, imageStorage }));
   app.use('/api/v1', createStructuredNutritionRouter({ database, jwtSecret, realtime, fcm }));

@@ -10,6 +10,7 @@ export const MEDIA_PURPOSE_FOLDERS = Object.freeze({
   EQUIPMENT: 'equipment',
   EXERCISE: 'exercises',
   COACH_OUTCOME: 'coaching/outcomes',
+  SESSION_INCIDENT: 'coaching/session-incidents',
   PACKAGE: 'packages',
   SYSTEM_ICON: 'system/icons',
   VOUCHER: 'marketing/vouchers',

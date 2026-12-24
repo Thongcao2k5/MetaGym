@@ -20,6 +20,8 @@ const _memberAllowedRoutes = <String>{
   '/member/features/training',
   '/member/features/nutrition',
   '/member/features/sessions',
+  '/member/features/sessions/detail',
+  '/member/features/incidents',
   '/member/features/progress',
   '/member/features/workouts',
   '/member/features/measurements',
@@ -36,6 +38,8 @@ const _coachAllowedRoutes = <String>{
   '/coach/features/training',
   '/coach/features/nutrition',
   '/coach/features/sessions',
+  '/coach/features/sessions/detail',
+  '/coach/features/incidents',
   '/coach/features/messages',
   '/coach/features/calls',
   '/coach/features/ai',
@@ -44,6 +48,8 @@ const _coachAllowedRoutes = <String>{
 bool _isAllowedRouteForRole(String route, bool isCoach) {
   final path = Uri.tryParse(route)?.path;
   if (path == null || path.isEmpty) return false;
+  if (isCoach && path.startsWith('/coach/features/incidents/')) return true;
+  if (!isCoach && path.startsWith('/member/features/incidents/')) return true;
   return isCoach
       ? _coachAllowedRoutes.contains(path)
       : _memberAllowedRoutes.contains(path);
@@ -183,6 +189,54 @@ String? resolveNotificationRoute(AppNotification item, UserRole? role) {
   }
   if (kind.startsWith('MEMBERSHIP_') && !isCoach) {
     return '/member/features/membership';
+  }
+  if (kind.startsWith('INCIDENT_') ||
+      kind.startsWith('SESSION_INCIDENT_')) {
+    final incidentId = _extractEntityParam(
+      item,
+      const ['incidentId', 'incident_id', 'caseId', 'case_id'],
+    );
+    if (incidentId != null && incidentId.isNotEmpty) {
+      return isCoach
+          ? '/coach/features/incidents/${Uri.encodeComponent(incidentId)}'
+          : '/member/features/incidents/${Uri.encodeComponent(incidentId)}';
+    }
+    final bookingId = _extractEntityParam(
+      item,
+      const ['bookingId', 'booking_id'],
+    );
+    if (bookingId != null && bookingId.isNotEmpty) {
+      return _withQueryParam(
+        isCoach
+            ? '/coach/features/sessions/detail'
+            : '/member/features/sessions/detail',
+        'bookingId',
+        bookingId,
+      );
+    }
+    return isCoach ? '/coach/features/sessions' : '/member/features/sessions';
+  }
+  if (kind == 'SESSION_COMPLETED' ||
+      kind.startsWith('SESSION_REMINDER_') ||
+      kind == 'SESSION_CONFIRM_REMINDER_30M' ||
+      kind == 'SESSION_CONFIRM_REMINDER_12H' ||
+      kind == 'SESSION_OVERDUE_ADMIN_REVIEW' ||
+      kind == 'BOOKING_CONFIRM_REMINDER' ||
+      kind == 'BOOKING_OVERDUE_REVIEW') {
+    final bookingId = _extractEntityParam(
+      item,
+      const ['bookingId', 'booking_id'],
+    );
+    if (bookingId != null && bookingId.isNotEmpty) {
+      return _withQueryParam(
+        isCoach
+            ? '/coach/features/sessions/detail'
+            : '/member/features/sessions/detail',
+        'bookingId',
+        bookingId,
+      );
+    }
+    return isCoach ? '/coach/features/sessions' : '/member/features/sessions';
   }
   if (kind == 'BOOKED' ||
       kind == 'COMPLETED' ||

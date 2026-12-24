@@ -4,6 +4,12 @@ import { z } from 'zod';
 
 import { hasCoachCapacity } from './coach-capacity.js';
 import {
+  countExtraHeldIncidentCredits,
+} from './session-incidents.service.js';
+import {
+  confirmBookingCompleteAtomic,
+} from './session-incidents.routes.js';
+import {
   createPostCommitNotificationCollector,
   formatNotificationRow,
   formatVnDateTime,
@@ -149,7 +155,8 @@ async function createBooking(client, entitlement, startsAt) {
     `SELECT count(*)::int AS count FROM coach_bookings
      WHERE entitlement_id = $1 AND status = 'BOOKED'`, [entitlement.id],
   );
-  if (count >= entitlement.remaining_sessions) reject(409, 'NO_SESSIONS', 'Không còn lượt để đặt');
+  const extraHeld = await countExtraHeldIncidentCredits(client, entitlement.id);
+  if (count + extraHeld >= entitlement.remaining_sessions) reject(409, 'NO_SESSIONS', 'Không còn lượt để đặt');
   const { rows: [booking] } = await client.query(
     `INSERT INTO coach_bookings (id, entitlement_id, member_id, coach_id, starts_at, ends_at)
      VALUES ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + interval '90 minutes')
@@ -304,8 +311,12 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
            AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM replacement))
            AND NOT EXISTS (SELECT 1 FROM replacement x WHERE x.starts_at = slot.starts_at)
            AND e.remaining_sessions - COALESCE((SELECT late::int FROM replacement), 0) > (
-             SELECT count(*) FROM coach_bookings b WHERE b.entitlement_id = e.id AND b.status = 'BOOKED'
-               AND NOT EXISTS (SELECT 1 FROM replacement x WHERE x.id = b.id)
+             (SELECT count(*) FROM coach_bookings b WHERE b.entitlement_id = e.id AND b.status = 'BOOKED'
+               AND NOT EXISTS (SELECT 1 FROM replacement x WHERE x.id = b.id))
+             + (SELECT count(*) FROM session_incidents si
+                JOIN coach_bookings sb ON sb.id = si.booking_id
+                WHERE si.entitlement_id = e.id AND si.credit_status = 'HELD'
+                  AND si.incident_status <> 'RESOLVED' AND sb.status <> 'BOOKED')
            )
            AND NOT EXISTS (
              SELECT 1 FROM coach_bookings b WHERE NOT EXISTS (
@@ -568,11 +579,33 @@ export function createCoachBookingsRouter({ database, jwtSecret, realtime, fcm }
     if (!(action === 'CANCEL' ? isMember || isCoach : action === 'RESCHEDULE' ? isMember : isCoach)) {
       return error(response, 403, 'FORBIDDEN', 'Không có quyền thực hiện thao tác này');
     }
+    if (action === 'NO_SHOW') {
+      return error(
+        response,
+        409,
+        'USE_SESSION_INCIDENT_FLOW',
+        'Không được tự trừ lượt khi ghi nhận Hội viên vắng mặt. Vui lòng gửi phản ánh qua POST /api/v1/coach-bookings/:bookingId/incident.',
+      );
+    }
     if ((action === 'RESCHEDULE' && !startsAt) || (action === 'CANCEL' && isCoach && !reason)) {
       return error(response, 422, 'VALIDATION_ERROR', 'Cần nhập giờ mới hoặc lý do hủy');
     }
     return transact(database, response, async (client) => {
       const actorId = request.authUser.id;
+      if (action === 'COMPLETE') {
+        const result = await confirmBookingCompleteAtomic(client, {
+          bookingId: id.data,
+          actorUser: request.authUser,
+        });
+        return {
+          data: {
+            ...view(result.booking),
+            remainingSessions: result.remainingSessions,
+            alreadyCompleted: result.alreadyCompleted,
+          },
+          afterCommit: result.collector ? () => result.collector.flush({ database, realtime, fcm }) : null,
+        };
+      }
       const { rows: [identity] } = await client.query(
         'SELECT * FROM coach_bookings WHERE id = $1 AND (member_id = $2 OR coach_id = $2)',
         [id.data, actorId],

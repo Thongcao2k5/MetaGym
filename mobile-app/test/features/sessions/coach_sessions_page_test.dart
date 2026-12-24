@@ -96,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('session-action-complete')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Xác nhận'));
+    await tester.tap(find.text('Xác nhận (−1 lượt)'));
     await tester.pumpAndSettle();
     expect(sessions.updated, {'status': 'COMPLETED'});
   });

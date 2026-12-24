@@ -77,6 +77,7 @@ const ICONS = {
   bench: '<path d="M4 14h16"/><path d="M6 14v5"/><path d="M18 14v5"/><path d="M14 14l4-5"/>',
   heartPulse: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l1.5-2 2 4 1.5-2h6.28"/>',
   core: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  flag: '<path d="M4 22V4h13l-2 4 2 4H4"/>',
 };
 
 export function icon(name, size = 18) {

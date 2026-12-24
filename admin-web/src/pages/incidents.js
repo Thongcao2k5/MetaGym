@@ -435,10 +435,19 @@ export async function renderIncidentsPage({ root, params, shell }) {
     </div>
   </div>`;
 
+  const subnavHtml = `<div class="media-subnav" role="tablist" aria-label="Phân mục sự cố Coach">
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'incidents'}" data-inc-tab="incidents">
+      ${icon('alert', 15)} <span>Sự cố Coach</span>
+    </button>
+    <button type="button" class="media-subnav-btn" role="tab" aria-selected="${tab === 'refunds'}" data-inc-tab="refunds">
+      ${icon('refund', 15)} <span>Hoàn tiền Coach</span>
+    </button>
+  </div>`;
+
   // Keep fixed KPI shells + .filter-bar mounted during loading (guidelines §2)
   shell({
     section,
-    contentHtml: `<div class="stack-20">${tab === 'refunds' ? buildRefundKpiHtml({}, true) : ''}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
+    contentHtml: `<div class="stack-20">${subnavHtml}${tab === 'refunds' ? buildRefundKpiHtml({}, true) : ''}${buildFilterHtml(false)}${renderTableSkeleton(6)}</div>`,
   });
 
   const reloadWith = (patch = {}) => {
@@ -564,6 +573,7 @@ export async function renderIncidentsPage({ root, params, shell }) {
         });
 
       const contentHtml = `<div class="stack-20">
+        ${subnavHtml}
         ${kpiHtml}
         ${buildFilterHtml(rows.length > 0)}
         ${renderDataTable({
@@ -718,6 +728,7 @@ export async function renderIncidentsPage({ root, params, shell }) {
       });
 
     const contentHtml = `<div class="stack-20">
+      ${subnavHtml}
       ${buildFilterHtml(rows.length > 0)}
       ${renderDataTable({
         columns,
@@ -800,6 +811,12 @@ export async function renderIncidentsPage({ root, params, shell }) {
 }
 
 function wireCommonHandlers({ root, tab, rows, pagination, prefix, reloadWith, onOpenFilterModal, onExport }) {
+  root.querySelectorAll('[data-inc-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetTab = btn.getAttribute('data-inc-tab');
+      if (targetTab && targetTab !== tab) reloadWith({ tab: targetTab });
+    };
+  });
   const debouncedSearch = debounce(() => reloadWith({ page: 1 }), 280);
   const searchInput = root.querySelector('#inc-search');
   if (searchInput) searchInput.oninput = () => debouncedSearch();

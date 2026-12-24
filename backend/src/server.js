@@ -114,6 +114,7 @@ const notificationScheduler = startNotificationScheduler({
   database,
   realtime,
   fcm,
+  imageStorage,
 });
 
 const server = app.listen(port, '0.0.0.0', () => {

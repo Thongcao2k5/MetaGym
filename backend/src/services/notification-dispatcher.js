@@ -70,6 +70,58 @@ const DEFAULT_COPY_BY_KIND = {
     title: 'Buổi tập PT đã hoàn thành',
     body: 'Buổi tập đã hoàn tất và cập nhật vào số buổi còn lại trong gói Coach.',
   },
+  SESSION_COMPLETED: {
+    title: 'Buổi tập PT đã được xác nhận hoàn thành',
+    body: 'Coach đã xác nhận hoàn thành buổi tập (-1 lượt). Bạn có 48 giờ để phản ánh nếu có sự cố.',
+  },
+  SESSION_REMINDER_30M: {
+    title: 'Nhắc xác nhận buổi tập PT',
+    body: 'Buổi tập đã kết thúc 30 phút. Vui lòng xác nhận hoàn thành hoặc báo sự cố.',
+  },
+  SESSION_REMINDER_12H: {
+    title: 'Nhắc lần 2: Xác nhận buổi tập PT',
+    body: 'Buổi tập sắp quá hạn 24 giờ xác nhận trước khi chuyển Admin kiểm tra.',
+  },
+  SESSION_OVERDUE_ADMIN_REVIEW: {
+    title: 'Buổi tập đã chuyển Admin kiểm tra',
+    body: 'Buổi tập quá hạn 24 giờ chưa xác nhận và đang chờ Admin xem xét.',
+  },
+  SESSION_INCIDENT_CREATED: {
+    title: 'Có phản ánh buổi tập mới',
+    body: 'Một bên đã gửi phản ánh về buổi tập. Vui lòng xem và giải trình trong 24 giờ.',
+  },
+  SESSION_INCIDENT_EXPLANATION_NEEDED: {
+    title: 'Cần giải trình phản ánh buổi tập',
+    body: 'Hồ sơ sự cố đang chờ phản hồi hoặc giải trình của bạn.',
+  },
+  SESSION_INCIDENT_EXPLANATION_SUBMITTED: {
+    title: 'Đã có giải trình mới',
+    body: 'Bên còn lại vừa gửi giải trình cho hồ sơ phản ánh buổi tập.',
+  },
+  SESSION_INCIDENT_PROPOSAL_RECEIVED: {
+    title: 'Có đề xuất xử lý mới',
+    body: 'Vui lòng xem và chọn Đồng ý hoặc Không đồng ý phương án giải quyết.',
+  },
+  SESSION_INCIDENT_PROPOSAL_RESPONDED: {
+    title: 'Phản hồi về đề xuất xử lý',
+    body: 'Hội viên đã phản hồi đề xuất trong hồ sơ sự cố buổi tập.',
+  },
+  SESSION_INCIDENT_ADMIN_REVIEW: {
+    title: 'Hồ sơ phản ánh đang chờ Admin xem xét',
+    body: 'Hồ sơ đã được chuyển cho Quản trị viên để xem xét và ra kết luận.',
+  },
+  SESSION_INCIDENT_RESOLVED: {
+    title: 'Hồ sơ phản ánh đã được giải quyết',
+    body: 'Mở chi tiết để xem kết luận và trạng thái lượt tập.',
+  },
+  SESSION_INCIDENT_REOPENED: {
+    title: 'Hồ sơ phản ánh đã được mở lại',
+    body: 'Admin đã mở lại hồ sơ để xem xét thêm. Bạn có 24 giờ để giải trình bổ sung.',
+  },
+  SESSION_INCIDENT_MAKEUP_CONFIRMED: {
+    title: 'Đã xác nhận hoàn tất bù giờ',
+    body: 'Buổi tập đã hoàn thành và tính đúng 1 lượt.',
+  },
   CANCELLED: {
     title: 'Lịch tập đã hủy',
     body: 'Một buổi tập 1:1 với Coach đã được hủy. Bạn có thể đặt lại khung giờ phù hợp.',
@@ -225,6 +277,22 @@ export function defaultRouteForKind(kind, role = 'MEMBER', { subjectId = null, m
   if (k === 'ACCOUNT_LOCKED' || k === 'ACCOUNT_UNLOCKED') {
     return '/profile';
   }
+  if (k.startsWith('SESSION_INCIDENT_')) {
+    const incidentId = meta.incidentId ?? subjectId;
+    if (String(role).toUpperCase() === 'ADMIN') {
+      return incidentId ? `#/admin/session-incidents/${encodeURIComponent(incidentId)}` : '#/admin/session-incidents';
+    }
+    const base = isCoach ? '/coach/features/incidents' : '/member/features/incidents';
+    return incidentId ? `${base}/${encodeURIComponent(incidentId)}` : base;
+  }
+  if (['SESSION_COMPLETED', 'SESSION_REMINDER_30M', 'SESSION_REMINDER_12H', 'SESSION_OVERDUE_ADMIN_REVIEW'].includes(k)) {
+    const bookingId = meta.bookingId ?? subjectId;
+    if (String(role).toUpperCase() === 'ADMIN') {
+      return bookingId ? `#/admin/coach-schedule?tab=review&bookingId=${encodeURIComponent(bookingId)}` : '#/admin/coach-schedule?tab=review';
+    }
+    const base = isCoach ? '/coach/features/sessions/detail' : '/member/features/sessions/detail';
+    return bookingId ? `${base}?bookingId=${encodeURIComponent(bookingId)}` : (isCoach ? '/coach/features/sessions' : '/member/features/sessions');
+  }
   if (['BOOKED', 'COMPLETED', 'CANCELLED', 'NO_SHOW', 'RESCHEDULED', 'PT_SESSION_REMINDER'].includes(k)) {
     const bookingId = meta.bookingId ?? subjectId;
     const base = isCoach ? '/coach/features/sessions' : '/member/features/sessions';
@@ -333,6 +401,19 @@ export function isHighPriorityNotification({ kind, highPriority = false }) {
     'PACKAGE_EXPIRING',
     'PACKAGE_LAST_SESSION',
     'BOOKED',
+    'SESSION_COMPLETED',
+    'SESSION_REMINDER_30M',
+    'SESSION_REMINDER_12H',
+    'SESSION_OVERDUE_ADMIN_REVIEW',
+    'SESSION_INCIDENT_CREATED',
+    'SESSION_INCIDENT_EXPLANATION_NEEDED',
+    'SESSION_INCIDENT_EXPLANATION_SUBMITTED',
+    'SESSION_INCIDENT_PROPOSAL_RECEIVED',
+    'SESSION_INCIDENT_PROPOSAL_RESPONDED',
+    'SESSION_INCIDENT_ADMIN_REVIEW',
+    'SESSION_INCIDENT_RESOLVED',
+    'SESSION_INCIDENT_REOPENED',
+    'SESSION_INCIDENT_MAKEUP_CONFIRMED',
     'RESCHEDULED',
     'CANCELLED',
     'NO_SHOW',
@@ -426,6 +507,8 @@ function buildFcmDataPayload(notification) {
     ...(meta.conversationId ? { conversationId: String(meta.conversationId) } : {}),
     ...(meta.messageId ? { messageId: String(meta.messageId) } : {}),
     ...(meta.bookingId ? { bookingId: String(meta.bookingId) } : {}),
+    ...(meta.incidentId ? { incidentId: String(meta.incidentId) } : {}),
+    ...(meta.caseCode ? { caseCode: String(meta.caseCode) } : {}),
     ...(meta.callId ? { callId: String(meta.callId) } : {}),
     ...(meta.weekStart ? { weekStart: String(meta.weekStart) } : {}),
     ...(meta.planId ? { planId: String(meta.planId) } : {}),
