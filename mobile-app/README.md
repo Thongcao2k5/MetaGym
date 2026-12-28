@@ -30,6 +30,22 @@ F:\flutter\bin\flutter.bat run --release `
 
 Có thể truyền `API_BASE_URL` để ghi đè URL ở môi trường local hoặc emulator.
 
+### Build APK Android dùng API online và Face ID
+
+Từ gốc repository, dùng script để luôn đóng gói cờ Face ID vào APK:
+
+```powershell
+.\scripts\build-android.ps1 -BuildNumber 4 -FlutterCommand F:\flutter\bin\flutter.bat
+```
+
+Chọn `BuildNumber` lớn hơn bản đã cài. Mặc định build debug để tiếp tục luồng
+cài thử hiện có; thêm `-Mode release` khi cần bản release. Giữ cùng khóa ký
+khi cài cập nhật. Có thể chọn backend HTTPS khác bằng `-ApiBaseUrl`.
+File APK nằm trong `mobile-app/build/app/outputs/flutter-apk/`.
+
+Backend phải được cấu hình Face ID riêng. Việc bật cờ trong APK không tự bật
+module trên server. Không commit khóa backend hoặc `google-services.json`.
+
 ### Thử cuộc gọi qua Internet
 
 Cả hai thiết bị dùng cùng URL HTTPS của backend MetaGym trong `API_BASE_URL`.
