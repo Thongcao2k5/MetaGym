@@ -3,6 +3,38 @@ import { compactMemberQuestion } from './member-ai-budget.js';
 const normalize = value => String(value ?? '').normalize('NFD')
   .replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd');
 
+// Only infer a diary assessment from the current request or a direct follow-up.
+// A calorie unit by itself says nothing about whether the user logged a meal.
+function asksAboutIntake(text) {
+  const food = /\b(dinh duong|thuc don|bua|nhat ky an|an uong|kcal|calo|protein|dam|carb|chat beo|da an|an du|an thieu|nap vao)\b/.test(text);
+  if (!food) return false;
+  const portion = /\b(?:\d+\s*(?:g|kg|ml)|(?:\d+|mot|hai|ba)\s+(?:chen|bat|to|dia|phan|suat|qua|trai|ly|mieng|hop|muong|o))\b/.test(text);
+  const diary = /\b(nhat ky|da ghi|ca ngay)\b/.test(text);
+  const daily = /\b(hom nay|hom qua|ngay \d+)\b/.test(text);
+  const personal = daily || diary || /\b(toi|minh|em|da an|da nap|an du|an thieu|chua|con thieu)\b/.test(text);
+  const advice = /\b(nen|lam sao de|an gi de|cach de|co sao khong)\b/.test(text);
+  if (/\b(tuan thu|dat muc tieu)\b/.test(text) && !advice) return true;
+  if (personal && !advice && /\b(du|thieu|thua|vuot)\b/.test(text)) return true;
+  if (/\bbo bua\b/.test(text) && personal && !advice) return true;
+  if (/\b(danh gia|phan tich|nhan xet|kiem tra)\b/.test(text)) {
+    return diary || daily || !portion;
+  }
+
+  const total = /\b(tong|bao nhieu|bn|may|het)\b/.test(text);
+  if (!total || advice || /\b(can|muc tieu)\b/.test(text)) return false;
+  const recorded = /\b(da an|da nap|da tieu thu|toi an|minh an|toi nap|minh nap|cua toi|cua minh)\b/.test(text);
+  return diary || (!portion && (recorded || daily));
+}
+
+function continuesIntakeCheck(text, history) {
+  const followup = /^(?:(?:vay|the|con|thi|toi|minh|em|da) )*(?:hom qua|hom nay|ngay mai|ngay \d+[/.-]\d+|du|du chua|thieu bao nhieu|ghi (?:du|day du|het)(?: cac bua)?|co|roi|chua)(?: roi| thi sao| nua| khong| a| nhe)*$/.test(text);
+  if (!followup) return false;
+  const previousAnswer = history.findLast(m => m.role === 'assistant')?.content;
+  const previousQuestion = history.findLast(m => m.role === 'user')?.content;
+  return /Mình chưa đủ dữ liệu để kết luận/.test(previousAnswer)
+    || asksAboutIntake(normalize(previousQuestion));
+}
+
 // Daily completeness, measured macros and a Coach-approved energy target are
 // not recorded by the current diary contract. Neither rows nor model prose can
 // establish them. Fail closed for adequacy/compliance assessment, not for general
@@ -10,17 +42,8 @@ const normalize = value => String(value ?? '').normalize('NFD')
 export function guardMemberNutritionReply({ reply, question, context, history = [] }) {
   if (context?.role !== 'MEMBER' || !reply
     || !['GYM', 'MIXED', 'CLARIFY'].includes(reply.safetyCategory)) return reply;
-  const text = normalize(question);
-  const previousAnswer = history.filter(m => m.role === 'assistant').at(-1)?.content ?? '';
-  const continuingAssessment = /Mình chưa đủ dữ liệu để kết luận/.test(previousAnswer)
-    && !/goi y|huong dan|tao |lap |khoi dong|lich tap|bai tap|ky thuat/.test(text);
-  const explicitFood = /dinh duong|thuc don|bua|nhat ky an|an uong|kcal|calo|protein|chat dam|da an|an du|an thieu/.test(text);
-  const shortFollowup = !explicitFood && text.length < 80
-    && /hom qua|hom nay|ngay mai|con |vay|the nao|du chua/.test(text);
-  const topic = text + (shortFollowup ? '\n' + normalize(history.filter(m => m.role === 'user').at(-1)?.content) : '');
-  const food = /dinh duong|thuc don|bua|nhat ky an|an uong|kcal|calo|protein|chat dam|da an|an du|an thieu/.test(topic);
-  const assessment = /danh gia|phan tich|nhan xet|kiem tra|tuan thu|bo bua|\b(?:du|thieu|thua)\b|tong.*(?:kcal|calo)|bao nhieu.*(?:kcal|calo)/.test(topic);
-  if ((!food || !assessment) && !continuingAssessment) return reply;
+  const text = normalize(question).trim().replace(/[?!.]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (!asksAboutIntake(text) && !continuesIntakeCheck(text, history)) return reply;
 
   const projected = compactMemberQuestion({ content: question, context, history }).context;
   const date = projected.dataScope.selectedDate ?? 'ngày bạn muốn đánh giá';

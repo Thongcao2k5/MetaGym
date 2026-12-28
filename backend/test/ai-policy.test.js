@@ -75,3 +75,23 @@ for (const provider of ['gemini', 'openai']) {
     await assert.rejects(() => responder(question), /AI_SCOPE_INVALID/);
   });
 }
+
+for (const role of ['MEMBER', 'COACH']) {
+  test(role + ' sends the general nutrition policy in one Groq request', async () => {
+    const requests = [];
+    const respond = createAiResponderFromEnv({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' },
+      async (_, options) => {
+        requests.push(JSON.parse(options.body));
+        const decision = { scope: 'GYM', answer: 'Ước tính theo khẩu phần.',
+          workoutSuggestion: null, mealSuggestion: null };
+        return Response.json({ choices: [{ finish_reason: 'stop',
+          message: { content: JSON.stringify(decision) } }] });
+      });
+    const content = '1 chen com bao nhieu calo';
+    const result = await respond({ content, context: { role, today: '2026-12-28', profile: {} } });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].messages.at(-1).content, content);
+    assert.ok(requests[0].messages[0].content.includes(content));
+    assert.equal(result.safetyCategory, 'GYM');
+  });
+}
