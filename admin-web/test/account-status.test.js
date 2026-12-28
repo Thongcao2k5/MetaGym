@@ -16,13 +16,14 @@ async function setupAccounts({
   statusEffects = null,
   createCoachError = null,
   passwordResetError = null,
+  permissions,
 } = {}) {
   const env = createDomEnvironment({
     hash: `#/admin/${role === 'COACH' ? 'coaches' : 'members'}`,
     token: 'test-admin-token',
   });
   setToken('test-admin-token');
-  setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin' });
+  setCurrentUser({ id: 'adm-1', role: 'ADMIN', fullName: 'Admin', ...(permissions ? { permissions } : {}) });
 
   let status = initialStatus;
   const requests = [];
@@ -389,9 +390,9 @@ test('Admin resets Coach password through shared account API and sees one-time p
   assert.equal(env.modalDialog.innerHTML.includes('đổi mật khẩu'), true);
 });
 
-test('Members list, detail drawer, and edit modal omit password reset and front-desk payment buttons', async () => {
+test('Member list offers password reset separately from detail/edit and front-desk payments', async () => {
   const { env } = await setupAccounts({ role: 'MEMBER', initialStatus: 'ACTIVE' });
-  assert.equal(env.root.querySelector('.reset'), null, 'Member table must not show reset password button');
+  assert.ok(env.root.querySelector('.reset'), 'Member table provides password reset');
   assert.equal(env.root.querySelector('.renew-member'), null, 'Member table must not show front-desk payment button');
 
   env.root.querySelector('.detail').click();
@@ -961,4 +962,84 @@ test('Coach Edit Modal updates avatar removal, email, phone, and coach_profiles 
     biography: '6 năm huấn luyện vận động viên và thể hình.',
   });
   assert.equal(env.modalOverlay.hidden, true);
+});
+
+
+test('Admin resets Member password using the selected account and sees a one-time password', async () => {
+  const { env, requests } = await setupAccounts({ role: 'MEMBER' });
+  const action = env.root.querySelector('.reset');
+  assert.ok(action);
+  action.click();
+  await flush();
+  assert.ok(env.modalDialog.innerHTML.includes('Đặt lại mật khẩu Hội viên: Member Test'));
+  assert.ok(env.modalDialog.innerHTML.includes('Thu hồi toàn bộ phiên cũ'));
+  assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const writes = requests.filter((r) => r.path.endsWith('/password-resets'));
+  assert.deepEqual(writes.map(({ path, method, body }) => ({ path, method, body })), [
+    { path: '/api/v1/admin/users/member-test-id/password-resets', method: 'POST', body: {} },
+  ]);
+  assert.equal(env.modalOverlay.hidden, false);
+  assert.ok(env.modalDialog.innerHTML.includes('TempPass99A!'));
+});
+
+test('Member password reset rejects weak input and sends only a valid password', async () => {
+  const { env, requests } = await setupAccounts({ role: 'MEMBER' });
+  assert.ok(env.root.querySelector('.reset'));
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  for (const invalid of ['weak', 'ALLUPPER123', 'alllower123', 'NoDigitsHere', 'Aa1' + 'é'.repeat(35)]) {
+    input.value = invalid;
+    env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+    await flush();
+    assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
+    assert.equal(env.modalOverlay.hidden, false);
+  }
+  input.value = 'MemberNew123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const writes = requests.filter((r) => r.path.endsWith('/password-resets'));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].body, { password: 'MemberNew123!' });
+  assert.ok(env.modalDialog.innerHTML.includes('MemberNew123!'));
+});
+
+test('Cancel Member password reset does not write or reveal a password', async () => {
+  const { env, requests } = await setupAccounts({ role: 'MEMBER' });
+  assert.ok(env.root.querySelector('.reset'));
+  env.root.querySelector('.reset').click();
+  await flush();
+  env.modalDialog.querySelector('[data-close-modal]').click();
+  await flush();
+  assert.equal(env.modalOverlay.hidden, true);
+  assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
+  assert.equal(env.modalDialog.querySelector('#temp-pw-value'), null);
+});
+
+test('Member password reset API failure preserves input without reporting success', async () => {
+  const { env } = await setupAccounts({ role: 'MEMBER', passwordResetError: 'Dịch vụ chưa sẵn sàng' });
+  assert.ok(env.root.querySelector('.reset'));
+  env.root.querySelector('.reset').click();
+  await flush();
+  const input = env.modalDialog.querySelector('#reset-account-password');
+  input.value = 'MemberRetry123!';
+  env.modalDialog.querySelector('#meta-confirm-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(env.modalOverlay.hidden, false);
+  assert.equal(input.value, 'MemberRetry123!');
+  assert.equal(env.modalDialog.querySelector('#temp-pw-value'), null);
+  assert.ok(env.modalDialog.querySelector('#meta-modal-inline-error').innerHTML.includes('Dịch vụ chưa sẵn sàng'));
+});
+
+test('Member password reset action stays disabled without reset permission', async () => {
+  const { env, requests } = await setupAccounts({ role: 'MEMBER', permissions: ['users:read', 'users:update'] });
+  const action = env.root.querySelector('.reset');
+  assert.ok(action);
+  assert.equal(action.disabled, true);
+  action.click();
+  await flush();
+  assert.equal(env.modalOverlay.hidden, true);
+  assert.equal(requests.some((r) => r.path.endsWith('/password-resets')), false);
 });

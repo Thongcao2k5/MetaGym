@@ -969,6 +969,7 @@ export async function renderAccountsPage({ root, role = 'MEMBER', params, shell 
         render: (row) => `<div class="cell-actions">
           ${renderActionButton({ iconName: 'eye', label: 'Chi tiết', className: 'detail', permission: 'users:read', attrs: `data-id="${esc(row.id)}"` })}
           ${renderActionButton({ iconName: 'edit', label: 'Sửa', className: 'edit', permission: 'users:update', attrs: `data-id="${esc(row.id)}"` })}
+          ${renderActionButton({ iconName: 'key', label: 'Đặt lại mật khẩu', className: 'reset', permission: 'users:reset_password', attrs: `data-id="${esc(row.id)}"` })}
         </div>`,
       },
     ];
