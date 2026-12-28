@@ -183,6 +183,7 @@ class Payment {
     'SUCCESS' => 'Thành công',
     'FAILED' => 'Thất bại',
     'CANCELLED' => 'Đã hủy',
+    'EXPIRED' => 'Hết hạn',
     _ => status,
   };
 }

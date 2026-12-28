@@ -302,6 +302,7 @@ class _CallsPageState extends State<CallsPage> {
                             children: [
                               DropdownButtonFormField<String>(
                                 initialValue: _selectedRelationship,
+                                isExpanded: true,
                                 dropdownColor: const Color(0xFF2B2622),
                                 style: const TextStyle(
                                   color: MetaGymTheme.textPrimary,
@@ -315,6 +316,8 @@ class _CallsPageState extends State<CallsPage> {
                                       value: item.relationshipId,
                                       child: Text(
                                         'Quan hệ ${item.relationshipId}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                 ],
