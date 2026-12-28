@@ -456,7 +456,7 @@ void main() {
 
       expect(find.text('Thanh toán không thành công'), findsOneWidget);
       expect(
-        find.text('Trạng thái giao dịch hiện tại: EXPIRED.'),
+        find.text('Trạng thái giao dịch hiện tại: Hết hạn.'),
         findsOneWidget,
       );
       expect(find.text('Về Gói tập'), findsOneWidget);
